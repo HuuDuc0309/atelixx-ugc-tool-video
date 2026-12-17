@@ -3,12 +3,12 @@ id: T-043
 title: Admin — template & file editor
 phase: P1
 track: web
-status: todo
-assignee: null
+status: in_progress
+assignee: web-dev3
 depends_on: [T-040]
 contracts: [05-rest-api-admin, 01-template, 13-ui-ux]
 estimate: 3h
-started: null
+started: 2026-12-17
 completed: null
 ---
 
