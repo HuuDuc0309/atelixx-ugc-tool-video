@@ -3,12 +3,12 @@ id: T-004
 title: 9router setup + spike Agent SDK
 phase: P0
 track: agent
-status: todo
-assignee: null
+status: in_progress
+assignee: agent-dev
 depends_on: [T-003]
 contracts: [09-agent-mcp-tools, 11-env-and-compose]
 estimate: 1.5h
-started: null
+started: 2026-12-17
 completed: null
 ---
 
