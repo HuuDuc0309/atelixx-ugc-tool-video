@@ -3,12 +3,12 @@ id: T-016
 title: Media worker media.video
 phase: P2
 track: media
-status: todo
-assignee: null
+status: in_progress
+assignee: media-dev
 depends_on: [T-015, T-031]
 contracts: [07-queue-jobs, 10-video-provider, 03-storage, 08-events-sse]
 estimate: 2h
-started: null
+started: 2026-12-17
 completed: null
 ---
 
