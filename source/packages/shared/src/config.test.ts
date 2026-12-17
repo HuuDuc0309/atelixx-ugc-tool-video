@@ -1,0 +1,106 @@
+// Config validation (no services needed).
+import { describe, expect, it } from 'vitest';
+import { AgentEnvSchema, ApiEnvSchema, ConfigError, loadConfig } from './config.js';
+
+const API_OK = {
+  WEB_ORIGIN: 'http://localhost:3000',
+  MONGO_URL: 'mongodb://u:p@localhost:27017/ugc?authSource=admin',
+  REDIS_URL: 'redis://localhost:6379',
+  MINIO_ENDPOINT: 'minio',
+  MINIO_PORT: '9000',
+  MINIO_ACCESS_KEY: 'ak',
+  MINIO_SECRET_KEY: 'sk',
+  WORK_SPACE_DIR: '/workspace',
+  SERVICE_TOKEN: 'tok',
+  ROUTER_INTERNAL_URL: 'http://llm-router:20128',
+  VIDEO_PRICING: '{"gemini:gemini-omni-1.1-flash-preview":{"perSec":100}}',
+};
+
+const AGENT_OK = {
+  REDIS_URL: 'redis://localhost:6379',
+  SERVICE_TOKEN: 'tok',
+  API_INTERNAL_URL: 'http://api:4000',
+  ROUTER_BASE_URL: 'http://llm-router:20128',
+  WORK_SPACE_DIR: '/workspace',
+};
+
+describe('ApiEnvSchema', () => {
+  it('parses a valid env with defaults', () => {
+    const env = loadConfig(ApiEnvSchema, { env: API_OK, service: 'api' });
+    expect(env.API_PORT).toBe(4000);
+    expect(env.MINIO_USE_SSL).toBe(false);
+    expect(env.MINIO_BUCKET).toBe('media');
+    expect(env.DEFAULT_CREDIT_BALANCE).toBe(100000);
+    expect(env.RATE_VIDEO_CONCURRENCY).toBe(1);
+    expect(env.RUN_STALE_MS).toBe(1_200_000);
+    expect(env.MAX_PROMPT_CHARS).toBe(4000);
+    expect(env.MAX_REF_IMAGES).toBe(6);
+    expect(env.SSE_HEARTBEAT_MS).toBe(15_000);
+    expect(env.VIDEO_PRICING).toEqual({ 'gemini:gemini-omni-1.1-flash-preview': { perSec: 100 } });
+    expect(env.VIDEO_FAKE).toBe(false);
+    expect(env.GEMINI_API_KEY).toBeUndefined();
+  });
+
+  it('coerces numbers and booleans from strings', () => {
+    const env = loadConfig(ApiEnvSchema, {
+      env: { ...API_OK, API_PORT: '4001', MINIO_USE_SSL: 'true', VIDEO_FAKE: '1', RATE_VIDEO_PER_MIN: '10' },
+    });
+    expect(env.API_PORT).toBe(4001);
+    expect(env.MINIO_USE_SSL).toBe(true);
+    expect(env.VIDEO_FAKE).toBe(true);
+  });
+
+  it('rejects bad VIDEO_PRICING JSON with a readable problem', () => {
+    const t = () => loadConfig(ApiEnvSchema, { env: { ...API_OK, VIDEO_PRICING: '{oops' } });
+    expect(t).toThrow(ConfigError);
+    try {
+      t();
+    } catch (err) {
+      expect((err as ConfigError).problems.join('\n')).toMatch(/VIDEO_PRICING is not valid JSON/);
+    }
+  });
+
+  it('accepts empty-string optional keys (env file placeholders)', () => {
+    const env = loadConfig(ApiEnvSchema, {
+      env: { ...API_OK, GEMINI_API_KEY: '', HIGGSFIELD_API_KEY: '', ROUTER_API_KEY: '' },
+    });
+    expect(env.GEMINI_API_KEY).toBeUndefined();
+  });
+
+  it('rejects a non-numeric port', () => {
+    expect(() => loadConfig(ApiEnvSchema, { env: { ...API_OK, MINIO_PORT: 'abc' } })).toThrow(ConfigError);
+  });
+});
+
+describe('AgentEnvSchema', () => {
+  it('parses a valid env with defaults', () => {
+    const env = loadConfig(AgentEnvSchema, { env: AGENT_OK, service: 'agent-service' });
+    expect(env.WORKER_CONCURRENCY).toBe(1);
+    expect(env.MONGO_URL).toBeUndefined();
+    expect(env.AGENT_MODEL).toBeUndefined();
+    expect(env.CLAUDE_CONFIG_DIR).toBeUndefined();
+  });
+
+  it('has no MINIO_*, GEMINI_*, HIGGSFIELD_* keys (contract 11)', () => {
+    const keys = Object.keys(AgentEnvSchema.shape);
+    expect(keys.some((k) => k.startsWith('MINIO_'))).toBe(false);
+    expect(keys.some((k) => k.startsWith('GEMINI_'))).toBe(false);
+    expect(keys.some((k) => k.startsWith('HIGGSFIELD_'))).toBe(false);
+    expect(keys.some((k) => k.startsWith('VERTEX_'))).toBe(false);
+  });
+});
+
+describe('loadConfig error reporting', () => {
+  it('lists every missing variable in one error', () => {
+    try {
+      loadConfig(ApiEnvSchema, { env: { NODE_ENV: 'development', SERVICE_TOKEN: 't' }, service: 'api' });
+      expect.unreachable();
+    } catch (err) {
+      const msg = (err as ConfigError).message;
+      for (const v of ['WEB_ORIGIN', 'MONGO_URL', 'REDIS_URL', 'MINIO_ACCESS_KEY']) {
+        expect(msg).toContain(v);
+      }
+      expect(msg).toMatch(/api/);
+    }
+  });
+});
