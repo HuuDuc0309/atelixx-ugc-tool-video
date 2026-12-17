@@ -3,13 +3,13 @@ id: T-010
 title: work_space mẫu + template #1
 phase: P1
 track: content
-status: todo
-assignee: null
+status: done
+assignee: agent-dev
 depends_on: [T-002]
 contracts: [01-template]
 estimate: 1.5h
-started: null
-completed: null
+started: 2026-12-17
+completed: 2026-12-17
 ---
 
 ## Mục tiêu
@@ -30,10 +30,16 @@ Có bộ cấu hình agent hợp lệ để test end-to-end; anh Thiện sẽ th
 `source/apps/agent-service/work_space/**` (trừ `.versions/`), `source/apps/agent-service/scripts/validate-workspace.ts`.
 
 ## Definition of Done
-- [ ] 2 template pass `TemplateSchema`.
-- [ ] Skill + rule + instructions có nội dung đủ để agent viết được prompt.
-- [ ] Đánh dấu rõ chỗ cần anh Thiện điền/duyệt (`<!-- TODO(Thiện) -->`).
+- [x] 2 template pass `TemplateSchema`.
+- [x] Skill + rule + instructions có nội dung đủ để agent viết được prompt.
+- [x] Đánh dấu rõ chỗ cần anh Thiện điền/duyệt (`<!-- TODO(Thiện) -->`).
 
 ## Ghi chú
+- `counter-promo`: slot `store` giới hạn max 1 (task ghi 0–2) để tổng ảnh ≤ 6 = `MAX_REF_IMAGES` (product 3 + character 2 + store 1); nếu nâng max cần giảm slot khác.
+- `simple-showcase` lấy model `higgsfield` / `alibaba/wan-3.0/reference-to-video` (id lấy từ repo cũ, providers chưa khai báo model).
+- `config/agent.json` `defaultModel: "prompt-writer"` — tên combo 9router lấy từ plan.md, **chưa được xác nhận**; anh Thiện/Đức sửa lại theo tên model thật.
+- `validate-workspace.ts` hardcode limit 2 model video (theo contract 10) vì agent-service không được import `@ugc/providers`; nhớ cập nhật khi T-031/T-032 merge.
+- Thêm 1 dòng script `validate:workspace` vào `package.json` agent-service (cho phép theo đề bài).
 
 ## Log
+- 2026-12-17 · agent-dev · Tạo work_space mẫu: 2 template (counter-promo/gemini 8s, simple-showcase/higgsfield 5s) với instructions tiếng Việt + master prompt tiếng Anh; skill `video-prompt-writing` (locks, timeline, anatomy/packaging safety); rule `abbott-content.md`; `config/agent.json`; 2 cover placeholder (ffmpeg); script `scripts/validate-workspace.ts` (+ script `validate:workspace`). Validator chạy pass: 3 ok · 0 lỗi.

@@ -1,0 +1,63 @@
+{
+  "slug": "counter-promo",
+  "name": "Video giới thiệu tại quầy",
+  "description": "Nhân viên giới thiệu sản phẩm ngay tại quầy của cửa hàng bạn.",
+  "cover": "cover.jpg",
+  "enabled": true,
+  "order": 1,
+  "inputSchema": {
+    "textFields": [
+      {
+        "key": "storeName",
+        "label": "Tên cửa hàng",
+        "placeholder": "Ví dụ: Shop sữa Mẹ Bông",
+        "required": true,
+        "maxLength": 60
+      },
+      {
+        "key": "deal",
+        "label": "Ưu đãi muốn nói trong video",
+        "placeholder": "Ví dụ: Mua 2 lốc tặng 1 hộp",
+        "required": false,
+        "maxLength": 120
+      }
+    ],
+    "imageSlots": [
+      {
+        "key": "product",
+        "label": "Ảnh sản phẩm",
+        "hint": "Chụp rõ mặt trước; thêm mặt bên hoặc ảnh cầm trên tay nếu có.",
+        "min": 1,
+        "max": 3
+      },
+      {
+        "key": "character",
+        "label": "Ảnh nhân viên",
+        "hint": "Ảnh rõ mặt, đang mặc đồng phục của cửa hàng.",
+        "min": 1,
+        "max": 2
+      },
+      {
+        "key": "store",
+        "label": "Ảnh quầy / cửa hàng",
+        "hint": "Chụp thẳng quầy từ phía khách, đủ sáng, không có biển hiệu hãng khác.",
+        "min": 0,
+        "max": 1
+      }
+    ]
+  },
+  "video": {
+    "provider": "gemini",
+    "model": "gemini-omni-1.1-flash-preview",
+    "params": {
+      "durationSec": 8,
+      "aspectRatio": "9:16"
+    }
+  },
+  "agent": {
+    "model": null
+  },
+  "instructionsFile": "instructions.md",
+  "skills": ["video-prompt-writing"],
+  "rules": ["abbott-content.md"]
+}
