@@ -1,0 +1,435 @@
+// Customer-facing flow (contracts/04-rest-api-public.md): templates, projects, submit,
+// media lookup and credit. Routes parse HTTP (multipart parts, Range header) and delegate
+// here, so the whole submit sequence is testable with stub repositories/storage.
+//
+// Submit order follows contract 04: validate → upload MinIO → write referenceImages +
+// inputValues/note/templateVersion AND lock draft→running (one conditional update, see
+// `lockWithInput`) → message user → run queued → enqueue agent.run → event run.started.
+// Nothing before the lock may leave the project running; nothing after it may leave it
+// running without a run (compensated below).
+import {
+  AgentRunJobSchema,
+  ApiPaths,
+  AppError,
+  CreateProjectReqSchema,
+  DEFAULT_CREDIT_ACCOUNT_ID,
+  GetCreditResSchema,
+  ListProjectsQuerySchema,
+  MAX_IMAGE_BYTES,
+  ProjectSchema,
+  SubmitProjectReqSchema,
+  toPublicTemplateDto,
+  validateSubmission,
+  type AgentRunJob,
+  type CreateProjectRes,
+  type GetCreditRes,
+  type ImageMime,
+  type GetProjectRes,
+  type ListProjectsRes,
+  type ListTemplatesRes,
+  type Project,
+  type ProjectSummaryDto,
+  type ReferenceImage,
+  type RunEvent,
+  type SubmitProjectRes,
+  type Template,
+} from '@ugc/core';
+import { newId, type Repositories } from '@ugc/db';
+import { keys, type EmitInput, type Storage } from '@ugc/shared';
+import type { Workspace } from '../workspace/index.js';
+
+/** Multipart parts as read by the route: raw `inputValues` JSON string + uploaded files. */
+export type SubmissionImageInput = { slot: string; mime: string; data: Buffer };
+export type SubmissionInput = {
+  /** JSON string from the `inputValues` part (undefined when the part is missing). */
+  inputValues: string | undefined;
+  /** `note` part (undefined when missing). */
+  note: string | undefined;
+  images: SubmissionImageInput[];
+};
+
+export type ProjectMedia = { key: string; mime: string; size: number };
+
+export type ProjectsServiceDeps = {
+  repos: Repositories;
+  storage: Pick<Storage, 'putObject' | 'getObject' | 'statObject' | 'getRange'>;
+  workspace: Workspace;
+  /** Producer for `agent.run` (jobId = runId). */
+  enqueueAgentRun: (job: AgentRunJob) => Promise<void>;
+  /** `@ugc/shared` emitEvent bound to the app's Mongo + Redis. */
+  emit: (input: EmitInput) => Promise<RunEvent>;
+  logger: { warn(fields: Record<string, unknown>, message: string): void };
+};
+
+export type ProjectsService = {
+  listTemplates(): Promise<ListTemplatesRes>;
+  getTemplateCover(slug: string): Promise<{ path: string; mime: string; size: number }>;
+  createProject(body: unknown): Promise<CreateProjectRes>;
+  listProjects(query: unknown): Promise<ListProjectsRes>;
+  getProject(id: string): Promise<GetProjectRes>;
+  submitProject(id: string, submission: SubmissionInput): Promise<SubmitProjectRes>;
+  getVideo(projectId: string): Promise<ProjectMedia>;
+  getImage(projectId: string, imageId: string): Promise<ProjectMedia>;
+  getCredit(): Promise<GetCreditRes>;
+};
+
+const IMAGE_EXT_MIME: Readonly<Record<string, string>> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+};
+
+const COVER_NOT_FOUND = 'Mẫu video chưa có ảnh bìa.';
+
+/** Fields written by submit (validated with the core model before hitting Mongo). */
+const SubmitWriteSchema = ProjectSchema.pick({
+  referenceImages: true,
+  inputValues: true,
+  note: true,
+  templateVersion: true,
+});
+type SubmitWrite = Pick<Project, 'referenceImages' | 'inputValues' | 'note' | 'templateVersion'>;
+
+function iso(date: Date): string {
+  return date.toISOString();
+}
+
+/** `template.name – dd/mm/yyyy` (contract 02). */
+export function projectTitle(templateName: string, now: Date = new Date()): string {
+  const day = String(now.getDate()).padStart(2, '0');
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  return `${templateName} – ${day}/${month}/${now.getFullYear()}`;
+}
+
+export function toProjectDto(project: Project): {
+  id: string;
+  title: string;
+  templateSlug: string;
+  status: Project['status'];
+  inputValues: Record<string, string>;
+  note: string;
+  referenceImages: { id: string; slot: string; url: string }[];
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+} {
+  return {
+    id: project._id,
+    title: project.title,
+    templateSlug: project.templateSlug,
+    status: project.status,
+    inputValues: project.inputValues,
+    note: project.note,
+    referenceImages: project.referenceImages.map((img) => ({
+      id: img.id,
+      slot: img.slot,
+      url: ApiPaths.projectImage(project._id, img.id),
+    })),
+    createdAt: iso(project.createdAt),
+    updatedAt: iso(project.updatedAt),
+    completedAt: project.completedAt ? iso(project.completedAt) : null,
+  };
+}
+
+/** Vietnamese message for a validation failure (details go to `errors`). */
+function invalidParams(issues: readonly { field: string; message: string }[]): AppError {
+  const message = [...new Set(issues.map((i) => i.message))].join(' ');
+  return new AppError('INVALID_PARAMS', message, {
+    errors: issues.map((i) => `${i.field}: ${i.message}`),
+  });
+}
+
+function parseCursor(cursor: string): Date {
+  const date = new Date(cursor);
+  if (Number.isNaN(date.getTime())) {
+    throw new AppError('INVALID_PARAMS', 'Trang không hợp lệ, vui lòng tải lại.', {
+      errors: [`cursor: not an ISO date ("${cursor}")`],
+    });
+  }
+  return date;
+}
+
+function coverMime(fileName: string): string | null {
+  const ext = fileName.slice(fileName.lastIndexOf('.') + 1).toLowerCase();
+  return IMAGE_EXT_MIME[ext] ?? null;
+}
+
+export function createProjectsService(deps: ProjectsServiceDeps): ProjectsService {
+  const { repos, storage, workspace, logger } = deps;
+
+  async function listTemplates(): Promise<ListTemplatesRes> {
+    const entries = await workspace.listTemplates({ includeInvalid: false });
+    const templates: Template[] = entries
+      .map((entry) => entry.template)
+      .filter((t): t is Template => t !== null && t.enabled);
+    // listTemplates already sorts by order then name (contract 04).
+    return { templates: templates.map(toPublicTemplateDto) };
+  }
+
+  async function getTemplateCover(
+    slug: string,
+  ): Promise<{ path: string; mime: string; size: number }> {
+    const template = await workspace.getTemplate(slug);
+    if (!template.cover) throw new AppError('NOT_FOUND', COVER_NOT_FOUND);
+    const mime = coverMime(template.cover);
+    if (!mime) throw new AppError('NOT_FOUND', COVER_NOT_FOUND);
+    const rel = `templates/${template.slug}/${template.cover}`;
+    try {
+      const file = await workspace.statFile(rel);
+      return { path: file.path, mime, size: file.size };
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw new AppError('NOT_FOUND', COVER_NOT_FOUND);
+      }
+      throw err;
+    }
+  }
+
+  async function getEnabledTemplate(slug: string): Promise<Template> {
+    const template = await workspace.getTemplate(slug);
+    // Disabled templates are invisible to the customer screen (contract 04).
+    if (!template.enabled) throw new AppError('NOT_FOUND', 'Không tìm thấy mẫu video.');
+    return template;
+  }
+
+  async function createProject(body: unknown): Promise<CreateProjectRes> {
+    const { templateSlug } = CreateProjectReqSchema.parse(body ?? {});
+    const template = await getEnabledTemplate(templateSlug);
+    const project = await repos.projects.create({
+      title: projectTitle(template.name),
+      templateSlug: template.slug,
+      templateVersion: await workspace.getTemplateVersion(template.slug),
+    });
+    return { project: toProjectDto(project) };
+  }
+
+  async function listProjects(query: unknown): Promise<ListProjectsRes> {
+    const { limit, cursor } = ListProjectsQuerySchema.parse(query ?? {});
+    const page = await repos.projects.list({
+      limit,
+      cursor: cursor === undefined ? null : parseCursor(cursor),
+    });
+    // Thumbnail = template cover, only once the video exists (same rule as the mock client).
+    const covers = new Map<string, string | null>();
+    if (page.items.some((p) => p.status === 'completed')) {
+      for (const entry of await workspace.listTemplates({ includeInvalid: false })) {
+        if (entry.template) {
+          covers.set(
+            entry.template.slug,
+            entry.template.cover ? ApiPaths.templateCover(entry.template.slug) : null,
+          );
+        }
+      }
+    }
+    const projects: ProjectSummaryDto[] = page.items.map((project) => ({
+      id: project._id,
+      title: project.title,
+      templateSlug: project.templateSlug,
+      status: project.status,
+      createdAt: iso(project.createdAt),
+      thumbnailUrl: project.status === 'completed' ? (covers.get(project.templateSlug) ?? null) : null,
+    }));
+    return { projects, nextCursor: page.nextCursor ? iso(page.nextCursor) : null };
+  }
+
+  async function getProject(id: string): Promise<GetProjectRes> {
+    const project = await repos.projects.getOrThrow(id);
+    const template = await workspace.getTemplate(project.templateSlug);
+    const [messages, run, generation, lastEventSeq] = await Promise.all([
+      repos.messages.listByProject(project._id),
+      repos.runs.latestForProject(project._id),
+      repos.generations.latestForProject(project._id),
+      repos.events.lastSeq(project._id),
+    ]);
+    return {
+      project: toProjectDto(project),
+      template: toPublicTemplateDto(template),
+      messages: messages.map((m) => ({
+        id: m._id,
+        role: m.role,
+        text: m.text,
+        createdAt: iso(m.createdAt),
+      })),
+      run: run
+        ? {
+            id: run._id,
+            status: run.status,
+            error: run.error,
+            createdAt: iso(run.createdAt),
+            finishedAt: run.finishedAt ? iso(run.finishedAt) : null,
+          }
+        : null,
+      result: generation
+        ? {
+            generationId: generation._id,
+            status: generation.status,
+            videoUrl:
+              generation.status === 'succeeded'
+                ? ApiPaths.projectVideo(project._id)
+                : null,
+            durationSec: generation.output?.durationSec ?? null,
+            error: generation.error,
+          }
+        : null,
+      lastEventSeq,
+    };
+  }
+
+  /**
+   * Parse the non-file parts. `inputValues` must be a JSON object of strings; note length
+   * is left to `validateSubmission` so the customer gets its Vietnamese message.
+   */
+  function parseSubmitFields(submission: SubmissionInput): {
+    inputValues: Record<string, string>;
+    note: string;
+  } {
+    const parsed = SubmitProjectReqSchema.shape.inputValues.safeParse(submission.inputValues);
+    if (!parsed.success) {
+      throw new AppError('INVALID_PARAMS', 'Dữ liệu gửi lên chưa đúng định dạng.', {
+        errors: ['inputValues: expected a JSON object of strings'],
+      });
+    }
+    return { inputValues: parsed.data, note: submission.note ?? '' };
+  }
+
+  /**
+   * Write the submission and lock draft→running in ONE conditional update. Separate
+   * `pushReferenceImages` + `setInput` + `lock` calls would let a concurrent submit that
+   * later loses the lock still append its images. A draft never has reference images
+   * (only submit writes them, and submit locks), so `$set` equals contract 02's `$push`.
+   */
+  async function lockWithInput(projectId: string, runId: string, input: SubmitWrite): Promise<void> {
+    const doc = SubmitWriteSchema.parse(input);
+    const res = await repos.collections.projects.updateOne(
+      { _id: projectId, status: 'draft' },
+      { $set: { ...doc, status: 'running', activeRunId: runId, updatedAt: new Date() } },
+    );
+    if (res.modifiedCount === 0) {
+      const exists = await repos.projects.get(projectId);
+      throw new AppError(exists ? 'PROJECT_LOCKED' : 'NOT_FOUND');
+    }
+  }
+
+  async function compensateSubmit(projectId: string, runId: string): Promise<void> {
+    try {
+      await repos.runs.finish(runId, {
+        status: 'failed',
+        error: { code: 'INTERNAL', message: 'Không bắt đầu tạo video được, vui lòng thử lại.' },
+      });
+      await repos.projects.setStatus(projectId, 'failed', { expectedStatus: 'running' });
+    } catch (err) {
+      logger.warn({ projectId, runId, err }, 'submit compensation failed');
+    }
+  }
+
+  async function submitProject(id: string, submission: SubmissionInput): Promise<SubmitProjectRes> {
+    const project = await repos.projects.getOrThrow(id);
+    // Cheap early answer; `lock()` below is the atomic guard that actually decides.
+    if (project.status !== 'draft') throw new AppError('PROJECT_LOCKED');
+    const template = await workspace.getTemplate(project.templateSlug);
+    const { inputValues, note } = parseSubmitFields(submission);
+
+    const issues = validateSubmission(template.inputSchema, {
+      inputValues,
+      note,
+      images: submission.images.map((img) => ({
+        slot: img.slot,
+        mime: img.mime,
+        size: img.data.length,
+      })),
+    });
+    if (issues.length > 0) throw invalidParams(issues);
+
+    // Upload before touching the project: a failed upload must leave it `draft`.
+    const uploadedAt = new Date();
+    const uploaded: ReferenceImage[] = [];
+    for (const image of submission.images) {
+      if (image.data.length > MAX_IMAGE_BYTES) {
+        throw new AppError('INVALID_PARAMS', 'Mỗi ảnh tối đa 10 MB.', {
+          errors: [`images.${image.slot}: too large`],
+        });
+      }
+      const imageId = newId();
+      // `validateSubmission` already rejected any mime outside ALLOWED_IMAGE_MIME.
+      const key = keys.inputImage(project._id, imageId, image.mime as ImageMime);
+      await storage.putObject(key, image.data, image.mime);
+      uploaded.push({
+        id: imageId,
+        slot: image.slot,
+        mime: image.mime,
+        size: image.data.length,
+        key,
+        createdAt: uploadedAt,
+      });
+    }
+
+    const templateVersion = await workspace.getTemplateVersion(template.slug);
+    const runId = newId();
+    await lockWithInput(project._id, runId, {
+      referenceImages: uploaded,
+      inputValues,
+      note,
+      templateVersion,
+    });
+
+    try {
+      if (note.trim() !== '') {
+        await repos.messages.insert({ projectId: project._id, role: 'user', text: note, runId });
+      }
+      await repos.runs.create({ _id: runId, projectId: project._id, trigger: 'create' });
+      const job = AgentRunJobSchema.parse({ runId, projectId: project._id, trigger: 'create' });
+      await deps.enqueueAgentRun(job);
+    } catch (err) {
+      // The job never reached the queue: nobody will ever finish this run. Fail run +
+      // project so the customer sees an error instead of a spinner forever.
+      logger.warn({ projectId: project._id, runId, err }, 'submit failed after lock, compensating');
+      await compensateSubmit(project._id, runId);
+      throw err;
+    }
+
+    // The job is queued: from here a failure must not touch the project. `run.started` is a
+    // notification only (the client also reads `run` via GET /projects/:id).
+    try {
+      await deps.emit({ projectId: project._id, runId, type: 'run.started', payload: { runId } });
+    } catch (err) {
+      logger.warn({ projectId: project._id, runId, err }, 'run.started emit failed');
+    }
+
+    return { runId };
+  }
+
+  async function getVideo(projectId: string): Promise<ProjectMedia> {
+    const project = await repos.projects.getOrThrow(projectId);
+    const generation = await repos.generations.latestForProject(project._id);
+    if (!generation || generation.status !== 'succeeded' || !generation.output) {
+      throw new AppError('NOT_FOUND', 'Video chưa sẵn sàng.');
+    }
+    const stat = await storage.statObject(generation.output.key);
+    return { key: generation.output.key, mime: generation.output.mime, size: stat.size };
+  }
+
+  async function getImage(projectId: string, imageId: string): Promise<ProjectMedia> {
+    const project = await repos.projects.getOrThrow(projectId);
+    const image = project.referenceImages.find((img) => img.id === imageId);
+    if (!image) throw new AppError('NOT_FOUND', 'Không tìm thấy ảnh.');
+    return { key: image.key, mime: image.mime, size: image.size };
+  }
+
+  async function getCredit(): Promise<GetCreditRes> {
+    const balance = await repos.credit.getBalance(DEFAULT_CREDIT_ACCOUNT_ID);
+    return GetCreditResSchema.parse({ accountId: DEFAULT_CREDIT_ACCOUNT_ID, balance });
+  }
+
+  return {
+    listTemplates,
+    getTemplateCover,
+    createProject,
+    listProjects,
+    getProject,
+    submitProject,
+    getVideo,
+    getImage,
+    getCredit,
+  };
+}

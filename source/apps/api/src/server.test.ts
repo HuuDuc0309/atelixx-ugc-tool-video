@@ -5,7 +5,6 @@ import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAdminRoutes } from './routes/admin/index.js';
 import { createInternalRoutes } from './routes/internal/index.js';
-import { createPublicRoutes } from './routes/public/index.js';
 import { createServer, isServiceTokenValid, type ApiContext } from './server.js';
 import { createSseRoutes } from './sse/index.js';
 
@@ -133,11 +132,11 @@ describe('error handler', () => {
 });
 
 describe('route plugin skeletons', () => {
-  it('public/admin/sse plugins mount without touching server.ts', async () => {
+  it('admin/sse plugins mount without touching server.ts', async () => {
     const ctx = makeContext();
     const app = await makeApp(ctx, (instance) => {
       // Same registration createServer performs — a route task only edits its own folder.
-      instance.register(createPublicRoutes(ctx), { prefix: '/api' });
+      // Public already has real routes from createServer (T-012), so it is not re-registered.
       instance.register(createSseRoutes(ctx), { prefix: '/api' });
       instance.register(createAdminRoutes(ctx), { prefix: '/api/admin' });
     });
