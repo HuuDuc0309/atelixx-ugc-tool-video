@@ -3,12 +3,12 @@ id: T-015
 title: Internal media jobs + credit + rate limit
 phase: P1
 track: backend
-status: todo
-assignee: null
+status: in_progress
+assignee: api-dev2
 depends_on: [T-014, T-030]
 contracts: [06-internal-api, 02-data-model, 07-queue-jobs, 10-video-provider]
 estimate: 2.5h
-started: null
+started: 2026-12-17
 completed: null
 ---
 
