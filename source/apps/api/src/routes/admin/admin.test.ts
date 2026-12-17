@@ -547,6 +547,118 @@ describe('files read/write/delete/history/restore', () => {
   });
 });
 
+describe('folder operations (T-905)', () => {
+  it('mkdir creates nested folders under a writable root only', async () => {
+    const { app } = makeApp();
+    const ok = await app.inject({
+      method: 'POST',
+      url: '/api/admin/files/mkdir',
+      payload: { path: 'rules/team-a/notes' },
+    });
+    expect(ok.statusCode).toBe(201);
+    expect(ok.json().path).toBe('rules/team-a/notes');
+    expect((await readdir(join(root, 'rules', 'team-a'))).includes('notes')).toBe(true);
+
+    const again = await app.inject({
+      method: 'POST',
+      url: '/api/admin/files/mkdir',
+      payload: { path: 'rules/team-a/notes' },
+    });
+    expect(again.statusCode).toBe(400);
+
+    for (const path of ['../evil', '/etc/evil', 'other/place', '.versions/x', 'rules/../../evil']) {
+      const res = await app.inject({ method: 'POST', url: '/api/admin/files/mkdir', payload: { path } });
+      expect(res.statusCode).toBe(400);
+    }
+  });
+
+  it('rename moves a file, backs it up, and refuses protected targets and collisions', async () => {
+    const { app, versions } = makeApp();
+    await writeFile(join(root, 'rules', 'temp-rename.md'), '# Move me\n');
+
+    const ok = await app.inject({
+      method: 'POST',
+      url: '/api/admin/files/rename',
+      payload: { path: 'rules/temp-rename.md', newPath: 'rules/team-a/temp-renamed.md' },
+    });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json()).toEqual({ path: 'rules/temp-rename.md', newPath: 'rules/team-a/temp-renamed.md' });
+    expect(await readFile(join(root, 'rules', 'team-a', 'temp-renamed.md'), 'utf8')).toBe('# Move me\n');
+    await expect(readFile(join(root, 'rules', 'temp-rename.md'))).rejects.toMatchObject({ code: 'ENOENT' });
+    // The pre-rename content is in history.
+    expect(versions.map((v) => v.path)).toContain('rules/temp-rename.md');
+
+    // Destination exists.
+    const clash = await app.inject({
+      method: 'POST',
+      url: '/api/admin/files/rename',
+      payload: { path: 'rules/team-a/temp-renamed.md', newPath: 'rules/abbott-content.md' },
+    });
+    expect(clash.statusCode).toBe(400);
+
+    // Required files and template folders may not be renamed.
+    for (const [path, newPath] of [
+      ['templates/counter-promo/template.json', 'templates/counter-promo/t.json'],
+      ['templates/counter-promo/instructions.md', 'templates/counter-promo/guide.md'],
+      ['config/agent.json', 'config/agent2.json'],
+      ['templates/counter-promo', 'templates/counter-copy'],
+    ]) {
+      const res = await app.inject({ method: 'POST', url: '/api/admin/files/rename', payload: { path, newPath } });
+      expect(res.statusCode).toBe(400);
+    }
+
+    // Missing source, unsafe paths.
+    const missing = await app.inject({
+      method: 'POST',
+      url: '/api/admin/files/rename',
+      payload: { path: 'rules/nope.md', newPath: 'rules/nope2.md' },
+    });
+    expect(missing.statusCode).toBe(404);
+    const escape = await app.inject({
+      method: 'POST',
+      url: '/api/admin/files/rename',
+      payload: { path: 'rules/temp-rename.md', newPath: '../escape.md' },
+    });
+    expect(escape.statusCode).toBe(400);
+  });
+
+  it('deletes an empty non-protected folder, never a template folder or a filled one', async () => {
+    const { app } = makeApp();
+    await mkdir(join(root, 'rules', 'empty-folder'), { recursive: true });
+
+    const ok = await app.inject({
+      method: 'DELETE',
+      url: `/api/admin/files?path=${encodeURIComponent('rules/empty-folder')}`,
+    });
+    expect(ok.statusCode).toBe(200);
+    await expect(readFile(join(root, 'rules', 'empty-folder'))).rejects.toMatchObject({ code: 'ENOENT' });
+
+    // Non-empty and protected folders.
+    for (const path of ['templates/counter-promo', 'rules', 'config', '.claude/skills/video-prompt-writing']) {
+      const res = await app.inject({
+        method: 'DELETE',
+        url: `/api/admin/files?path=${encodeURIComponent(path)}`,
+      });
+      expect(res.statusCode).toBe(400);
+    }
+
+    // A folder created by the admin can be removed once emptied.
+    await mkdir(join(root, 'rules', 'drafts'), { recursive: true });
+    await writeFile(join(root, 'rules', 'drafts', 'x.md'), '# x\n');
+    const filled = await app.inject({
+      method: 'DELETE',
+      url: `/api/admin/files?path=${encodeURIComponent('rules/drafts')}`,
+    });
+    expect(filled.statusCode).toBe(400);
+    await rm(join(root, 'rules', 'drafts', 'x.md'));
+    const emptied = await app.inject({
+      method: 'DELETE',
+      url: `/api/admin/files?path=${encodeURIComponent('rules/drafts')}`,
+    });
+    expect(emptied.statusCode).toBe(200);
+  });
+});
+
 describe('templates', () => {
   it('lists valid and invalid folders, with version and errors', async () => {
     const { app } = makeApp();
