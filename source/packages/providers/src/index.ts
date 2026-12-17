@@ -1,2 +1,11 @@
-// Placeholder entry for @ugc/providers (T-001 scaffold). Real implementation comes in later tasks.
+// @ugc/providers — multi-model video adapters for api only (contracts/10-video-provider.md).
 export const PACKAGE_NAME = '@ugc/providers';
+
+export * from './types.js';
+export * from './errors.js';
+export * from './pricing.js';
+export * from './image-prep.js';
+export * from './ffprobe.js';
+export * from './util.js';
+export * from './fake.js';
+export * from './registry.js';
