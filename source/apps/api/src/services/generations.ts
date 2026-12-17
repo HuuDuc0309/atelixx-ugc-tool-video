@@ -1,0 +1,230 @@
+// Internal media jobs (contracts/06-internal-api.md) — the single gate through which the
+// agent may spend video credit. Routes stay thin; the whole sequence lives here so it is
+// testable with stub repositories, a stub rate limiter and stub provider helpers.
+//
+// Check order is part of the contract and is load-bearing for money:
+//   schema (400) → run running & matching project (409) → images belong to project (400) →
+//   model limits/pricing (400) → rate limit (429) → estimateCost → reserve + insert (402/409)
+//   → enqueue `media.video` → status video/running.
+// Nothing moves credit before the rate-limit gate. `repos.createGenerationWithReserve`
+// (contract 02) uses a guarded atomic debit and compensates insert failures. The combined
+// debit/ledger/insert is NOT transactional; see the T-015 reconciliation blocker.
+import {
+  ApiPaths,
+  AppError,
+  CreateMediaJobReqSchema,
+  CreateMediaJobResSchema,
+  GetMediaJobResSchema,
+  IdSchema,
+  MediaVideoJobSchema,
+  checkVideoParams,
+  statusPayload,
+  type CreateMediaJobReq,
+  type CreateMediaJobRes,
+  type GetMediaJobRes,
+  type MediaVideoJob,
+  type RunEvent,
+} from '@ugc/core';
+import type { Repositories } from '@ugc/db';
+import type { VideoModelListItem } from '@ugc/providers';
+import type { EmitInput } from '@ugc/shared';
+import type { Workspace } from '../workspace/index.js';
+import type { VideoRateLimiter } from './rate-limit.js';
+
+export type GenerationsServiceDeps = {
+  repos: Pick<Repositories, 'projects' | 'runs' | 'generations' | 'credit' | 'createGenerationWithReserve'>;
+  workspace: Pick<Workspace, 'getTemplate'>;
+  rateLimiter: VideoRateLimiter;
+  /** `@ugc/providers.estimateCost` bound to the api config's VIDEO_PRICING. */
+  estimateCost: (provider: string, model: string, durationSec: number) => number;
+  /** Reject unpriced models before rate limiting (contract check order). */
+  hasPricing: (provider: string, model: string) => boolean;
+  /** `@ugc/providers.listVideoModels`. */
+  listVideoModels: () => VideoModelListItem[];
+  /** Atomic queued → failed only. Never take settlement ownership from a running worker. */
+  cancelQueued: (generationId: string) => Promise<boolean>;
+  /** `ctx.queues.mediaVideo.add` (jobId = generationId, MEDIA_VIDEO_JOB_OPTIONS). */
+  enqueueMediaVideo: (job: MediaVideoJob) => Promise<void>;
+  /** `@ugc/shared` emitEvent bound to the app's Mongo + Redis. */
+  emit: (input: EmitInput) => Promise<RunEvent>;
+  logger: {
+    warn(fields: Record<string, unknown>, message: string): void;
+    error(fields: Record<string, unknown>, message: string): void;
+  };
+};
+
+export type GenerationsService = {
+  /** contract 06 POST /internal/media/jobs → 202 CreateMediaJobRes. */
+  createMediaJob(body: unknown): Promise<CreateMediaJobRes>;
+  /** contract 06 GET /internal/media/jobs/:jobId → 200 GetMediaJobRes. */
+  getMediaJob(jobId: string): Promise<GetMediaJobRes>;
+};
+
+const MODEL_UNAVAILABLE = 'Mẫu video này chưa sẵn sàng, vui lòng thử lại sau.';
+
+export function createGenerationsService(deps: GenerationsServiceDeps): GenerationsService {
+  const { repos, workspace, rateLimiter, estimateCost, listVideoModels, enqueueMediaVideo, emit, logger } =
+    deps;
+
+  /** Events are notifications: a Redis hiccup must not fail a job that already persisted. */
+  async function safeEmit(input: EmitInput): Promise<void> {
+    try {
+      await emit(input);
+    } catch (err) {
+      logger.warn(
+        { projectId: input.projectId, runId: input.runId, type: input.type, err },
+        'internal media event emit failed',
+      );
+    }
+  }
+
+  async function createMediaJob(body: unknown): Promise<CreateMediaJobRes> {
+    const req: CreateMediaJobReq = CreateMediaJobReqSchema.parse(body ?? {});
+    const params = req.params;
+
+    // --- run must be running and belong to this project -------------------------------
+    const run = await repos.runs.get(req.runId);
+    if (!run || run.status !== 'running' || run.projectId !== req.projectId) {
+      throw new AppError('RUN_NOT_ACTIVE');
+    }
+
+    const project = await repos.projects.getOrThrow(req.projectId);
+
+    // --- reference images must belong to this project --------------------------------
+    const projectImageIds = new Set(project.referenceImages.map((image) => image.id));
+    const foreign = params.referenceImageIds.filter((id) => !projectImageIds.has(id));
+    if (foreign.length > 0) {
+      throw new AppError('INVALID_PARAMS', undefined, {
+        errors: [`referenceImageIds not in project ${req.projectId}: ${foreign.join(', ')}`],
+      });
+    }
+
+    // --- provider/model + limits come from the template (contract 01) ----------------
+    const template = await workspace.getTemplate(project.templateSlug);
+    const { provider, model } = template.video;
+    const durationSec = params.durationSec ?? template.video.params.durationSec;
+    const aspectRatio = params.aspectRatio ?? template.video.params.aspectRatio;
+
+    const modelInfo = listVideoModels().find((m) => m.provider === provider && m.model === model);
+    if (!modelInfo) {
+      throw new AppError('INVALID_PARAMS', MODEL_UNAVAILABLE, {
+        errors: [`unknown video model ${provider}/${model} (template ${template.slug})`],
+      });
+    }
+    const problems = checkVideoParams(modelInfo, {
+      durationSec,
+      aspectRatio,
+      refImageCount: params.referenceImageIds.length,
+    });
+    if (problems.length > 0) throw new AppError('INVALID_PARAMS', undefined, { errors: problems });
+    if (!deps.hasPricing(provider, model)) throw new AppError('INVALID_PARAMS', MODEL_UNAVAILABLE);
+
+    // --- global rate limit (no credit touched yet) -----------------------------------
+    const decision = await rateLimiter.check();
+    if (!decision.allowed) {
+      throw new AppError('RATE_LIMITED', undefined, { retryAfterSec: decision.retryAfterSec });
+    }
+
+    // --- price (a model without VIDEO_PRICING entry → 400) ---------------------------
+    const estimatedCost = estimateCost(provider, model, durationSec);
+
+    // --- guarded reserve + insert; repository compensates insert failures -----------
+    const { generation } = await repos.createGenerationWithReserve({
+      projectId: project._id,
+      runId: run._id,
+      templateSlug: project.templateSlug,
+      templateVersion: project.templateVersion,
+      provider,
+      model,
+      agentModel: run.agentModel,
+      masterPrompt: params.prompt,
+      referenceImageIds: params.referenceImageIds,
+      params: { durationSec, aspectRatio },
+      estimatedCost,
+      creditAccountId: project.creditAccountId,
+    });
+
+    // --- enqueue; the reservation must not survive a failed enqueue ----------------
+    try {
+      await enqueueMediaVideo(MediaVideoJobSchema.parse({ generationId: generation._id }));
+    } catch (err) {
+      await compensateFailedEnqueue(generation._id, estimatedCost, project.creditAccountId, run._id, err);
+      throw err;
+    }
+
+    await safeEmit({
+      projectId: project._id,
+      runId: run._id,
+      type: 'status',
+      payload: statusPayload('video', 'running'),
+    });
+
+    return CreateMediaJobResSchema.parse({ jobId: generation._id, estimatedCost });
+  }
+
+  /** Queue errors can be ambiguous: Redis may have accepted the job before disconnecting.
+   * Cancel only a queued generation, atomically against the worker's claim. The winner owns
+   * settlement. A running/terminal generation stays with its worker; never refund it twice.
+   * DB settlement failures still require reconciliation (existing repository limitation).
+   */
+  async function compensateFailedEnqueue(
+    generationId: string,
+    estimatedCost: number,
+    creditAccountId: string,
+    runId: string,
+    cause: unknown,
+  ): Promise<void> {
+    try {
+      if (!(await deps.cancelQueued(generationId))) return;
+      if (estimatedCost > 0) {
+        await repos.credit.refund(estimatedCost, {
+          accountId: creditAccountId,
+          runId,
+          generationId,
+          note: 'compensate: media.video enqueue failed',
+        });
+      }
+    } catch (err) {
+      logger.error(
+        { generationId, runId, estimatedCost, err, cause },
+        'media.video enqueue failed and compensation failed — manual credit reconciliation needed',
+      );
+    }
+  }
+
+  async function getMediaJob(jobId: string): Promise<GetMediaJobRes> {
+    const generation = await repos.generations.get(IdSchema.parse(jobId));
+    if (!generation) throw new AppError('NOT_FOUND');
+
+    return GetMediaJobResSchema.parse({
+      jobId: generation._id,
+      status: generation.status,
+      result:
+        generation.status === 'succeeded' && generation.output
+          ? {
+              videoUrl: ApiPaths.projectVideo(generation.projectId),
+              durationSec: generation.output.durationSec,
+            }
+          : null,
+      error: generation.error ? { code: generation.error.code, message: generation.error.message } : null,
+    });
+  }
+
+  return { createMediaJob, getMediaJob };
+}
+
+/** Atomic cancellation competes with the media worker's queued → running claim. */
+export function createQueuedGenerationCanceller(repos: Pick<Repositories, 'collections'>) {
+  return async (generationId: string): Promise<boolean> => {
+    const cancelled = await repos.collections.generations.findOneAndUpdate(
+      { _id: generationId, status: 'queued' },
+      { $set: {
+        status: 'failed',
+        error: { code: 'INTERNAL', message: 'Không thể đưa video vào hàng đợi, vui lòng thử lại sau.' },
+        finishedAt: new Date(),
+      } },
+      { returnDocument: 'after' },
+    );
+    return cancelled !== null;
+  };
+}

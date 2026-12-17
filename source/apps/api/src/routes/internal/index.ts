@@ -1,13 +1,17 @@
 // Internal routes (agent-service → api) — contracts/06-internal-api.md.
 // Registered with prefix `/internal`; every request must carry `X-Service-Token`.
-import { SERVICE_TOKEN_HEADER, type RunEvent } from '@ugc/core';
+import { MEDIA_VIDEO_JOB_OPTIONS, QUEUE_MEDIA_VIDEO, SERVICE_TOKEN_HEADER, type RunEvent } from '@ugc/core';
 import { emitEvent } from '@ugc/shared';
+import { estimateCost, hasPricing, listVideoModels } from '@ugc/providers';
 import type { FastifyPluginAsync, preHandlerHookHandler } from 'fastify';
+import { createGenerationsService, createQueuedGenerationCanceller } from '../../services/generations.js';
+import { createVideoRateLimiter } from '../../services/rate-limit.js';
 import { createRunsService } from '../../services/runs.js';
 import { isServiceTokenValid, unauthorizedError } from '../../server.js';
 import type { ApiContext } from '../../server.js';
 import { registerContextRoutes } from './context.js';
 import { registerEventRoutes } from './events.js';
+import { registerMediaRoutes } from './media.js';
 import { registerRunRoutes } from './runs.js';
 
 /** Deny-by-default: valid `X-Service-Token` required on every /internal request. */
@@ -28,6 +32,32 @@ export function createInternalRoutes(ctx: ApiContext): FastifyPluginAsync {
       warn: (fields, message) => ctx.logger.warn(fields, message),
     },
   });
+  const generations = createGenerationsService({
+    repos: ctx.repos,
+    workspace: ctx.workspace,
+    rateLimiter: createVideoRateLimiter({
+      redis: ctx.redis,
+      limit: ctx.config.RATE_VIDEO_PER_MIN,
+    }),
+    // Pricing comes from the parsed config (env VIDEO_PRICING), never from process.env here.
+    estimateCost: (provider, model, durationSec) =>
+      estimateCost(provider, model, durationSec, ctx.config.VIDEO_PRICING),
+    hasPricing: (provider, model) => hasPricing(provider, model, ctx.config.VIDEO_PRICING),
+    listVideoModels,
+    cancelQueued: createQueuedGenerationCanceller(ctx.repos),
+    enqueueMediaVideo: async (job) => {
+      // jobId = generationId: a retried request can never queue the same generation twice.
+      await ctx.queues.mediaVideo.add(QUEUE_MEDIA_VIDEO, job, {
+        ...MEDIA_VIDEO_JOB_OPTIONS,
+        jobId: job.generationId,
+      });
+    },
+    emit: (input) => emitEvent({ repos: ctx.repos, redis: ctx.redis }, input) as Promise<RunEvent>,
+    logger: {
+      warn: (fields, message) => ctx.logger.warn(fields, message),
+      error: (fields, message) => ctx.logger.error(fields, message),
+    },
+  });
 
   return async (app) => {
     app.addHook('preHandler', guard);
@@ -35,6 +65,7 @@ export function createInternalRoutes(ctx: ApiContext): FastifyPluginAsync {
     registerContextRoutes(app, runs);
     registerRunRoutes(app, runs);
     registerEventRoutes(app, runs);
-    // T-015: POST /media/jobs, GET /media/jobs/:jobId.
+    // T-015: media job creation (credit + rate limit) and its status.
+    registerMediaRoutes(app, generations);
   };
 }
