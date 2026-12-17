@@ -3,12 +3,12 @@ id: T-041
 title: Trang chủ — chọn template + lịch sử video
 phase: P1
 track: web
-status: todo
-assignee: null
+status: in_progress
+assignee: web-dev
 depends_on: [T-040]
 contracts: [04-rest-api-public, 13-ui-ux]
 estimate: 1h
-started: null
+started: 2026-12-17
 completed: null
 ---
 
