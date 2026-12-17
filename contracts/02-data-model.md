@@ -1,0 +1,114 @@
+# 02 — Data model (MongoDB 7)
+
+- Driver: `mongodb` (official). Không Mongoose. Validate bằng zod (`@ugc/core`) trước khi ghi.
+- `_id`: string (UUID v4), trừ khi ghi chú khác. Thời gian: `Date`.
+- `packages/db` export: `getDb()`, typed collections, repositories, `ensureIndexes()`, `seed()`.
+- M1 chạy Mongo **standalone** → **không dùng transaction**; dùng update atomic trên 1 document + compensate.
+
+## Collections
+
+### `projects`
+```ts
+{
+  _id: string; title: string;                       // title mặc định = template.name + " – " + ngày
+  templateSlug: string; templateVersion: string | null;
+  status: 'draft' | 'running' | 'completed' | 'failed';
+  inputValues: Record<string, string>;              // key = textFields[].key
+  note: string;                                     // khách gõ thêm, '' nếu không
+  referenceImages: { id: string; slot: string; mime: string; size: number; key: string; createdAt: Date }[];
+  creditAccountId: string;                          // M1 = 'default'
+  activeRunId: string | null;
+  createdAt: Date; updatedAt: Date; completedAt: Date | null;
+}
+```
+Index: `{ createdAt: -1 }`, `{ status: 1 }`.
+
+### `messages`
+```ts
+{ _id: string; projectId: string; role: 'user' | 'assistant' | 'system'; text: string; runId: string | null; createdAt: Date }
+```
+Index: `{ projectId: 1, createdAt: 1 }`.
+
+### `runs`
+```ts
+{
+  _id: string; projectId: string; trigger: 'create';
+  status: 'queued' | 'running' | 'completed' | 'failed';
+  agentModel: string | null;                        // model thực tế đã dùng
+  error: { code: ErrorCode; message: string } | null;
+  createdAt: Date; startedAt: Date | null; finishedAt: Date | null;
+}
+```
+Index: `{ projectId: 1, createdAt: -1 }`, `{ status: 1 }`.
+
+### `generations`
+```ts
+{
+  _id: string; projectId: string; runId: string;
+  templateSlug: string; templateVersion: string | null;
+  provider: 'gemini' | 'higgsfield'; model: string; agentModel: string | null;
+  masterPrompt: string; referenceImageIds: string[];
+  params: { durationSec: number; aspectRatio: '9:16' | '16:9' };
+  status: 'queued' | 'running' | 'succeeded' | 'failed';
+  error: { code: ErrorCode; message: string } | null;
+  estimatedCost: number; actualCost: number | null;
+  output: { key: string; mime: string; durationSec: number | null; sizeBytes: number } | null;
+  providerJobId: string | null;
+  createdAt: Date; startedAt: Date | null; finishedAt: Date | null;
+}
+```
+Index: `{ runId: 1 }` **unique**, `{ projectId: 1 }`, `{ templateSlug: 1, model: 1, createdAt: -1 }`, `{ status: 1 }`.
+
+### `run_events`
+```ts
+{ _id: string; projectId: string; runId: string | null; seq: number; type: RunEventType; payload: unknown; createdAt: Date }
+```
+Index: `{ projectId: 1, seq: 1 }` **unique**.
+
+### `counters`
+```ts
+{ _id: string /* 'events:<projectId>' */; seq: number }
+```
+
+### `settings`
+```ts
+{ _id: string /* key */; value: unknown; updatedAt: Date }
+```
+M1 chưa bắt buộc dùng (cấu hình agent nằm ở `work_space/config/agent.json`); để sẵn cho sau.
+
+### `credit_accounts`
+```ts
+{ _id: string /* 'default' */; name: string; balance: number; updatedAt: Date }
+```
+
+### `credit_ledger`
+```ts
+{
+  _id: string; accountId: string; runId: string | null; generationId: string | null;
+  type: 'reserve' | 'deduct' | 'refund'; amount: number;  // reserve: số âm đã trừ; refund: số dương hoàn
+  balanceAfter: number; note: string; createdAt: Date;
+}
+```
+Index: `{ accountId: 1, createdAt: -1 }`, `{ generationId: 1 }`.
+
+### `workspace_versions`
+```ts
+{ _id: string; path: string /* relative trong work_space */; backupPath: string; createdAt: Date }
+```
+Index: `{ path: 1, createdAt: -1 }`.
+
+## Thao tác atomic bắt buộc (dùng đúng pattern này)
+
+| Việc | Pattern |
+|---|---|
+| Cấp `seq` event | `counters.findOneAndUpdate({_id:'events:'+projectId}, {$inc:{seq:1}}, {upsert:true, returnDocument:'after'})` |
+| Khoá project khi submit | `projects.updateOne({_id, status:'draft'}, {$set:{status:'running', activeRunId, updatedAt}})` → `modifiedCount===0` ⇒ `409 PROJECT_LOCKED` |
+| Reserve credit | `credit_accounts.findOneAndUpdate({_id, balance:{$gte:cost}}, {$inc:{balance:-cost}}, {returnDocument:'after'})` → `null` ⇒ `402 INSUFFICIENT_CREDIT`; sau đó insert ledger `reserve` |
+| 1 generation / run | insert `generations` — lỗi duplicate key trên `runId` ⇒ compensate credit (`$inc:+cost` + ledger `refund`) và trả `409 GENERATION_EXISTS` |
+| Hoàn credit | `$inc:{balance:+amount}` + ledger `refund` |
+| Chốt credit khi xong | ledger `deduct` (amount = 0 nếu `actualCost === estimatedCost`; nếu thực < tạm tính thì `$inc` hoàn chênh + ledger `refund`) |
+
+## Seed (api chạy khi khởi động, idempotent)
+
+- `credit_accounts` `{_id:'default', name:'Default', balance: env DEFAULT_CREDIT_BALANCE}` nếu chưa có.
+- `ensureIndexes()` cho mọi collection trên.

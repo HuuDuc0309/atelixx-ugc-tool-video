@@ -1,0 +1,73 @@
+# 00 — Glossary, enums, hằng số, mã lỗi
+
+## Thuật ngữ
+
+| Thuật ngữ | Nghĩa |
+|---|---|
+| **Template** | Mẫu video khách chọn. Gồm phần hiển thị + `inputSchema` + cấu hình agent/model video. Bắt buộc. |
+| **Project** | 1 lần khách làm 1 video từ 1 template. Khoá sau khi có kết quả. |
+| **Run** | 1 lượt chạy agent cho project (M1: mỗi project đúng 1 run, trigger `create`). |
+| **Master prompt** | Prompt cuối cùng agent viết để gửi cho model video. |
+| **Reference image** | Ảnh tham chiếu khách upload theo slot của template. |
+| **Generation** | 1 lần gọi model video (master prompt + ảnh tham chiếu → video). M1: mỗi run tối đa 1 generation. |
+| **Agent model** | Model LLM (tên model/combo trên 9router) dùng để viết master prompt. |
+| **Video model** | Model sinh video (`provider` + `model`). |
+| **work_space** | Thư mục cấu hình agent (`source/apps/agent-service/work_space`), Admin sửa, agent chỉ đọc. |
+
+## Enums
+
+```ts
+export const CONTRACT_VERSION = 1;
+
+export const ProjectStatus    = ['draft', 'running', 'completed', 'failed'] as const;
+export const RunTrigger       = ['create'] as const;
+export const RunStatus        = ['queued', 'running', 'completed', 'failed'] as const;
+export const GenerationStatus = ['queued', 'running', 'succeeded', 'failed'] as const;
+export const MessageRole      = ['user', 'assistant', 'system'] as const;
+export const LedgerType       = ['reserve', 'deduct', 'refund'] as const;
+export const VideoProviderId  = ['gemini', 'higgsfield'] as const;
+export const AspectRatio      = ['9:16', '16:9'] as const;
+export const StatusStep       = ['agent', 'prompt', 'video'] as const;
+export const StatusState      = ['running', 'done', 'error'] as const;
+```
+
+## Hằng số (giá trị mặc định, override bằng env khi có)
+
+| Tên | Giá trị | Ghi chú |
+|---|---|---|
+| `MAX_PROMPT_CHARS` | 4000 | env `MAX_PROMPT_CHARS` |
+| `MAX_REF_IMAGES` | 6 | env `MAX_REF_IMAGES` |
+| `MAX_IMAGE_BYTES` | 10 MB | mỗi ảnh upload |
+| `ALLOWED_IMAGE_MIME` | `image/jpeg`, `image/png`, `image/webp` | |
+| `MAX_NOTE_CHARS` | 1000 | ghi chú khách gõ thêm |
+| `MEDIA_POLL_INTERVAL_MS` | 2000 | tool poll job |
+| `MEDIA_JOB_TIMEOUT_MS` | 900000 (15') | tool ngừng chờ |
+| `SSE_HEARTBEAT_MS` | 15000 | |
+| `AGENT_MAX_TURNS` | 20 | |
+
+## Mã lỗi
+
+```ts
+export const ErrorCode = [
+  'INVALID_PARAMS',        // 400 – body/params sai schema
+  'UNAUTHORIZED',          // 401 – thiếu/sai X-Service-Token
+  'NOT_FOUND',             // 404
+  'PROJECT_LOCKED',        // 409 – project không ở draft (đã chạy/đã xong)
+  'RUN_NOT_ACTIVE',        // 409 – run không ở trạng thái running
+  'GENERATION_EXISTS',     // 409 – run đã có generation (chỉ được gọi 1 lần)
+  'INSUFFICIENT_CREDIT',   // 402
+  'RATE_LIMITED',          // 429 – kèm retryAfterSec
+  'TEMPLATE_INVALID',      // 422 – template.json sai schema
+  'PROVIDER_ERROR',        // 502 – model video lỗi
+  'TIMEOUT',               // 504
+  'INTERNAL',              // 500
+] as const;
+```
+
+Body lỗi chuẩn cho **mọi** endpoint HTTP:
+
+```json
+{ "error": { "code": "RATE_LIMITED", "message": "Mô tả ngắn", "retryAfterSec": 30 } }
+```
+
+`message` gửi cho khách bằng tiếng Việt; chi tiết kỹ thuật chỉ ghi log.

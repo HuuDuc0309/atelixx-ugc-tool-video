@@ -1,0 +1,37 @@
+# Contracts — M1 (CONTRACT_VERSION = 1)
+
+Bộ hợp đồng để nhiều agent code **song song** không lệch nhau. Code thật của các schema/type ở đây sẽ nằm trong `source/packages/core` (task **T-002**), và phải khớp 1-1 với tài liệu này.
+
+## Danh sách
+
+| File | Nội dung | Ai dùng |
+|---|---|---|
+| `00-glossary.md` | Thuật ngữ, enum, hằng số, mã lỗi | tất cả |
+| `01-template.md` | Schema `template.json`, cấu trúc `work_space/` | api, agent, web |
+| `02-data-model.md` | MongoDB collections, field, index, thao tác atomic | api, agent, db |
+| `03-storage.md` | MinIO bucket + key convention | api |
+| `04-rest-api-public.md` | REST cho màn khách | api, web |
+| `05-rest-api-admin.md` | REST cho Admin | api, web |
+| `06-internal-api.md` | API nội bộ agent-service → api | api, agent |
+| `07-queue-jobs.md` | BullMQ queues + job payload | api, agent |
+| `08-events-sse.md` | Event envelope, loại event, SSE | api, agent, web |
+| `09-agent-mcp-tools.md` | Agent SDK options + MCP tools + system prompt rules | agent |
+| `10-video-provider.md` | Interface `VideoProvider`, adapters, giới hạn model | api (media) |
+| `11-env-and-compose.md` | Biến môi trường theo service, compose, port | infra, tất cả |
+| `12-repo-layout.md` | Cấu trúc repo, ownership, import rules | tất cả |
+| `13-ui-ux.md` | UI/UX: tối giản, màu, font, bố cục, component | web |
+
+## Quy tắc
+
+- **Đóng băng** sau khi T-002 xong. Task thường **không được** sửa `contracts/` hay `packages/core`.
+- Cần đổi contract → tạo file `tasks/T-9xx-contract-change-<tên>.md` (type `contract-change`), mô tả: thay đổi gì, vì sao, task nào bị ảnh hưởng. Đức duyệt → sửa contract + `packages/core` → tăng `CONTRACT_VERSION` → ghi vào **Changelog** bên dưới → báo các task liên quan.
+- Thêm field **optional** mới (không phá tương thích) vẫn phải qua contract-change nhưng không cần tăng major.
+- Tên field: `camelCase`. Thời gian: ISO 8601 string trong API/event; `Date` trong Mongo.
+- Mọi ID: string UUID v4 (`crypto.randomUUID()`), trừ `slug` template và `_id` của `settings`/`counters`/`credit_accounts`.
+
+## Changelog
+
+| Version | Ngày | Thay đổi |
+|---|---|---|
+| 1 | 17/12/2026 | Khởi tạo bộ contract M1 (template-first, MongoDB, 9router, 1-shot video) |
+| 1 | 17/12/2026 | Thêm `13-ui-ux.md` (convention UI, không đổi schema) |

@@ -1,0 +1,90 @@
+# 11 — Env & docker compose
+
+## File env
+
+- `env/*.env.example` commit; `env/*.env` thật **không commit**, agent không đọc.
+- Mỗi service 1 file → agent-service **không** nhận key model video.
+
+| File | Service |
+|---|---|
+| `env/infra.env` | mongo, minio, llm-router (compose dùng `--env-file`) |
+| `env/api.env` | api |
+| `env/agent.env` | agent-service |
+| `env/web.env` | web |
+
+## Biến theo service
+
+### infra
+```
+MONGO_ROOT_USER= MONGO_ROOT_PASSWORD=
+MINIO_ROOT_USER= MINIO_ROOT_PASSWORD=
+ROUTER_JWT_SECRET= ROUTER_INITIAL_PASSWORD= ROUTER_API_KEY_SECRET= ROUTER_MACHINE_ID_SALT=
+```
+
+### api
+```
+NODE_ENV=development
+API_PORT=4000
+WEB_ORIGIN=http://localhost:3000
+MONGO_URL=mongodb://<user>:<pass>@mongo:27017/ugc?authSource=admin
+REDIS_URL=redis://redis:6379
+MINIO_ENDPOINT=minio  MINIO_PORT=9000  MINIO_USE_SSL=false
+MINIO_ACCESS_KEY=  MINIO_SECRET_KEY=  MINIO_BUCKET=media
+WORK_SPACE_DIR=/workspace
+SERVICE_TOKEN=
+DEFAULT_CREDIT_BALANCE=100000
+VIDEO_PRICING={"gemini:gemini-omni-1.1-flash-preview":{"perSec":100}}
+RATE_VIDEO_CONCURRENCY=1
+RATE_VIDEO_PER_MIN=10
+RUN_STALE_MS=1200000
+MAX_PROMPT_CHARS=4000
+MAX_REF_IMAGES=6
+GEMINI_API_KEY=                 # hoặc GOOGLE_APPLICATION_CREDENTIALS + VERTEX_PROJECT/VERTEX_LOCATION
+HIGGSFIELD_API_KEY=  HIGGSFIELD_SECRET=
+ROUTER_INTERNAL_URL=http://llm-router:20128
+ROUTER_API_KEY=                 # để proxy /v1/models cho Admin
+```
+
+### agent-service
+```
+NODE_ENV=development
+MONGO_URL=...                   # chỉ đọc nếu cần; M1 agent đi qua internal API
+REDIS_URL=redis://redis:6379
+API_INTERNAL_URL=http://api:4000
+SERVICE_TOKEN=
+WORKER_CONCURRENCY=1
+ROUTER_BASE_URL=http://llm-router:20128     # KHÔNG có /v1
+ROUTER_API_KEY=
+AGENT_MODEL=                    # fallback model/combo trên 9router
+WORK_SPACE_DIR=/workspace
+CLAUDE_CONFIG_DIR=/claude-config
+```
+Agent-service **không được** có `GEMINI_*`, `HIGGSFIELD_*`, `MINIO_*`.
+
+### web
+```
+NEXT_PUBLIC_API_URL=http://localhost:4000
+```
+
+## Services & port (`docker/docker-compose.yml`)
+
+| Service | Image/build | Port host | Volume | Phụ thuộc |
+|---|---|---|---|---|
+| `mongo` | `mongo:7` | 27017 | `mongo_data:/data/db` | — |
+| `redis` | `redis:7` | 6379 | — | — |
+| `minio` | `minio/minio` | 9000, 9001 | `minio_data:/data` | — |
+| `minio-init` | `minio/mc` | — | — | minio healthy |
+| `llm-router` | `decolua/9router:<pinned>` | 20128 | `router_data:/app/data` | — |
+| `api` | `docker/Dockerfile.api` | 4000 | `../source/apps/agent-service/work_space:/workspace:rw` | mongo, redis healthy; minio-init done |
+| `agent-service` | `docker/Dockerfile.agent` | — | `work_space:/workspace:ro`, `claude_config:/claude-config` | api, llm-router, redis |
+| `web` | `docker/Dockerfile.web` | 3000 | — | api |
+
+- Mọi service có `healthcheck` (api: `GET /health`).
+- `llm-router` env: `DATA_DIR=/app/data PORT=20128 HOSTNAME=0.0.0.0 REQUIRE_API_KEY=true` + các secret ở infra.
+- Lệnh chuẩn: `docker compose -f docker/docker-compose.yml --env-file env/infra.env up -d --build`.
+
+## Setup 9router lần đầu
+
+1. Mở `http://localhost:20128/dashboard`, login bằng `ROUTER_INITIAL_PASSWORD`.
+2. Kết nối provider LLM → (tuỳ chọn) tạo combo → tạo API key → điền `ROUTER_API_KEY` vào `env/api.env` + `env/agent.env`.
+3. Kiểm tra: `curl -X POST http://localhost:20128/v1/messages -H "Authorization: Bearer $KEY" -H "anthropic-version: 2023-06-01" -H "content-type: application/json" -d '{"model":"<model>","max_tokens":32,"messages":[{"role":"user","content":"ping"}]}'`.
