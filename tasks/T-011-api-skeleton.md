@@ -3,12 +3,12 @@ id: T-011
 title: API skeleton + workspace loader
 phase: P1
 track: backend
-status: todo
-assignee: null
+status: in_progress
+assignee: api-dev
 depends_on: [T-005, T-006]
 contracts: [01-template, 04-rest-api-public, 11-env-and-compose, 12-repo-layout]
 estimate: 2h
-started: null
+started: 2026-12-17
 completed: null
 ---
 
