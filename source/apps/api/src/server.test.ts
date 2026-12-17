@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAdminRoutes } from './routes/admin/index.js';
 import { createInternalRoutes } from './routes/internal/index.js';
 import { createServer, isServiceTokenValid, type ApiContext } from './server.js';
-import { createSseRoutes } from './sse/index.js';
 
 function makeContext(overrides: Partial<ApiContext> = {}): ApiContext {
   return {
@@ -136,11 +135,11 @@ describe('route plugin skeletons', () => {
     const ctx = makeContext();
     const app = await makeApp(ctx, (instance) => {
       // Same registration createServer performs — a route task only edits its own folder.
-      // Public already has real routes from createServer (T-012), so it is not re-registered.
-      instance.register(createSseRoutes(ctx), { prefix: '/api' });
+      // Public (T-012) and sse (T-013) already have real routes from createServer, so they
+      // are not re-registered here (a duplicate path would throw).
       instance.register(createAdminRoutes(ctx), { prefix: '/api/admin' });
     });
-    // Empty plugins: unknown paths under each prefix answer with the standard 404 body.
+    // Unknown paths under each prefix answer with the standard 404 body.
     for (const url of ['/api/nothing-yet', '/api/admin/nothing-yet']) {
       const res = await app.inject({ method: 'GET', url });
       expect(res.statusCode).toBe(404);
