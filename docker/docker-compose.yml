@@ -1,7 +1,8 @@
 # UGC Video Tool (Abbott Grow) — docker compose (contract: contracts/11-env-and-compose.md)
 # Run from repo root:
 #   docker compose -f docker/docker-compose.yml --env-file env/infra.env up -d --build
-# Host ports default to the contract values; override via *_HOST_PORT in env/infra.env if taken.
+# Host ports default to the contract values; override via *_HOST_PORT in env/infra.env if taken
+# (MONGO/REDIS/MINIO_API/MINIO_CONSOLE/ROUTER/API/WEB).
 
 name: abbott-ugc
 
@@ -12,10 +13,10 @@ services:
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:?set in env/infra.env}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set in env/infra.env}
-    ports: ["${MONGO_HOST_PORT:-27017}:27017"]
-    volumes: ["mongo_data:/data/db"]
+    ports: ['${MONGO_HOST_PORT:-27017}:27017']
+    volumes: ['mongo_data:/data/db']
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      test: ['CMD', 'mongosh', '--quiet', '--eval', "db.adminCommand('ping').ok"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -24,9 +25,9 @@ services:
   redis:
     image: redis:7
     restart: unless-stopped
-    ports: ["${REDIS_HOST_PORT:-6379}:6379"]
+    ports: ['${REDIS_HOST_PORT:-6379}:6379']
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ['CMD', 'redis-cli', 'ping']
       interval: 10s
       timeout: 5s
       retries: 10
@@ -41,11 +42,11 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set in env/infra.env}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set in env/infra.env}
     ports:
-      - "${MINIO_API_HOST_PORT:-9000}:9000"
-      - "${MINIO_CONSOLE_HOST_PORT:-9001}:9001"
-    volumes: ["minio_data:/data"]
+      - '${MINIO_API_HOST_PORT:-9000}:9000'
+      - '${MINIO_CONSOLE_HOST_PORT:-9001}:9001'
+    volumes: ['minio_data:/data']
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:9000/minio/health/live"]
+      test: ['CMD', 'curl', '-fsS', 'http://localhost:9000/minio/health/live']
       interval: 10s
       timeout: 5s
       retries: 10
@@ -58,87 +59,130 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
-    entrypoint: ["/bin/sh", "-c"]
+    entrypoint: ['/bin/sh', '-c']
     command:
       - >-
         mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" &&
         mc mb --ignore-existing local/media &&
         mc ls local/media > /dev/null &&
         echo "bucket media ready"
-    restart: "no"
+    restart: 'no'
 
   llm-router:
-    image: decolua/9router:0.6.3  # sha256:b85b40e1f1685a77e2594e634124e6ff6bb934668bbd4bbbade646d8dd2ff5f4
+    image: decolua/9router:0.6.3 # sha256:b85b40e1f1685a77e2594e634124e6ff6bb934668bbd4bbbade646d8dd2ff5f4
     restart: unless-stopped
-    ports: ["${ROUTER_HOST_PORT:-20128}:20128"]  # dashboard: http://localhost:20128/dashboard
-    volumes: ["router_data:/app/data"]
+    ports: ['${ROUTER_HOST_PORT:-20128}:20128'] # dashboard: http://localhost:20128/dashboard
+    volumes: ['router_data:/app/data']
     environment:
       DATA_DIR: /app/data
-      PORT: "20128"
+      PORT: '20128'
       HOSTNAME: 0.0.0.0
       JWT_SECRET: ${ROUTER_JWT_SECRET:?set in env/infra.env}
       INITIAL_PASSWORD: ${ROUTER_INITIAL_PASSWORD:?set in env/infra.env}
       API_KEY_SECRET: ${ROUTER_API_KEY_SECRET:?set in env/infra.env}
       MACHINE_ID_SALT: ${ROUTER_MACHINE_ID_SALT:?set in env/infra.env}
-      REQUIRE_API_KEY: "true"
+      REQUIRE_API_KEY: 'true'
       # ENABLE_REQUEST_LOGS: "true"   # enable when debugging prompts
     healthcheck:
       # image is alpine: no curl, busybox wget available
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:20128/api/health"]
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:20128/api/health']
       interval: 15s
       timeout: 5s
       retries: 10
       start_period: 20s
 
-  # --- App services: enabled in T-025 ---------------------------------------
-  # api:
-  #   build: { context: .., dockerfile: docker/Dockerfile.api }
-  #   restart: unless-stopped
-  #   env_file: ../env/api.env
-  #   ports: ["4000:4000"]
-  #   volumes:
-  #     - "../source/apps/agent-service/work_space:/workspace:rw"
-  #   depends_on:
-  #     mongo: { condition: service_healthy }
-  #     redis: { condition: service_healthy }
-  #     minio-init: { condition: service_completed_successfully }
-  #   healthcheck:
-  #     test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4000/health"]
-  #     interval: 10s
-  #     timeout: 5s
-  #     retries: 10
-  #
-  # agent-service:
-  #   build: { context: .., dockerfile: docker/Dockerfile.agent }
-  #   restart: unless-stopped
-  #   env_file: ../env/agent.env   # no GEMINI_* / HIGGSFIELD_* / MINIO_*
-  #   volumes:
-  #     - "../source/apps/agent-service/work_space:/workspace:ro"
-  #     - "claude_config:/claude-config"
-  #   depends_on:
-  #     api: { condition: service_healthy }
-  #     llm-router: { condition: service_healthy }
-  #     redis: { condition: service_healthy }
-  #   healthcheck:
-  #     test: ["CMD", "node", "-e", "process.exit(0)"]   # T-025: replace with a real liveness check
-  #     interval: 15s
-  #     timeout: 5s
-  #     retries: 5
-  #
-  # web:
-  #   build: { context: .., dockerfile: docker/Dockerfile.web }
-  #   restart: unless-stopped
-  #   env_file: ../env/web.env
-  #   environment:
-  #     API_URL: http://api:4000
-  #   ports: ["3000:3000"]
-  #   depends_on:
-  #     api: { condition: service_healthy }
-  #   healthcheck:
-  #     test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/"]
-  #     interval: 15s
-  #     timeout: 5s
-  #     retries: 5
+  # --- App services (T-025) -------------------------------------------------
+  # Build context = repo root. Each service only reads its own env/<svc>.env (agent-service never
+  # gets GEMINI_* / HIGGSFIELD_* / MINIO_*). The `environment:` entries below only pin container
+  # network wiring (service hostnames / ports) so the same env files also work for host-run dev.
+  api:
+    image: abbott-ugc-api:local
+    build: { context: .., dockerfile: docker/Dockerfile.api }
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    env_file: ../env/api.env
+    environment:
+      MONGO_URL: mongodb://${MONGO_ROOT_USER:?set in env/infra.env}:${MONGO_ROOT_PASSWORD:?set in env/infra.env}@mongo:27017/ugc?authSource=admin
+      REDIS_URL: redis://redis:6379
+      MINIO_ENDPOINT: minio
+      MINIO_PORT: '9000'
+      MINIO_USE_SSL: 'false'
+      WORK_SPACE_DIR: /workspace
+    ports: ['${API_HOST_PORT:-4000}:4000']
+    volumes:
+      - '../source/apps/agent-service/work_space:/workspace:rw'
+    depends_on:
+      mongo: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      minio-init: { condition: service_completed_successfully }
+    healthcheck:
+      # slim image has no curl/wget: Node 22 fetch
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:'+(process.env.API_PORT||4000)+'/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  agent-service:
+    image: abbott-ugc-agent-service:local
+    build: { context: .., dockerfile: docker/Dockerfile.agent }
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 60s # let the in-flight agent run finish on SIGTERM
+    env_file: ../env/agent.env # no GEMINI_* / HIGGSFIELD_* / MINIO_*
+    environment:
+      REDIS_URL: redis://redis:6379
+      API_INTERNAL_URL: http://api:4000
+      WORK_SPACE_DIR: /workspace
+      CLAUDE_CONFIG_DIR: /claude-config
+    volumes:
+      - '../source/apps/agent-service/work_space:/workspace:ro'
+      - 'claude_config:/claude-config'
+    depends_on:
+      api: { condition: service_healthy }
+      llm-router: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      # no HTTP port: Redis (BullMQ broker) must answer PING; container exits if the worker dies
+      test: ['CMD', 'node', '/app/healthcheck.mjs']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  web:
+    image: abbott-ugc-web:local
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.web
+      args:
+        # inlined into the browser bundle: must be the api URL as seen from the browser
+        NEXT_PUBLIC_API_URL: http://localhost:${API_HOST_PORT:-4000}
+    restart: unless-stopped
+    init: true
+    env_file: ../env/web.env
+    ports: ['${WEB_HOST_PORT:-3000}:3000']
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.status<500?0:1),()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
 
 volumes:
   mongo_data: {}
