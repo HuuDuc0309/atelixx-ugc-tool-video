@@ -1,9 +1,6 @@
-// Admin placeholder — real screens are built by T-043 (templates/files) and T-044 (agent/…).
+// /admin → the templates list is the admin home.
+import { redirect } from 'next/navigation';
+
 export default function AdminPage() {
-  return (
-    <div className="flex flex-col items-center gap-3 py-16 text-center">
-      <h1 className="text-card-title font-bold text-text">Quản trị</h1>
-      <p className="text-body text-muted">Đang được xây dựng (T-043/T-044).</p>
-    </div>
-  );
+  redirect('/admin/templates');
 }

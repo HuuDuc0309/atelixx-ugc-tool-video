@@ -1,0 +1,345 @@
+// Draft model for the admin template editor (contracts/01-template.md + 05-rest-api-admin.md).
+// Pure (no React) so the form, the save flow and the tests can validate a template without a
+// browser. Messages are Vietnamese (admin UI), technical details stay in `title`/logs.
+import {
+  FIELD_KEY_REGEX,
+  MAX_REF_IMAGES,
+  SLUG_REGEX,
+  checkVideoParams,
+  type AdminTemplateDto,
+  type AdminVideoModelDto,
+  type AspectRatio,
+  type ImageSlot,
+  type Template,
+  type TextField,
+  type VideoProviderId,
+} from '@ugc/core';
+
+export type TemplateIssue = { path: string; message: string };
+/** path → Vietnamese message (first issue wins). */
+export type TemplateIssueMap = Record<string, string>;
+
+const PROVIDERS: readonly VideoProviderId[] = ['gemini', 'higgsfield'];
+const ASPECTS: readonly AspectRatio[] = ['9:16', '16:9'];
+const MAX_TEXT_FIELDS = 10;
+const MAX_IMAGE_SLOTS = 6;
+
+function str(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value : fallback;
+}
+function int(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : fallback;
+}
+function bool(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback;
+}
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+}
+function record(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+}
+
+function normalizeTextField(raw: unknown): TextField {
+  const r = record(raw);
+  return {
+    key: str(r.key),
+    label: str(r.label),
+    placeholder: str(r.placeholder) || undefined,
+    required: bool(r.required, false),
+    maxLength: int(r.maxLength, 200),
+    multiline: bool(r.multiline, false),
+  };
+}
+
+function normalizeImageSlot(raw: unknown): ImageSlot {
+  const r = record(raw);
+  return {
+    key: str(r.key),
+    label: str(r.label),
+    hint: str(r.hint) || undefined,
+    min: int(r.min, 0),
+    max: int(r.max, 1),
+  };
+}
+
+/** Fill every default from a raw `template.json` (or a list item), keeping invalid values so the form can flag them. */
+export function normalizeTemplateDraft(raw: unknown, fallbackSlug: string): Template {
+  const r = record(raw);
+  const input = record(r.inputSchema);
+  const video = record(r.video);
+  const params = record(video.params);
+  const provider = str(video.provider);
+  const aspectRatio = str(params.aspectRatio);
+  return {
+    slug: str(r.slug, fallbackSlug),
+    name: str(r.name),
+    description: str(r.description),
+    cover: str(r.cover) || undefined,
+    enabled: bool(r.enabled, true),
+    order: int(r.order, 0),
+    inputSchema: {
+      textFields: (Array.isArray(input.textFields) ? input.textFields : []).map(normalizeTextField),
+      imageSlots: (Array.isArray(input.imageSlots) ? input.imageSlots : []).map(normalizeImageSlot),
+    },
+    video: {
+      provider: PROVIDERS.includes(provider as VideoProviderId)
+        ? (provider as VideoProviderId)
+        : 'gemini',
+      model: str(video.model),
+      params: {
+        durationSec: int(params.durationSec, 8),
+        aspectRatio: ASPECTS.includes(aspectRatio as AspectRatio)
+          ? (aspectRatio as AspectRatio)
+          : '9:16',
+      },
+    },
+    agent: { model: str(record(r.agent).model) || null },
+    instructionsFile: str(r.instructionsFile, 'instructions.md'),
+    skills: stringList(r.skills),
+    rules: stringList(r.rules),
+  };
+}
+
+/** Draft from a `GET /api/admin/templates` item (valid items carry the full parsed template). */
+export function draftFromAdminDto(dto: AdminTemplateDto): Template {
+  return normalizeTemplateDraft(dto, dto.slug);
+}
+
+/** New template body for the editor (defaults match the two work_space samples). */
+export function emptyTemplateDraft(slug: string, name: string): Template {
+  return {
+    slug,
+    name,
+    description: '',
+    enabled: true,
+    order: 0,
+    inputSchema: { textFields: [], imageSlots: [{ key: 'product', label: 'Ảnh sản phẩm', min: 1, max: 1 }] },
+    video: { provider: 'gemini', model: '', params: { durationSec: 8, aspectRatio: '9:16' } },
+    agent: { model: null },
+    instructionsFile: 'instructions.md',
+    skills: [],
+    rules: [],
+  };
+}
+
+/** JSON written to `template.json` (stable key order, optional fields omitted). */
+export function toTemplateJson(draft: Template): string {
+  const textFields = draft.inputSchema.textFields.map((f) => ({
+    key: f.key,
+    label: f.label,
+    ...(f.placeholder ? { placeholder: f.placeholder } : {}),
+    required: f.required,
+    maxLength: f.maxLength,
+    multiline: f.multiline,
+  }));
+  const imageSlots = draft.inputSchema.imageSlots.map((s) => ({
+    key: s.key,
+    label: s.label,
+    ...(s.hint ? { hint: s.hint } : {}),
+    min: s.min,
+    max: s.max,
+  }));
+  const json = {
+    slug: draft.slug,
+    name: draft.name,
+    description: draft.description,
+    ...(draft.cover ? { cover: draft.cover } : {}),
+    enabled: draft.enabled,
+    order: draft.order,
+    inputSchema: { textFields, imageSlots },
+    video: draft.video,
+    agent: draft.agent,
+    instructionsFile: draft.instructionsFile,
+    skills: draft.skills,
+    rules: draft.rules,
+  };
+  return `${JSON.stringify(json, null, 2)}\n`;
+}
+
+/** Snapshot used to detect unsaved changes. */
+export function draftSignature(draft: Template): string {
+  return toTemplateJson(draft);
+}
+
+export function findVideoModel(
+  models: readonly AdminVideoModelDto[],
+  provider: VideoProviderId,
+  model: string,
+): AdminVideoModelDto | undefined {
+  return models.find((m) => m.provider === provider && m.model === model);
+}
+
+/** Allowed durations of a model as an explicit list (ranges expanded, capped at the schema max). */
+export function durationOptions(model: AdminVideoModelDto | undefined): number[] {
+  if (!model) return [];
+  if (Array.isArray(model.durations)) return [...model.durations].sort((a, b) => a - b);
+  const { min, max } = model.durations;
+  const options: number[] = [];
+  for (let d = Math.max(1, min); d <= Math.min(30, max); d += 1) options.push(d);
+  return options;
+}
+
+/** "4, 6, 8 giây" / "3–10 giây" for hints. */
+export function durationHint(model: AdminVideoModelDto | undefined): string {
+  if (!model) return '';
+  if (Array.isArray(model.durations)) return model.durations.join(', ') + ' giây';
+  return `${model.durations.min}–${model.durations.max} giây`;
+}
+
+function push(issues: TemplateIssue[], path: string, message: string): void {
+  issues.push({ path, message });
+}
+
+function checkKey(
+  issues: TemplateIssue[],
+  seen: Map<string, string>,
+  key: string,
+  path: string,
+): void {
+  if (!FIELD_KEY_REGEX.test(key)) {
+    push(issues, `${path}.key`, 'Mã mục: bắt đầu bằng chữ, chỉ chữ/số/gạch dưới, tối đa 40 ký tự.');
+  } else if (seen.has(key)) {
+    push(issues, `${path}.key`, 'Trùng mã với mục khác.');
+  }
+  if (key && !seen.has(key)) seen.set(key, path);
+}
+
+/**
+ * Everything the api validates on `PUT template.json` that the form can check client-side
+ * (contracts/01-template.md refines + model limits). Empty = save allowed.
+ */
+export function validateTemplateDraft(
+  draft: Template,
+  models: readonly AdminVideoModelDto[],
+): TemplateIssue[] {
+  const issues: TemplateIssue[] = [];
+
+  if (!SLUG_REGEX.test(draft.slug)) {
+    push(issues, 'slug', 'Mã mẫu: chữ thường, số, dấu gạch ngang (2–49 ký tự).');
+  }
+  if (!draft.name.trim()) push(issues, 'name', 'Tên mẫu không được để trống.');
+  else if (draft.name.length > 80) push(issues, 'name', 'Tên mẫu tối đa 80 ký tự.');
+  if (draft.description.length > 300) push(issues, 'description', 'Mô tả tối đa 300 ký tự.');
+
+  const seen = new Map<string, string>();
+  const { textFields, imageSlots } = draft.inputSchema;
+
+  if (textFields.length > MAX_TEXT_FIELDS) {
+    push(issues, 'inputSchema.textFields', `Tối đa ${MAX_TEXT_FIELDS} trường chữ.`);
+  }
+  textFields.forEach((field, index) => {
+    const path = `inputSchema.textFields.${index}`;
+    checkKey(issues, seen, field.key, path);
+    if (!field.label.trim()) push(issues, `${path}.label`, 'Nhãn không được để trống.');
+    else if (field.label.length > 80) push(issues, `${path}.label`, 'Nhãn tối đa 80 ký tự.');
+    if ((field.placeholder ?? '').length > 120) {
+      push(issues, `${path}.placeholder`, 'Gợi ý tối đa 120 ký tự.');
+    }
+    if (!Number.isInteger(field.maxLength) || field.maxLength < 1 || field.maxLength > 1000) {
+      push(issues, `${path}.maxLength`, 'Độ dài tối đa từ 1 đến 1000.');
+    }
+  });
+
+  if (imageSlots.length < 1) push(issues, 'inputSchema.imageSlots', 'Cần ít nhất 1 ô ảnh.');
+  else if (imageSlots.length > MAX_IMAGE_SLOTS) {
+    push(issues, 'inputSchema.imageSlots', `Tối đa ${MAX_IMAGE_SLOTS} ô ảnh.`);
+  }
+  imageSlots.forEach((slot, index) => {
+    const path = `inputSchema.imageSlots.${index}`;
+    checkKey(issues, seen, slot.key, path);
+    if (!slot.label.trim()) push(issues, `${path}.label`, 'Nhãn không được để trống.');
+    else if (slot.label.length > 80) push(issues, `${path}.label`, 'Nhãn tối đa 80 ký tự.');
+    if ((slot.hint ?? '').length > 200) push(issues, `${path}.hint`, 'Gợi ý tối đa 200 ký tự.');
+    if (!Number.isInteger(slot.min) || slot.min < 0 || slot.min > 6) {
+      push(issues, `${path}.min`, 'Số ảnh tối thiểu từ 0 đến 6.');
+    }
+    if (!Number.isInteger(slot.max) || slot.max < 1 || slot.max > 6) {
+      push(issues, `${path}.max`, 'Số ảnh tối đa từ 1 đến 6.');
+    }
+    if (slot.min > slot.max) {
+      push(issues, `${path}.min`, 'Số ảnh tối thiểu phải nhỏ hơn hoặc bằng tối đa.');
+    }
+  });
+
+  const totalMax = imageSlots.reduce((sum, slot) => sum + slot.max, 0);
+  if (totalMax > MAX_REF_IMAGES) {
+    push(issues, 'inputSchema.imageSlots', `Tổng số ảnh tối đa (${totalMax}) vượt giới hạn ${MAX_REF_IMAGES}.`);
+  }
+
+  const model = findVideoModel(models, draft.video.provider, draft.video.model);
+  if (!model) {
+    push(issues, 'video.model', 'Model video không có trong danh sách.');
+  } else {
+    for (const problem of checkVideoParams(model, draft.video.params)) {
+      if (problem.startsWith('durationSec')) {
+        push(
+          issues,
+          'video.params.durationSec',
+          `Thời lượng ${draft.video.params.durationSec} giây không hợp lệ (cho phép: ${durationHint(model)}).`,
+        );
+      } else if (problem.startsWith('aspectRatio')) {
+        push(issues, 'video.params.aspectRatio', 'Tỉ lệ khung không hợp lệ cho model này.');
+      } else {
+        push(issues, 'video.params', 'Thông số không hợp lệ cho model này.');
+      }
+    }
+    if (totalMax > model.maxRefImages) {
+      push(issues, 'inputSchema.imageSlots', `Model này nhận tối đa ${model.maxRefImages} ảnh tham chiếu.`);
+    }
+  }
+
+  if (!draft.instructionsFile.trim()) {
+    push(issues, 'instructionsFile', 'Cần tên file hướng dẫn.');
+  }
+
+  return issues;
+}
+
+/** path → message map for rendering under fields. */
+export function issueMap(issues: readonly TemplateIssue[]): TemplateIssueMap {
+  const map: TemplateIssueMap = {};
+  for (const issue of issues) {
+    if (!issue.path) continue;
+    map[issue.path] ??= issue.message;
+  }
+  return map;
+}
+
+/** Issues the form cannot place under a field (empty path / unknown path). */
+export function generalIssues(issues: readonly TemplateIssue[]): string[] {
+  return issues.filter((issue) => !issue.path).map((issue) => issue.message);
+}
+
+const TRANSLATIONS: ReadonlyArray<[RegExp, string]> = [
+  [/must match pattern/i, 'Sai định dạng.'],
+  [/Too small: expected array/i, 'Cần thêm mục.'],
+  [/Too big: expected array/i, 'Quá nhiều mục.'],
+  [/Too small: expected string/i, 'Không được để trống.'],
+  [/Too big: expected string/i, 'Quá dài.'],
+  [/min must be <= max/i, 'Số ảnh tối thiểu phải nhỏ hơn hoặc bằng tối đa.'],
+  [/duplicate key/i, 'Trùng mã với mục khác.'],
+  [/exceeds MAX_REF_IMAGES/i, `Tổng số ảnh vượt giới hạn ${MAX_REF_IMAGES}.`],
+  [/is not available/i, 'Model video không khả dụng.'],
+  [/not allowed for/i, 'Thông số không hợp lệ cho model đã chọn.'],
+  [/does not exist/i, 'Không tìm thấy mục này trong work_space.'],
+];
+
+function translateServerMessage(message: string, path: string): string {
+  if (path.endsWith('.slug') || path === 'slug') return 'Mã mẫu không hợp lệ.';
+  for (const [pattern, text] of TRANSLATIONS) if (pattern.test(message)) return text;
+  return 'Giá trị chưa hợp lệ.';
+}
+
+/**
+ * `422 TEMPLATE_INVALID` body errors (`"<path>: <zod message>"`) → per-field Vietnamese messages.
+ * Technical paths/messages are kept out of the admin UI.
+ */
+export function issuesFromServerErrors(errors: readonly string[]): TemplateIssue[] {
+  return errors.map((raw) => {
+    const split = raw.indexOf(': ');
+    const path = split === -1 ? '' : raw.slice(0, split);
+    const message = split === -1 ? raw : raw.slice(split + 2);
+    return { path, message: translateServerMessage(message, path) };
+  });
+}
