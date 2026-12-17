@@ -4,13 +4,13 @@ title: "Contract-change: image MinIO + host port override"
 phase: P0
 track: core
 type: contract-change
-status: todo          # chờ Đức duyệt
+status: done
 assignee: null
 depends_on: [T-003]
 contracts: [11-env-and-compose]
 estimate: 0.25h
 started: null
-completed: null
+completed: 2026-12-17
 ---
 
 ## Mục tiêu
@@ -33,3 +33,4 @@ Cập nhật `contracts/11-env-and-compose.md` khớp thực tế T-003.
 
 ## Log
 - 2026-12-17 · PM tạo từ kết quả T-003.
+- 2026-12-17 · Đức duyệt (từ khoá "tôi duyệt đồng ý") · PM đánh dấu done. DoD 2 mục đã đạt từ T-003 (compose đã dùng image pgsty/* + host port override; contracts 11 đã có ghi chú).
