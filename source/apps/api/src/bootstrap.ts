@@ -16,6 +16,7 @@ import {
   createLogger,
   createRedis,
   createStorage,
+  emitEvent,
   publish,
   type Logger,
 } from '@ugc/shared';
@@ -25,6 +26,7 @@ import { loadApiConfigOrExit, type ApiConfig } from './config.js';
 import { createCreditService } from './services/credit.js';
 import { createServer, type ApiContext } from './server.js';
 import { createMediaVideoRepos, createMediaVideoWorker } from './workers/media-video.js';
+import { createWatchdog, createWatchdogRepos, type Watchdog } from './workers/watchdog.js';
 import { createWorkspace } from './workspace/index.js';
 
 export type BootedApi = {
@@ -33,6 +35,7 @@ export type BootedApi = {
   server: FastifyInstance;
   worker: Worker<MediaVideoJob, void>;
   queues: ApiContext['queues'];
+  watchdog: Watchdog;
   close(): Promise<void>;
 };
 
@@ -107,6 +110,21 @@ export async function bootstrap(
     },
   );
 
+  // 5b) Watchdog: closes runs the agent/media worker left behind (contract 07). Every api
+  // instance runs it; a Redis lock makes sure only one pass executes per interval.
+  const watchdog = createWatchdog({
+    repos: createWatchdogRepos(repos),
+    credit: createCreditService(repos.credit),
+    redis,
+    emit: (input) => emitEvent({ repos, redis }, input),
+    logger: {
+      info: (fields, message) => logger.info(fields, message),
+      warn: (fields, message) => logger.warn(fields, message),
+      error: (fields, message) => logger.error(fields, message),
+    },
+    staleMs: config.RUN_STALE_MS,
+  });
+
   // 6) HTTP server (route plugins are registered inside createServer).
   const ctx: ApiContext = {
     config,
@@ -125,6 +143,7 @@ export async function bootstrap(
   const close = (): Promise<void> => {
     closing ??= (async () => {
       logger.info('api shutting down');
+      await watchdog.stop().catch((err: unknown) => logger.warn({ err }, 'watchdog stop failed'));
       await server.close().catch((err: unknown) => logger.warn({ err }, 'server close failed'));
       await worker.close().catch((err: unknown) => logger.warn({ err }, 'media worker close failed'));
       await queues.agentRun.close().catch((err: unknown) => logger.warn({ err }, 'agent.run queue close failed'));
@@ -145,5 +164,8 @@ export async function bootstrap(
   await server.listen({ port: config.API_PORT, host: '0.0.0.0' });
   logger.info({ port: config.API_PORT }, 'api listening');
 
-  return { config, logger, server, worker, queues, close };
+  // After listen: a tick must never be the reason the health check cannot answer.
+  watchdog.start();
+
+  return { config, logger, server, worker, queues, watchdog, close };
 }

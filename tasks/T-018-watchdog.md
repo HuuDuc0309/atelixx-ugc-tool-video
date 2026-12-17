@@ -31,7 +31,7 @@ Không project nào kẹt `running` mãi khi agent/worker chết.
   - Run stale (`queued` quá `createdAt`, `running` quá `startedAt`) → `runs.finish` (conditional) → thắng mới đóng tiếp; project `failed` với `expectedStatus: 'running'`; generation chưa xong của run → `markFailed(TIMEOUT)` → chỉ bên thắng refund qua `CreditService.refund` (idempotent theo `generationId` của T-904, không bao giờ hoàn 2 lần); emit `status video/error`, `run.error`, `run.locked` (lỗi emit chỉ log, không rollback).
   - Thêm orphan sweep (cùng file, không đổi contract): generation stale mà run đã terminal/mất (vd. lượt trước chết giữa đóng run và settle) → settle lại; generation của run còn active thì bỏ qua (nhánh run lo). Cần query `collections.generations` nên có adapter `createWatchdogRepos(repos)` xuất từ file này.
   - Lỗi refund/DB của 1 generation/run chỉ log `error` (kèm `generationId` + `estimatedCost` để đối soát) và không chặn các run khác; run vẫn nhận đủ `run.error` + `run.locked`.
-- Ngoài phạm vi (chưa làm, cần task khác): chưa wire vào `bootstrap.ts` (`watchdog.start()` / `stop()` khi shutdown) và chưa thêm env `RUN_STALE_MS` vào phần tử config truyền vào (mặc định lấy hằng `@ugc/core`; `ApiEnv` đã có `RUN_STALE_MS`). Bootstrap đang bị T-025 sửa docker song song nên không đụng.
+- Đã wire vào `bootstrap.ts` (PM, sau T-025): `watchdog.start()` sau `server.listen`, `watchdog.stop()` đầu chuỗi shutdown, `staleMs: config.RUN_STALE_MS`. `BootedApi` có thêm `watchdog`. Typecheck + server/worker test pass (43).
 - Giới hạn đã biết: nếu `markFailed` thắng nhưng refund lỗi, lần sau orphan sweep không thấy generation nữa (đã `failed`) → cần đối soát từ log/ledger (cùng loại rủi ro T-904, standalone Mongo không transaction).
 
 ## Log
