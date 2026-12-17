@@ -25,8 +25,8 @@ Cập nhật `contracts/11-env-and-compose.md` khớp thực tế T-003.
 `contracts/11-env-and-compose.md` (Đức).
 
 ## Definition of Done
-- [ ] Đức duyệt nguồn image MinIO (hoặc chọn nguồn khác).
-- [ ] Contract cập nhật + Changelog. Không cần tăng CONTRACT_VERSION (không đổi schema).
+- [x] Đức duyệt nguồn image MinIO (hoặc chọn nguồn khác).
+- [x] Contract cập nhật + Changelog. Không cần tăng CONTRACT_VERSION (không đổi schema).
 
 ## Ghi chú
 Ảnh hưởng: T-025 (compose app services), T-052 (máy sạch). Không chặn task khác.
