@@ -3,12 +3,12 @@ id: T-013
 title: SSE gateway
 phase: P1
 track: backend
-status: todo
-assignee: null
+status: in_progress
+assignee: api-dev3
 depends_on: [T-011]
 contracts: [08-events-sse]
 estimate: 1.5h
-started: null
+started: 2026-12-17
 completed: null
 ---
 
