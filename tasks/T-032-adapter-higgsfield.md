@@ -3,13 +3,13 @@ id: T-032
 title: Adapter Higgsfield Wan 3
 phase: P1
 track: media
-status: blocked
+status: done
 assignee: media-dev
 depends_on: [T-030]
 contracts: [10-video-provider]
 estimate: 2h
 started: 2026-12-17
-completed: null
+completed: 2026-12-17
 ---
 
 ## Mục tiêu
@@ -25,7 +25,7 @@ Model video thứ 2 để so sánh với Omni trên cùng template.
 `source/packages/providers/src/higgsfield.ts`, `source/packages/providers/scripts/try-higgsfield.ts`.
 
 ## Definition of Done
-- [ ] Gen thành công 1 video thật (Log).
+- [x] Gen thành công 1 video thật (Log).
 - [x] Unit test với HTTP mock.
 
 ## Ghi chú
@@ -38,4 +38,5 @@ Không chặn đường găng — nếu thiếu key, để `blocked` và E2E ch�
 - Key: `HIGGSFIELD_API_KEY` + `HIGGSFIELD_SECRET` (hoặc gộp `KEY_ID:KEY_SECRET` vào một biến). Chưa có key → `isConfigured()` false.
 
 ## Log
+- 2026-12-17 · PM · **Gen thật OK**: `try-higgsfield.ts` với 1 ảnh cover, prompt 5s/9:16 → job `01a282cb-834c-7cfd-a923-da8738ffa282`, **173.2s**, output `720x1280` 5s MP4 4.5MB (`temp/hf-out/higgsfield-1797490876301.mp4`, ffprobe verified). Credential `HIGGSFIELD_API_KEY`/`HIGGSFIELD_SECRET` trong `env/api.env` dùng được. → Task done.
 - 2026-12-17 · media-dev · Adapter `src/higgsfield.ts` (upload ảnh → submit → poll → tải mp4, map lỗi, timeout 15', AbortSignal), cắm `adapters.ts`, script `scripts/try-higgsfield.ts`, 15 unit test HTTP-mock pass (65 test cả package). File: `source/packages/providers/{src/higgsfield.ts,src/higgsfield.test.ts,src/adapters.ts,scripts/try-higgsfield.ts}`.

@@ -32,6 +32,8 @@ Gọi `gemini-omni-1.1-flash-preview` reference-to-video: master prompt + ảnh 
 
 ## Ghi chú
 Cần Đức cung cấp key / credential Vertex.
+- **2026-12-17 PM probe key thật:** key Gemini hợp lệ (`GET /v1beta/models` 200) nhưng là **Free Tier**, cả 3 model omni (`gemini-omni-flash-preview`, `gemini-omni-1.1-flash`, `gemini-omni-1.2-flash`) đều trả `429 limit: 0 requests per day on Free Tier`. Ngoài ra id trong contract (`gemini-omni-1.1-flash-preview`) **không tồn tại** → xem **T-902** (contract-change chờ Đức duyệt).
+- Cần Đức quyết: nâng tier / cấp Vertex / M1 chỉ dùng Higgsfield. Trong lúc chờ, adapter + unit test đã xong, DoD gen thật chưa đạt.
 - **Blocked: chờ key — code + test xong, chỉ còn chạy try-script** (PM flip sang done sau khi user thêm key):
   `pnpm --filter @ugc/providers exec tsx scripts/try-gemini.ts --images ảnh1.jpg --out temp` (default 5s, 9:16; thêm `--duration/--aspect/--prompt` nếu cần; tốn 1 lần gen thật).
 - Key chưa có trong `env/*.env` (không đọc file env) → chạy script phải export `GEMINI_API_KEY` hoặc `GOOGLE_APPLICATION_CREDENTIALS` + `VERTEX_PROJECT` + `VERTEX_LOCATION` trong shell.
