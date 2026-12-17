@@ -81,9 +81,11 @@ Chi tiết ownership + import rules: `contracts/12-repo-layout.md`.
 ## 8. Lệnh (dự kiến sau T-001/T-025)
 
 - `pnpm install` · `pnpm -r build` · `pnpm -r test`
-- `docker compose -f docker/docker-compose.yml up -d --build`
+- `docker compose -f docker/docker-compose.yml --env-file env/infra.env up -d --build`
+  (bắt buộc `--env-file`: compose lấy mongo/minio/9router secret từ `env/infra.env`, không tự đọc từ `docker/`)
 - 9router dashboard: `http://localhost:20128/dashboard` · MinIO console: `http://localhost:9001`
 
 ## 9. Phong cách tài liệu
 
 - Tiếng Việt, ngắn gọn, gạch đầu dòng, tập trung ý chính, không viết thừa.
+- Không viết test cho frontend + admin nếu không thực sự cần thiết, để tiết kiệm token và thời gian
