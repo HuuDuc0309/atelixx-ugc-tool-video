@@ -1,0 +1,244 @@
+import {
+  AppError,
+  type CreateMediaJobReq,
+  type GenerateVideoToolInput,
+  type GetMediaJobRes,
+  type InternalEventReq,
+  type ProjectContextDto,
+} from '@ugc/core';
+import { createLogger } from '@ugc/shared/agent';
+import { describe, expect, it, vi } from 'vitest';
+import type { InternalClient } from './internal-client.js';
+import { APP_ALLOWED_TOOLS, createAppMcp, createAppTools } from './mcp-tools.js';
+import type { JobContext } from './worker.js';
+
+const logger = createLogger({ service: 'agent-service-test', level: 'silent' });
+
+const runId = '11111111-1111-4111-8111-111111111111';
+const projectId = '22222222-2222-4222-8222-222222222222';
+
+/** The SDK's handler signature makes the optional fields required-with-undefined. */
+const validInput: GenerateVideoToolInput & { durationSec: undefined; aspectRatio: undefined } = {
+  prompt: 'Create one 8-second 9:16 vertical video, in this exact order: ...',
+  referenceImageIds: ['img-product-1', 'img-staff-1'],
+  durationSec: undefined,
+  aspectRatio: undefined,
+};
+
+function makeJobCtx(): JobContext {
+  return { projectId, runId, generation: { mediaJobId: null, status: null } };
+}
+
+/** Minimal InternalClient with overridable media methods. */
+function makeClient(overrides: Partial<InternalClient> = {}): {
+  client: InternalClient;
+  events: InternalEventReq[];
+  created: CreateMediaJobReq[];
+} {
+  const events: InternalEventReq[] = [];
+  const created: CreateMediaJobReq[] = [];
+  const client: InternalClient = {
+    getContext: vi.fn(async () => ({}) as ProjectContextDto),
+    startRun: vi.fn(async () => {}),
+    finishRun: vi.fn(async () => {}),
+    emitEvent: vi.fn(async (e: InternalEventReq) => {
+      events.push(e);
+    }),
+    createMediaJob: vi.fn(async (req: CreateMediaJobReq) => {
+      created.push(req);
+      return { jobId: 'gen1', estimatedCost: 800 };
+    }),
+    getMediaJob: vi.fn(async (): Promise<GetMediaJobRes> => ({
+      jobId: 'gen1',
+      status: 'succeeded',
+      result: { videoUrl: '/api/projects/p1/video', durationSec: 8 },
+      error: null,
+    })),
+    ...overrides,
+  };
+  return { client, events, created };
+}
+
+/** Invoke generate_video and return the parsed JSON tool output. */
+async function callGenerateVideo(
+  tools: ReturnType<typeof createAppTools>,
+  input = validInput,
+): Promise<Record<string, unknown>> {
+  const res = await tools.generateVideo.handler(input, undefined);
+  const text = (res.content[0] as { type: 'text'; text: string }).text;
+  return JSON.parse(text) as Record<string, unknown>;
+}
+
+describe('createAppMcp wiring', () => {
+  it('exposes both tools under the app server', () => {
+    const { client } = makeClient();
+    const mcp = createAppMcp({ client, jobCtx: makeJobCtx(), logger });
+    expect(Object.keys(mcp.mcpServers)).toEqual(['app']);
+    expect(mcp.allowedTools).toEqual([
+      'mcp__app__get_project_context',
+      'mcp__app__generate_video',
+    ]);
+    expect(APP_ALLOWED_TOOLS).toEqual(mcp.allowedTools);
+  });
+});
+
+describe('get_project_context', () => {
+  it('returns the context as JSON text', async () => {
+    const ctx = { project: { id: projectId } } as unknown as ProjectContextDto;
+    const { client } = makeClient({ getContext: vi.fn(async () => ctx) });
+    const tools = createAppTools({ client, jobCtx: makeJobCtx(), logger });
+    const res = await tools.getProjectContext.handler({}, undefined);
+    const text = (res.content[0] as { type: 'text'; text: string }).text;
+    expect(JSON.parse(text)).toEqual(ctx);
+  });
+
+  it('returns an error object (not a throw) when the api fails', async () => {
+    const { client } = makeClient({
+      getContext: vi.fn(async () => {
+        throw new AppError('NOT_FOUND');
+      }),
+    });
+    const tools = createAppTools({ client, jobCtx: makeJobCtx(), logger });
+    const res = await tools.getProjectContext.handler({}, undefined);
+    const out = JSON.parse((res.content[0] as { text: string }).text) as { error?: { code: string } };
+    expect(out.error?.code).toBe('NOT_FOUND');
+  });
+});
+
+describe('generate_video', () => {
+  it('emits prompt/done, creates one job and returns the video on success', async () => {
+    const jobCtx = makeJobCtx();
+    const { client, events, created } = makeClient();
+    const tools = createAppTools({ client, jobCtx, logger });
+
+    const out = await callGenerateVideo(tools);
+
+    expect(out).toEqual({ ok: true, videoUrl: '/api/projects/p1/video', durationSec: 8 });
+    expect(events).toEqual([
+      { projectId, runId, type: 'status', payload: { step: 'prompt', state: 'done', message: expect.any(String) } },
+    ]);
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({
+      runId,
+      projectId,
+      kind: 'video',
+      params: { prompt: validInput.prompt, referenceImageIds: validInput.referenceImageIds },
+    });
+    expect(jobCtx.generation).toEqual({ mediaJobId: 'gen1', status: 'succeeded' });
+  });
+
+  it('polls until the job finishes (queued → running → succeeded)', async () => {
+    const jobCtx = makeJobCtx();
+    const statuses: GetMediaJobRes['status'][] = ['queued', 'running', 'succeeded'];
+    let i = 0;
+    const { client } = makeClient({
+      getMediaJob: vi.fn(async (): Promise<GetMediaJobRes> => {
+        const status = statuses[Math.min(i++, statuses.length - 1)]!;
+        return {
+          jobId: 'gen1',
+          status,
+          result: status === 'succeeded' ? { videoUrl: '/v', durationSec: 8 } : null,
+          error: null,
+        };
+      }),
+    });
+    const sleep = vi.fn(async () => {});
+    const tools = createAppTools({ client, jobCtx, logger, pollIntervalMs: 5, sleep });
+
+    const out = await callGenerateVideo(tools);
+    expect(out.ok).toBe(true);
+    expect(sleep).toHaveBeenCalledTimes(2);
+  });
+
+  it('returns the api error on 402 INSUFFICIENT_CREDIT without polling', async () => {
+    const jobCtx = makeJobCtx();
+    const getMediaJob = vi.fn();
+    const { client, events } = makeClient({
+      createMediaJob: vi.fn(async () => {
+        throw new AppError('INSUFFICIENT_CREDIT');
+      }),
+      getMediaJob: getMediaJob as unknown as InternalClient['getMediaJob'],
+    });
+    const tools = createAppTools({ client, jobCtx, logger });
+
+    const out = (await callGenerateVideo(tools)) as { error: { code: string; message: string } };
+    expect(out.error.code).toBe('INSUFFICIENT_CREDIT');
+    expect(out.error.message).toContain('credit');
+    expect(getMediaJob).not.toHaveBeenCalled();
+    // still emitted prompt/done before the failing create
+    expect(events).toHaveLength(1);
+    expect(jobCtx.generation.error?.code).toBe('INSUFFICIENT_CREDIT');
+  });
+
+  it('returns the retryAfter on 429 RATE_LIMITED', async () => {
+    const jobCtx = makeJobCtx();
+    const { client } = makeClient({
+      createMediaJob: vi.fn(async () => {
+        throw new AppError('RATE_LIMITED', 'Hệ thống đang bận', { retryAfterSec: 30 });
+      }),
+    });
+    const tools = createAppTools({ client, jobCtx, logger });
+
+    const out = (await callGenerateVideo(tools)) as { error: { code: string; retryAfterSec?: number } };
+    expect(out.error.code).toBe('RATE_LIMITED');
+    expect(out.error.retryAfterSec).toBe(30);
+  });
+
+  it('returns the provider error when the job fails', async () => {
+    const jobCtx = makeJobCtx();
+    const { client } = makeClient({
+      getMediaJob: vi.fn(async (): Promise<GetMediaJobRes> => ({
+        jobId: 'gen1',
+        status: 'failed',
+        result: null,
+        error: { code: 'PROVIDER_ERROR', message: 'Tạo video không thành công, vui lòng thử lại sau.' },
+      })),
+    });
+    const tools = createAppTools({ client, jobCtx, logger });
+
+    const out = (await callGenerateVideo(tools)) as { error: { code: string } };
+    expect(out.error.code).toBe('PROVIDER_ERROR');
+    expect(jobCtx.generation).toMatchObject({ mediaJobId: 'gen1', status: 'failed' });
+  });
+
+  it('returns TIMEOUT when the job never finishes within the budget', async () => {
+    const jobCtx = makeJobCtx();
+    let clock = 0;
+    const { client } = makeClient({
+      getMediaJob: vi.fn(async (): Promise<GetMediaJobRes> => ({
+        jobId: 'gen1',
+        status: 'running',
+        result: null,
+        error: null,
+      })),
+    });
+    const tools = createAppTools({
+      client,
+      jobCtx,
+      logger,
+      pollIntervalMs: 5,
+      jobTimeoutMs: 20,
+      now: () => clock,
+      sleep: async (ms) => {
+        clock += ms;
+      },
+    });
+
+    const out = (await callGenerateVideo(tools)) as { error: { code: string } };
+    expect(out.error.code).toBe('TIMEOUT');
+    expect(jobCtx.generation.error?.code).toBe('TIMEOUT');
+  });
+
+  it('refuses a second call in the same run (GENERATION_EXISTS)', async () => {
+    const jobCtx = makeJobCtx();
+    const { client, created } = makeClient();
+    const tools = createAppTools({ client, jobCtx, logger });
+
+    const first = await callGenerateVideo(tools);
+    expect(first.ok).toBe(true);
+
+    const second = (await callGenerateVideo(tools)) as { error: { code: string } };
+    expect(second.error.code).toBe('GENERATION_EXISTS');
+    expect(created).toHaveLength(1); // no second media job created
+  });
+});

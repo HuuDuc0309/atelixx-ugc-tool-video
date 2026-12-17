@@ -1,0 +1,237 @@
+// In-process MCP server `app` for one agent run (contracts/09-agent-mcp-tools.md §"MCP tools").
+// Two tools only:
+//   get_project_context — re-read the run context (optional for the model).
+//   generate_video      — create ONE media job and poll it to completion; never throws.
+// Both return JSON text; errors come back as `{ error: { code, message } }` so the agent can
+// relay a Vietnamese message instead of the run crashing.
+import {
+  DEFAULT_ERROR_MESSAGES,
+  GenerateVideoToolInputShape,
+  GenerateVideoToolOutputSchema,
+  GetProjectContextInputShape,
+  MCP_SERVER_NAME,
+  MEDIA_JOB_TIMEOUT_MS,
+  MEDIA_POLL_INTERVAL_MS,
+  TOOL_GENERATE_VIDEO,
+  TOOL_GET_PROJECT_CONTEXT,
+  isAppError,
+  statusPayload,
+  type GenerateVideoToolInput,
+  type GenerateVideoToolOutput,
+  type ProjectContextDto,
+  type ToolError,
+} from '@ugc/core';
+import type { Logger } from '@ugc/shared/agent';
+import {
+  createSdkMcpServer,
+  tool,
+  type SdkMcpToolDefinition,
+} from '@anthropic-ai/claude-agent-sdk';
+import type { InternalClient } from './internal-client.js';
+import type { AgentMcp } from './sdk.js';
+import type { JobContext } from './worker.js';
+
+/** Fully-qualified MCP tool names the SDK exposes (see SDK_NOTES.md). */
+export const GENERATE_VIDEO_TOOL = `mcp__${MCP_SERVER_NAME}__${TOOL_GENERATE_VIDEO}`;
+export const GET_PROJECT_CONTEXT_TOOL = `mcp__${MCP_SERVER_NAME}__${TOOL_GET_PROJECT_CONTEXT}`;
+
+/** Tool names the SDK wrapper must allow (contracts/09 allowedTools). */
+export const APP_ALLOWED_TOOLS = [GET_PROJECT_CONTEXT_TOOL, GENERATE_VIDEO_TOOL] as const;
+
+/** Per-call wall clock for the server; covers the full poll loop plus a margin (SDK_NOTES). */
+const SERVER_TOOL_TIMEOUT_MS = MEDIA_JOB_TIMEOUT_MS + 120_000;
+
+export type CreateAppMcpServerParams = {
+  client: InternalClient;
+  jobCtx: JobContext;
+  logger: Logger;
+  /** Poll cadence (default MEDIA_POLL_INTERVAL_MS). Test seam. */
+  pollIntervalMs?: number;
+  /** Max time to wait for a media job (default MEDIA_JOB_TIMEOUT_MS). Test seam. */
+  jobTimeoutMs?: number;
+  /** Injected sleep for tests. */
+  sleep?: (ms: number) => Promise<void>;
+  /** Injected clock for tests (used for the timeout budget). */
+  now?: () => number;
+};
+
+export type AppMcpServer = ReturnType<typeof createSdkMcpServer>;
+
+const defaultSleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** SDK tool result carrying JSON text (never throws). */
+function textResult(value: unknown): { content: [{ type: 'text'; text: string }] } {
+  return { content: [{ type: 'text', text: JSON.stringify(value) }] };
+}
+
+/** Map any error to a customer-safe ToolError (Vietnamese message). */
+function toToolError(err: unknown): ToolError {
+  if (isAppError(err)) {
+    return {
+      code: err.code,
+      message: err.message || DEFAULT_ERROR_MESSAGES[err.code],
+      ...(err.retryAfterSec !== undefined ? { retryAfterSec: err.retryAfterSec } : {}),
+    };
+  }
+  const name = (err as { name?: string } | null)?.name;
+  if (name === 'AbortError' || name === 'TimeoutError') {
+    return { code: 'TIMEOUT', message: DEFAULT_ERROR_MESSAGES.TIMEOUT };
+  }
+  return { code: 'INTERNAL', message: DEFAULT_ERROR_MESSAGES.INTERNAL };
+}
+
+/**
+ * Build the two `app` tool definitions bound to one run (exported for tests). `jobCtx` is a
+ * closure — the model never supplies projectId/runId. `generate_video` records the media job
+ * on `jobCtx.generation` so the worker can resolve the final run status.
+ */
+export function createAppTools(params: CreateAppMcpServerParams): {
+  getProjectContext: SdkMcpToolDefinition<typeof GetProjectContextInputShape>;
+  generateVideo: SdkMcpToolDefinition<typeof GenerateVideoToolInputShape>;
+} {
+  const { client, jobCtx, logger } = params;
+  const pollIntervalMs = params.pollIntervalMs ?? MEDIA_POLL_INTERVAL_MS;
+  const jobTimeoutMs = params.jobTimeoutMs ?? MEDIA_JOB_TIMEOUT_MS;
+  const sleep = params.sleep ?? defaultSleep;
+  const now = params.now ?? Date.now;
+  const log = logger.child({ projectId: jobCtx.projectId, runId: jobCtx.runId });
+
+  /** Contract 09: at most one media job per run. Second call → GENERATION_EXISTS error. */
+  let videoRequested = false;
+
+  const getProjectContext = tool(
+    TOOL_GET_PROJECT_CONTEXT,
+    'Read the current project context (template, customer inputs, reference images, instructions, rules). Use it only if you need to re-check the input.',
+    GetProjectContextInputShape,
+    async () => {
+      try {
+        const ctx: ProjectContextDto = await client.getContext(jobCtx.projectId);
+        return textResult(ctx);
+      } catch (err) {
+        log.warn({ err }, 'get_project_context failed');
+        return textResult({ error: toToolError(err) });
+      }
+    },
+  );
+
+  const generateVideo = tool(
+    TOOL_GENERATE_VIDEO,
+    'Create the video for this project from ONE English master prompt and the chosen reference image ids. Call this exactly once. Returns { ok, videoUrl, durationSec } or { error }.',
+    GenerateVideoToolInputShape,
+    async (input: GenerateVideoToolInput) => {
+      const output = await runGenerateVideo(input);
+      const parsed = GenerateVideoToolOutputSchema.safeParse(output);
+      return textResult(parsed.success ? parsed.data : output);
+    },
+  );
+
+  async function runGenerateVideo(input: GenerateVideoToolInput): Promise<GenerateVideoToolOutput> {
+    if (videoRequested) {
+      log.warn('generate_video called twice in one run, refusing');
+      return {
+        error: {
+          code: 'GENERATION_EXISTS',
+          message: DEFAULT_ERROR_MESSAGES.GENERATION_EXISTS,
+        },
+      };
+    }
+    videoRequested = true;
+
+    // 1. Prompt is ready → status prompt/done (contract 09 behaviour).
+    try {
+      await client.emitEvent({
+        projectId: jobCtx.projectId,
+        runId: jobCtx.runId,
+        type: 'status',
+        payload: statusPayload('prompt', 'done'),
+      });
+    } catch (err) {
+      log.warn({ err }, 'emit prompt/done failed (continuing)');
+    }
+
+    // 2. Create the media job. An HTTP error is returned immediately.
+    let jobId: string;
+    try {
+      const res = await client.createMediaJob({
+        runId: jobCtx.runId,
+        projectId: jobCtx.projectId,
+        kind: 'video',
+        params: {
+          prompt: input.prompt,
+          referenceImageIds: input.referenceImageIds,
+          ...(input.durationSec !== undefined ? { durationSec: input.durationSec } : {}),
+          ...(input.aspectRatio !== undefined ? { aspectRatio: input.aspectRatio } : {}),
+        },
+      });
+      jobId = res.jobId;
+      jobCtx.generation.mediaJobId = jobId;
+    } catch (err) {
+      const error = toToolError(err);
+      jobCtx.generation.error = { code: error.code, message: error.message };
+      log.warn({ err, code: error.code }, 'createMediaJob failed');
+      return { error };
+    }
+
+    // 3. Poll until terminal or the timeout budget runs out.
+    const deadline = now() + jobTimeoutMs;
+    for (;;) {
+      let job;
+      try {
+        job = await client.getMediaJob(jobId);
+      } catch (err) {
+        const error = toToolError(err);
+        jobCtx.generation.error = { code: error.code, message: error.message };
+        log.warn({ err, jobId }, 'getMediaJob failed');
+        return { error };
+      }
+
+      jobCtx.generation.status = job.status;
+      if (job.status === 'succeeded') {
+        const videoUrl = job.result?.videoUrl ?? '';
+        return { ok: true, videoUrl, durationSec: job.result?.durationSec ?? null };
+      }
+      if (job.status === 'failed') {
+        const error: ToolError = job.error
+          ? {
+              code: job.error.code,
+              message: job.error.message || DEFAULT_ERROR_MESSAGES[job.error.code],
+              ...(job.error.retryAfterSec !== undefined ? { retryAfterSec: job.error.retryAfterSec } : {}),
+            }
+          : { code: 'PROVIDER_ERROR', message: DEFAULT_ERROR_MESSAGES.PROVIDER_ERROR };
+        jobCtx.generation.error = { code: error.code, message: error.message };
+        return { error };
+      }
+
+      if (now() + pollIntervalMs > deadline) {
+        const error: ToolError = { code: 'TIMEOUT', message: DEFAULT_ERROR_MESSAGES.TIMEOUT };
+        jobCtx.generation.error = { code: error.code, message: error.message };
+        log.warn({ jobId }, 'media job timed out');
+        return { error };
+      }
+      await sleep(pollIntervalMs);
+    }
+  }
+
+  return { getProjectContext, generateVideo };
+}
+
+/** Build the in-process `app` MCP server for one run (contracts/09 `mcpServers.app`). */
+export function createAppMcpServer(params: CreateAppMcpServerParams): AppMcpServer {
+  const { getProjectContext, generateVideo } = createAppTools(params);
+  return createSdkMcpServer({
+    name: MCP_SERVER_NAME,
+    version: '1.0.0',
+    // MCP tools must load up front; otherwise the model has to ToolSearch first (SDK_NOTES).
+    alwaysLoad: true,
+    timeout: SERVER_TOOL_TIMEOUT_MS,
+    tools: [getProjectContext, generateVideo],
+  });
+}
+
+/** Wiring the SDK wrapper expects: the `app` server plus its allowed tool names. */
+export function createAppMcp(params: CreateAppMcpServerParams): AgentMcp {
+  return {
+    mcpServers: { [MCP_SERVER_NAME]: createAppMcpServer(params) },
+    allowedTools: [...APP_ALLOWED_TOOLS],
+  };
+}

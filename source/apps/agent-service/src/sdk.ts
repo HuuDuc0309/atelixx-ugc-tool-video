@@ -1,13 +1,28 @@
 // runAgent — one Claude Agent SDK query() through 9router (contracts/09-agent-mcp-tools.md,
 // options proven in SDK_NOTES.md / T-004). The MCP server(s) and their tool names are
 // INJECTED by the worker so T-021 can plug in the real `app` server (generate_video, …).
-import { AGENT_DISALLOWED_TOOLS, type ProjectContextDto } from '@ugc/core';
+import {
+  AGENT_DISALLOWED_TOOLS,
+  MCP_SERVER_NAME,
+  TOOL_GENERATE_VIDEO,
+  TOOL_GET_PROJECT_CONTEXT,
+  type ProjectContextDto,
+} from '@ugc/core';
 import type { Logger } from '@ugc/shared/agent';
 import { query, type McpServerConfig, type Options } from '@anthropic-ai/claude-agent-sdk';
 import type { SdkRuntimeConfig } from './config.js';
 
 /** Base built-in tools the model may see. Limiting this hides ~18 default tools (Task, Cron…). */
 export const BASE_TOOLS = ['Skill', 'Read', 'Glob', 'Grep'] as const;
+
+/**
+ * The two app MCP tools (contracts/09). The worker injects the matching `app` server via
+ * `mcp.mcpServers`; `mcp.allowedTools` carries these same names so the SDK auto-approves them.
+ */
+export const APP_MCP_TOOLS = [
+  `mcp__${MCP_SERVER_NAME}__${TOOL_GET_PROJECT_CONTEXT}`,
+  `mcp__${MCP_SERVER_NAME}__${TOOL_GENERATE_VIDEO}`,
+] as const;
 
 /** Injected MCP wiring: the in-process servers plus the tool names to allow. */
 export type AgentMcp = {

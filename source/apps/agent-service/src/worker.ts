@@ -5,6 +5,8 @@ import {
   AgentRunJobSchema,
   DEFAULT_ERROR_MESSAGES,
   GenerationStatusSchema,
+  MEDIA_JOB_TIMEOUT_MS,
+  MEDIA_POLL_INTERVAL_MS,
   QUEUE_AGENT_RUN,
   isAppError,
   statusPayload,
@@ -19,6 +21,8 @@ import type { Logger } from '@ugc/shared/agent';
 import { Worker, type ConnectionOptions } from 'bullmq';
 import type { SdkRuntimeConfig } from './config.js';
 import type { InternalClient } from './internal-client.js';
+import { createAppMcp } from './mcp-tools.js';
+import { buildSystemPrompt } from './prompts.js';
 import { runAgent as defaultRunAgent, type AgentMcp, type RunAgent } from './sdk.js';
 import { buildUserPrompt } from './user-prompt.js';
 
@@ -37,36 +41,19 @@ export type JobContext = {
   };
 };
 
-/**
- * Minimal base system prompt. The full SYSTEM_PROMPT (contract 09 §"Luật SYSTEM_PROMPT") is
- * owned by T-021 (`src/prompts.ts`); until then the worker composes this base with the
- * template's shared `extraSystemPrompt`.
- */
-export const BASE_SYSTEM_PROMPT = [
-  'You are the engine that writes ONE master prompt for a reference-to-video model from a template.',
-  'Read the template instructions and rules carefully, write exactly one master prompt, pick the',
-  'right reference images by their ids, and call generate_video exactly once. Do not chat.',
-  'Finish with 1-2 short Vietnamese sentences for the customer; never reveal the prompt, model or file paths.',
-].join(' ');
-
 export type AgentRunDeps = {
   client: InternalClient;
   config: SdkRuntimeConfig;
   logger: Logger;
   /** Default: the real SDK wrapper. Tests inject a mock. */
   runAgent?: RunAgent;
-  /** T-021 injects the real `app` MCP server built around jobCtx. Default: no MCP tools. */
+  /** Override the `app` MCP server (tests). Default: the real server (contracts/09). */
   createMcp?: (jobCtx: JobContext) => AgentMcp;
-  /** T-021 supplies the full system prompt. Default: BASE_SYSTEM_PROMPT + extraSystemPrompt. */
+  /** Override the system prompt (tests). Default: SYSTEM_PROMPT + extraSystemPrompt (contract 09). */
   buildSystemPrompt?: (ctx: ProjectContextDto) => string;
   /** Graceful-shutdown signal forwarded to the SDK query. */
   signal?: AbortSignal;
 };
-
-function defaultSystemPrompt(ctx: ProjectContextDto): string {
-  const extra = ctx.agentConfig.extraSystemPrompt.trim();
-  return extra ? `${BASE_SYSTEM_PROMPT}\n${extra}` : BASE_SYSTEM_PROMPT;
-}
 
 /** Map any thrown error to a customer-safe ErrorInfo (Vietnamese message). */
 function toErrorInfo(err: unknown): ErrorInfo {
@@ -151,8 +138,16 @@ export async function processAgentRun(job: AgentRunJob, deps: AgentRunDeps): Pro
     // Contract 09 §8: the wrapper (not the model) emits prompt/running before the query.
     await safeEmit(deps, projectId, runId, statusPayload('prompt', 'running'), log);
 
-    const mcp = deps.createMcp ? deps.createMcp(jobCtx) : { mcpServers: {}, allowedTools: [] };
-    const systemPrompt = (deps.buildSystemPrompt ?? defaultSystemPrompt)(ctx);
+    const mcp = deps.createMcp
+      ? deps.createMcp(jobCtx)
+      : createAppMcp({
+          client: deps.client,
+          jobCtx,
+          logger: log,
+          pollIntervalMs: MEDIA_POLL_INTERVAL_MS,
+          jobTimeoutMs: MEDIA_JOB_TIMEOUT_MS,
+        });
+    const systemPrompt = (deps.buildSystemPrompt ?? buildSystemPrompt)(ctx);
     const run = deps.runAgent ?? defaultRunAgent;
 
     const result = await run({

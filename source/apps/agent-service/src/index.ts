@@ -13,7 +13,16 @@ export const PACKAGE_NAME = '@ugc/agent-service';
 export { loadAgentConfig, createSdkRuntimeConfig } from './config.js';
 export { createInternalClient } from './internal-client.js';
 export { buildUserPrompt } from './user-prompt.js';
-export { runAgent } from './sdk.js';
+export { runAgent, APP_MCP_TOOLS } from './sdk.js';
+export {
+  createAppMcpServer,
+  createAppTools,
+  createAppMcp,
+  APP_ALLOWED_TOOLS,
+  GENERATE_VIDEO_TOOL,
+  GET_PROJECT_CONTEXT_TOOL,
+} from './mcp-tools.js';
+export { SYSTEM_PROMPT, buildSystemPrompt } from './prompts.js';
 export { processAgentRun, createAgentRunWorker } from './worker.js';
 export type { AgentServiceConfig, SdkRuntimeConfig } from './config.js';
 export type { InternalClient } from './internal-client.js';
