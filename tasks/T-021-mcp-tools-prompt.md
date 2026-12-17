@@ -3,12 +3,12 @@ id: T-021
 title: MCP tools + system prompt
 phase: P1
 track: agent
-status: todo
-assignee: null
+status: in_progress
+assignee: agent-dev
 depends_on: [T-020]
 contracts: [09-agent-mcp-tools, 06-internal-api, 00-glossary]
 estimate: 2h
-started: null
+started: 2026-12-17
 completed: null
 ---
 

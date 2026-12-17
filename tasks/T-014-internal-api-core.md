@@ -3,12 +3,12 @@ id: T-014
 title: Internal API — context, runs, events
 phase: P1
 track: backend
-status: todo
-assignee: null
+status: in_progress
+assignee: api-dev
 depends_on: [T-011]
 contracts: [06-internal-api, 08-events-sse, 01-template]
 estimate: 1.5h
-started: null
+started: 2026-12-17
 completed: null
 ---
 
