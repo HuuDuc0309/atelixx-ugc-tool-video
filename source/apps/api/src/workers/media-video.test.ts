@@ -1,0 +1,229 @@
+import { randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
+import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_ERROR_MESSAGES, type Generation, type Project, type RunEvent, type RunEventDoc } from '@ugc/core';
+import { FakeVideoProvider, type FakeMode } from '@ugc/providers';
+import { UnrecoverableError } from 'bullmq';
+import { runMediaVideoJob, type Deps } from './media-video.js';
+
+function fixture(mode: FakeMode = 'success', failTimes?: number) {
+  const generation: Generation = {
+    _id: randomUUID(), projectId: randomUUID(), runId: randomUUID(),
+    templateSlug: 'counter-promo', templateVersion: '1', provider: 'gemini',
+    model: 'gemini-omni-1.1-flash-preview', agentModel: null, masterPrompt: 'A product on a counter',
+    referenceImageIds: ['second', 'first'], params: { durationSec: 8, aspectRatio: '9:16' },
+    status: 'queued', error: null, estimatedCost: 800, actualCost: null, output: null,
+    providerJobId: null, createdAt: new Date(), startedAt: null, finishedAt: null,
+  };
+  const project: Project = {
+    _id: generation.projectId, title: 'Video', templateSlug: 'counter-promo', templateVersion: '1',
+    status: 'running', inputValues: {}, note: '', creditAccountId: 'custom-account',
+    activeRunId: generation.runId, createdAt: new Date(), updatedAt: new Date(), completedAt: null,
+    referenceImages: ['first', 'second'].map((id) => ({
+      id, slot: 'product', mime: 'image/png', size: 3,
+      key: `projects/${generation.projectId}/inputs/${id}.png`, createdAt: new Date(),
+    })),
+  };
+  const provider = new FakeVideoProvider({ mode, failTimes, env: {}, delayMs: 0 });
+  const generate = vi.spyOn(provider, 'generate');
+  const events: RunEventDoc[] = [];
+  const published: RunEvent[] = [];
+  const order: string[] = [];
+  const ledger: { type: string; amount: number }[] = [{ type: 'reserve', amount: -800 }];
+  const deps: Deps = {
+    repos: {
+      projects: { get: vi.fn(async () => project) },
+      generations: {
+        claim: vi.fn(async () => {
+          if (generation.status !== 'queued') return null;
+          generation.status = 'running';
+          generation.startedAt ??= new Date();
+          return { ...generation };
+        }),
+        requeue: vi.fn(async () => {
+          if (generation.status !== 'running') return false;
+          generation.status = 'queued'; return true;
+        }),
+        markSucceeded: vi.fn(async (_id, result) => {
+          if (generation.status !== 'running') return null;
+          Object.assign(generation, result, { status: 'succeeded', finishedAt: new Date() });
+          order.push('succeeded'); return { ...generation };
+        }),
+        markFailed: vi.fn(async (_id, error) => {
+          if (generation.status !== 'running') return null;
+          Object.assign(generation, { status: 'failed', error, finishedAt: new Date() });
+          return { ...generation };
+        }),
+      },
+      events: { insert: vi.fn(async (input) => {
+        const doc: RunEventDoc = { ...input, _id: randomUUID(), seq: events.length + 1, createdAt: new Date() };
+        events.push(doc); order.push(`insert:${input.type}`); return doc;
+      }) },
+    },
+    storage: {
+      getObject: vi.fn(async (key: string) => Readable.from([Buffer.from(key)])),
+      putObject: vi.fn(async () => { order.push('stored'); }),
+    },
+    getVideoProvider: vi.fn(() => provider),
+    probe: vi.fn(async () => ({ hasVideo: true, durationSec: 2, width: 180, height: 320 })),
+    credit: {
+      reserve: vi.fn(),
+      finalize: vi.fn(async (estimated, actual) => {
+        order.push('finalize'); ledger.push({ type: 'deduct', amount: 0 });
+        if (actual < estimated) ledger.push({ type: 'refund', amount: estimated - actual });
+        return { balance: 800, deduct: {} as never, refund: null };
+      }),
+      refund: vi.fn(async (amount) => { ledger.push({ type: 'refund', amount }); return null; }),
+    },
+    publisher: { publish: vi.fn(async (_runId, event) => {
+      expect(events.some((doc) => doc._id === event.id)).toBe(true);
+      published.push(event); order.push(`publish:${event.type}`);
+    }) },
+    logger: { error: vi.fn(), warn: vi.fn() },
+  };
+  const job = { generationId: generation._id };
+  return { generation, project, deps, job, provider, generate, events, published, order, ledger };
+}
+
+describe('runMediaVideoJob (offline)', () => {
+  it('claims, loads references in prompt order, generates once, probes, stores, settles and emits', async () => {
+    const f = fixture();
+    await runMediaVideoJob(f.job, f.deps);
+    expect(f.provider.calls).toBe(1);
+    expect(f.generate.mock.calls[0]?.[0]).toMatchObject({
+      prompt: f.generation.masterPrompt, durationSec: 8, aspectRatio: '9:16',
+      referenceImages: [{ id: 'second', mime: 'image/png' }, { id: 'first', mime: 'image/png' }],
+    });
+    expect(f.generate.mock.calls[0]?.[0].referenceImages[0]?.data.toString()).toContain('/second.png');
+    expect(f.deps.probe).toHaveBeenCalledOnce();
+    expect(f.generation).toMatchObject({ status: 'succeeded', actualCost: 200, providerJobId: 'fake-gemini-1',
+      output: { key: `projects/${f.project._id}/generations/${f.job.generationId}/video.mp4`, mime: 'video/mp4', durationSec: 2 },
+    });
+    expect(f.generation.startedAt).toBeInstanceOf(Date);
+    expect(f.generation.finishedAt).toBeInstanceOf(Date);
+    expect(f.deps.storage.putObject).toHaveBeenCalledWith(f.generation.output?.key, expect.any(Buffer), 'video/mp4');
+    expect(f.deps.credit.finalize).toHaveBeenCalledWith(800, 200, {
+      accountId: 'custom-account', runId: f.generation.runId, generationId: f.generation._id,
+    });
+    expect(f.ledger).toEqual([{ type: 'reserve', amount: -800 }, { type: 'deduct', amount: 0 }, { type: 'refund', amount: 600 }]);
+    expect(f.published.map((e) => e.seq)).toEqual([1, 2]);
+    expect(f.published[0]).toMatchObject({ type: 'status', payload: { step: 'video', state: 'done', message: 'Video đã sẵn sàng.' } });
+    expect(f.published[1]).toMatchObject({ type: 'artifact.created', payload: {
+      generationId: f.generation._id, videoUrl: `/api/projects/${f.project._id}/video`, durationSec: 2,
+    } });
+    expect(f.order).toEqual(['stored', 'succeeded', 'finalize', 'insert:status', 'publish:status', 'insert:artifact.created', 'publish:artifact.created']);
+  });
+
+  it('requeues retryable failure without refund, then succeeds on attempt two', async () => {
+    const f = fixture('retryable', 1);
+    await expect(runMediaVideoJob(f.job, f.deps)).rejects.toMatchObject({ retryable: true });
+    const startedAt = f.generation.startedAt;
+    expect(f.generation.status).toBe('queued');
+    expect(f.deps.credit.refund).not.toHaveBeenCalled();
+    expect(f.events).toHaveLength(0);
+    await runMediaVideoJob(f.job, { ...f.deps, attemptsMade: 1 });
+    expect(f.generation.status).toBe('succeeded');
+    expect(f.generation.startedAt).toEqual(startedAt);
+    expect(f.provider.calls).toBe(2);
+  });
+
+  it('refunds and emits safe error on a permanent provider failure', async () => {
+    const f = fixture('fatal');
+    await expect(runMediaVideoJob(f.job, f.deps)).rejects.toBeInstanceOf(UnrecoverableError);
+    expect(f.generation).toMatchObject({ status: 'failed', error: { code: 'PROVIDER_ERROR', message: DEFAULT_ERROR_MESSAGES.PROVIDER_ERROR } });
+    expect(f.deps.credit.refund).toHaveBeenCalledWith(800, { accountId: 'custom-account', runId: f.generation.runId, generationId: f.generation._id });
+    expect(f.published[0]).toMatchObject({ type: 'status', payload: { step: 'video', state: 'error', message: DEFAULT_ERROR_MESSAGES.PROVIDER_ERROR } });
+    expect(JSON.stringify(f.events)).not.toContain('fake provider');
+    expect(f.deps.credit.finalize).not.toHaveBeenCalled();
+    await runMediaVideoJob(f.job, { ...f.deps, attemptsMade: 1 });
+    expect(f.provider.calls).toBe(1);
+    expect(f.deps.credit.refund).toHaveBeenCalledOnce();
+  });
+
+  it('stops at two attempts even if queue was misconfigured with more', async () => {
+    const f = fixture('timeout');
+    await expect(runMediaVideoJob(f.job, { ...f.deps, attempts: 5 })).rejects.toMatchObject({ retryable: true });
+    await expect(runMediaVideoJob(f.job, { ...f.deps, attempts: 5, attemptsMade: 1 })).rejects.toBeInstanceOf(UnrecoverableError);
+    await runMediaVideoJob(f.job, { ...f.deps, attempts: 5, attemptsMade: 2 });
+    expect(f.provider.calls).toBe(2);
+    expect(f.generation.error?.code).toBe('TIMEOUT');
+    expect(f.deps.credit.refund).toHaveBeenCalledOnce();
+  });
+
+  it.each(['succeeded', 'failed', 'running'] as const)('skips an already %s generation', async (status) => {
+    const f = fixture(); f.generation.status = status;
+    await runMediaVideoJob(f.job, f.deps);
+    expect(f.provider.calls).toBe(0);
+    expect(f.deps.storage.getObject).not.toHaveBeenCalled();
+    expect(f.deps.credit.finalize).not.toHaveBeenCalled();
+    expect(f.deps.credit.refund).not.toHaveBeenCalled();
+    expect(f.events).toHaveLength(0);
+  });
+
+  it('concurrent duplicate delivery calls provider once', async () => {
+    const f = fixture();
+    await Promise.all([runMediaVideoJob(f.job, f.deps), runMediaVideoJob(f.job, f.deps)]);
+    expect(f.provider.calls).toBe(1);
+    expect(f.deps.credit.finalize).toHaveBeenCalledOnce();
+  });
+
+  it.each([null, { hasVideo: false, durationSec: null, width: null, height: null }])('fails closed if probe cannot verify video (%j)', async (probe) => {
+    const f = fixture(); vi.mocked(f.deps.probe).mockResolvedValue(probe);
+    await expect(runMediaVideoJob(f.job, f.deps)).rejects.toBeInstanceOf(UnrecoverableError);
+    expect(f.deps.storage.putObject).not.toHaveBeenCalled();
+    expect(f.deps.credit.refund).toHaveBeenCalledOnce();
+    expect(f.generation.status).toBe('failed');
+  });
+
+  it('uses fractional measured duration; unknown duration retains estimated price', async () => {
+    for (const durationSec of [2.5, null]) {
+      const f = fixture(); vi.mocked(f.deps.probe).mockResolvedValue({ hasVideo: true, durationSec, width: 180, height: 320 });
+      await runMediaVideoJob(f.job, f.deps);
+      expect(f.generation.actualCost).toBe(durationSec === null ? 800 : 250);
+      expect(f.generation.output?.durationSec).toBe(durationSec);
+    }
+  });
+
+  it('storage failure refunds without another paid call', async () => {
+    const f = fixture(); vi.mocked(f.deps.storage.putObject).mockRejectedValue(new Error('private endpoint'));
+    await expect(runMediaVideoJob(f.job, f.deps)).rejects.toBeInstanceOf(UnrecoverableError);
+    expect(f.provider.calls).toBe(1);
+    expect(f.deps.credit.refund).toHaveBeenCalledOnce();
+    expect(f.generation.error?.message).toBe(DEFAULT_ERROR_MESSAGES.INTERNAL);
+  });
+
+  it('rejects missing reference before calling provider', async () => {
+    const f = fixture(); f.generation.referenceImageIds = ['not-owned'];
+    await expect(runMediaVideoJob(f.job, f.deps)).rejects.toBeInstanceOf(UnrecoverableError);
+    expect(f.provider.calls).toBe(0);
+    expect(f.deps.credit.refund).toHaveBeenCalledOnce();
+  });
+
+  it('does not settle or emit when watchdog wins terminal transition', async () => {
+    const f = fixture();
+    vi.mocked(f.deps.repos.generations.markSucceeded).mockResolvedValue(null);
+    await runMediaVideoJob(f.job, f.deps);
+    expect(f.deps.credit.finalize).not.toHaveBeenCalled();
+    expect(f.deps.credit.refund).not.toHaveBeenCalled();
+    expect(f.events).toHaveLength(0);
+  });
+
+  it.each(['credit', 'publish'] as const)('post-success %s failure cannot refund or regenerate', async (failure) => {
+    const f = fixture();
+    if (failure === 'credit') vi.mocked(f.deps.credit.finalize).mockRejectedValue(new Error('db down'));
+    else vi.mocked(f.deps.publisher.publish).mockRejectedValue(new Error('redis down'));
+    await expect(runMediaVideoJob(f.job, f.deps)).rejects.toBeInstanceOf(UnrecoverableError);
+    await runMediaVideoJob(f.job, { ...f.deps, attemptsMade: 1 });
+    expect(f.generation.status).toBe('succeeded');
+    expect(f.provider.calls).toBe(1);
+    expect(f.deps.credit.refund).not.toHaveBeenCalled();
+    expect(f.deps.repos.generations.markFailed).not.toHaveBeenCalled();
+    expect(f.deps.logger.error).toHaveBeenCalled();
+  });
+
+  it('validates queue payload before touching repositories', async () => {
+    const f = fixture();
+    await expect(runMediaVideoJob({ generationId: 'bad' }, f.deps)).rejects.toThrow();
+    expect(f.deps.repos.generations.claim).not.toHaveBeenCalled();
+  });
+});

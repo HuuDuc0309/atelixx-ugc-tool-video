@@ -3,7 +3,7 @@ id: T-041
 title: Trang chủ — chọn template + lịch sử video
 phase: P1
 track: web
-status: in_progress
+status: review
 assignee: web-dev
 depends_on: [T-040]
 contracts: [04-rest-api-public, 13-ui-ux]
@@ -25,8 +25,12 @@ Khách chọn template (bắt buộc) để bắt đầu; xem lại video đã t
 
 ## Definition of Done
 - [ ] Chạy với mock và với api thật.
-- [ ] Không có đường tạo project mà không chọn template.
+- [x] Không có đường tạo project mà không chọn template.
 
 ## Ghi chú
+- DoD "chạy với api thật": mới verify với mock (api thật chờ T-011/T-012).
+- Test: 15 test mới trong `components/home/home-screen.test.tsx` (chọn template, chặn click trùng, lỗi không lộ chi tiết, rỗng/loading/retry, StrictMode).
 
 ## Log
+- 2026-12-17 · web-dev · `app/page.tsx` + `components/home/**`: lưới template (cover/tên/mô tả) → POST /api/projects → /project/[id]; lịch sử video phân trang "Xem thêm"; trạng thái rỗng/loading/lỗi; khoá card khi đang tạo. 15 test.
+- 2026-12-17 · PM · Review: web build + typecheck + 86/86 test pass.

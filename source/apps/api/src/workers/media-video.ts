@@ -1,0 +1,221 @@
+import { buffer } from 'node:stream/consumers';
+import {
+  ApiPaths,
+  DEFAULT_CREDIT_ACCOUNT_ID,
+  DEFAULT_ERROR_MESSAGES,
+  GenerationSchema,
+  GenerateVideoToolInputSchema,
+  MEDIA_VIDEO_JOB_OPTIONS,
+  MediaVideoJobSchema,
+  ProjectSchema,
+  QUEUE_MEDIA_VIDEO,
+  RunEventSchema,
+  statusPayload,
+  type ErrorInfo,
+  type Generation,
+  type MediaVideoJob,
+  type RunEvent,
+} from '@ugc/core';
+import { toRunEvent, type GenerationsRepo, type Repositories } from '@ugc/db';
+import {
+  isProviderError,
+  ProviderError,
+  type GenerateVideoOutput,
+  type VideoProbe,
+  type VideoProvider,
+  type VideoProviderId,
+} from '@ugc/providers';
+import { keys, type ApiEnv, type Storage } from '@ugc/shared';
+import { UnrecoverableError, Worker, type ConnectionOptions } from 'bullmq';
+import type { CreditService } from '../services/credit.js';
+
+export interface EventPublisher {
+  /** Publish an already persisted envelope; do not insert it again. */
+  publish(runId: string, event: RunEvent): Promise<void>;
+}
+
+export type MediaGenerationsRepo = Pick<GenerationsRepo, 'markSucceeded' | 'markFailed'> & {
+  claim(id: string): Promise<Generation | null>;
+  requeue(generation: Generation): Promise<boolean>;
+};
+
+export type MediaRepos = {
+  generations: MediaGenerationsRepo;
+  projects: Pick<Repositories['projects'], 'get'>;
+  events: Pick<Repositories['events'], 'insert'>;
+};
+
+/** The existing markRunning accepts running too, so use a stricter atomic claim here. */
+export function createMediaVideoRepos(repos: Repositories): MediaRepos {
+  const col = repos.collections.generations;
+  return {
+    projects: repos.projects,
+    events: repos.events,
+    generations: {
+      markSucceeded: (id, result) => repos.generations.markSucceeded(id, result),
+      markFailed: (id, error) => repos.generations.markFailed(id, error),
+      claim: (id) =>
+        col.findOneAndUpdate(
+          { _id: id, status: 'queued' },
+          [{ $set: { status: 'running', startedAt: { $ifNull: ['$startedAt', new Date()] } } }],
+          { returnDocument: 'after' },
+        ),
+      async requeue(generation) {
+        const result = await col.updateOne(
+          { _id: generation._id, status: 'running', startedAt: generation.startedAt },
+          { $set: { status: 'queued' } },
+        );
+        return result.modifiedCount === 1;
+      },
+    },
+  };
+}
+
+export type Deps = {
+  repos: MediaRepos;
+  storage: Pick<Storage, 'getObject' | 'putObject'>;
+  getVideoProvider(id: VideoProviderId): VideoProvider;
+  /** Wire @ugc/providers.probeVideo; null means ffprobe is unavailable (fail closed). */
+  probe(data: Uint8Array): Promise<VideoProbe | null>;
+  credit: CreditService;
+  publisher: EventPublisher;
+  logger: {
+    error(fields: Record<string, unknown>, message: string): void;
+    warn(fields: Record<string, unknown>, message: string): void;
+  };
+  /** BullMQ metadata, not part of the contract job payload. Zero-based failed attempts. */
+  attemptsMade?: number;
+  attempts?: number;
+};
+
+/** One provider call per claimed attempt. No process env or infrastructure opened here. */
+export async function runMediaVideoJob(job: MediaVideoJob, deps: Deps): Promise<void> {
+  const { generationId } = MediaVideoJobSchema.parse(job);
+  const attemptsMade = deps.attemptsMade ?? 0;
+  const attempts = Math.min(deps.attempts ?? MEDIA_VIDEO_JOB_OPTIONS.attempts, MEDIA_VIDEO_JOB_OPTIONS.attempts);
+  if (!Number.isInteger(attemptsMade) || attemptsMade < 0 || !Number.isInteger(attempts) || attempts < 1) {
+    throw new UnrecoverableError('Invalid media attempt metadata');
+  }
+  const claimed = await deps.repos.generations.claim(generationId);
+  if (!claimed) return;
+  const generation = GenerationSchema.parse(claimed);
+  const context = { generationId, projectId: generation.projectId, runId: generation.runId };
+  let accountId = DEFAULT_CREDIT_ACCOUNT_ID;
+  let output: NonNullable<Generation['output']>;
+  let actualCost: number;
+  let providerJobId: string | null;
+
+  try {
+    if (attemptsMade >= attempts) throw new ProviderError('Attempt budget exhausted', 'PROVIDER_ERROR', false);
+    const project = ProjectSchema.parse(await deps.repos.projects.get(generation.projectId));
+    accountId = project.creditAccountId;
+    const input = GenerateVideoToolInputSchema.parse({
+      prompt: generation.masterPrompt,
+      referenceImageIds: generation.referenceImageIds,
+      ...generation.params,
+    });
+    if (generation.params.durationSec <= 0 || !Number.isFinite(generation.estimatedCost) || generation.estimatedCost < 0) {
+      throw new ProviderError('Invalid reserved cost or duration', 'INVALID_PARAMS', false);
+    }
+    const referenceImages = await Promise.all(input.referenceImageIds.map(async (id) => {
+      const image = project.referenceImages.find((ref) => ref.id === id);
+      if (!image) throw new ProviderError('Reference image does not belong to project', 'INVALID_PARAMS', false);
+      return { id, mime: image.mime, data: await buffer(await deps.storage.getObject(image.key)) };
+    }));
+    // Adapters own image resizing/JPEG conversion. Never synthesize intermediate images.
+    const result: GenerateVideoOutput = await deps.getVideoProvider(generation.provider).generate({
+      model: generation.model,
+      prompt: input.prompt,
+      referenceImages,
+      ...generation.params,
+    });
+    if (result.mime !== 'video/mp4' || !Buffer.isBuffer(result.data) || result.data.length === 0) {
+      throw new ProviderError('Invalid provider video output', 'PROVIDER_ERROR', false);
+    }
+    const probe = await deps.probe(result.data);
+    if (!probe?.hasVideo || (probe.durationSec !== null && (!Number.isFinite(probe.durationSec) || probe.durationSec <= 0))) {
+      throw new ProviderError('Video probe failed or ffprobe unavailable', 'PROVIDER_ERROR', false);
+    }
+    const durationSec = probe.durationSec;
+    output = GenerationSchema.shape.output.unwrap().parse({
+      key: keys.video(generation.projectId, generationId),
+      mime: result.mime,
+      durationSec,
+      sizeBytes: result.data.length,
+    });
+    // Preserve the reservation's unit price even if admin changes pricing while queued.
+    // ffprobe duration can be fractional; estimateCost intentionally only accepts integer requests.
+    actualCost = durationSec === null
+      ? generation.estimatedCost
+      : generation.estimatedCost * (durationSec / generation.params.durationSec);
+    providerJobId = GenerationSchema.shape.providerJobId.parse(result.providerJobId);
+    await deps.storage.putObject(output.key, result.data, output.mime);
+  } catch (err) {
+    deps.logger.warn({ ...context, err, attemptsMade }, 'Media generation attempt failed');
+    if (isProviderError(err) && err.retryable && attemptsMade + 1 < attempts) {
+      // A watchdog may have won while the provider was running; never resurrect it.
+      if (await deps.repos.generations.requeue(generation)) throw err;
+      return;
+    }
+    const code = isProviderError(err) ? err.code : 'INTERNAL';
+    const error: ErrorInfo = { code, message: DEFAULT_ERROR_MESSAGES[code] };
+    const failed = await deps.repos.generations.markFailed(generationId, error);
+    if (!failed) return;
+    try {
+      await deps.credit.refund(generation.estimatedCost, { accountId, runId: generation.runId, generationId });
+      await emit(deps, generation, { type: 'status', payload: statusPayload('video', 'error', error.message) });
+    } catch (settlementError) {
+      deps.logger.error({ ...context, err: settlementError }, 'Failed generation needs settlement/event reconciliation');
+      throw new UnrecoverableError('Media failure settlement failed');
+    }
+    throw new UnrecoverableError(error.message);
+  }
+
+  // Deliberately outside the provider catch: persistence/credit/event failures MUST NOT
+  // trigger another paid provider call, a failed transition, or a full refund after success.
+  const succeeded = await deps.repos.generations.markSucceeded(generationId, { output, actualCost, providerJobId });
+  if (!succeeded) return;
+  try {
+    await deps.credit.finalize(generation.estimatedCost, actualCost, { accountId, runId: generation.runId, generationId });
+    await emit(deps, generation, { type: 'status', payload: statusPayload('video', 'done') });
+    await emit(deps, generation, {
+      type: 'artifact.created',
+      payload: { generationId, videoUrl: ApiPaths.projectVideo(generation.projectId), durationSec: output.durationSec },
+    });
+  } catch (err) {
+    deps.logger.error({ ...context, err }, 'Succeeded generation needs settlement/event reconciliation');
+    throw new UnrecoverableError('Media success settlement failed');
+  }
+}
+
+type MediaEvent = Pick<RunEvent<'status'>, 'type' | 'payload'> | Pick<RunEvent<'artifact.created'>, 'type' | 'payload'>;
+
+async function emit(deps: Deps, generation: Generation, event: MediaEvent): Promise<void> {
+  // Same persistence-before-publish order as shared.emitEvent; the publisher seam accepts
+  // a full envelope so tests and the future Redis wiring never need a live connection.
+  const doc = await deps.repos.events.insert({ projectId: generation.projectId, runId: generation.runId, ...event });
+  await deps.publisher.publish(generation.runId, RunEventSchema.parse(toRunEvent(doc)));
+}
+
+/** T-011 owns startup/shutdown. T-015 enqueues with MEDIA_VIDEO_JOB_OPTIONS + jobId=generationId. */
+export function createMediaVideoWorker(
+  deps: Omit<Deps, 'attempts' | 'attemptsMade'>,
+  options: {
+    connection: ConnectionOptions;
+    config: Pick<ApiEnv, 'RATE_VIDEO_CONCURRENCY' | 'RATE_VIDEO_PER_MIN'>;
+  },
+): Worker<MediaVideoJob, void> {
+  const worker = new Worker<MediaVideoJob, void>(QUEUE_MEDIA_VIDEO, (job) => runMediaVideoJob(job.data, {
+    ...deps,
+    attemptsMade: job.attemptsMade,
+    attempts: job.opts.attempts ?? MEDIA_VIDEO_JOB_OPTIONS.attempts,
+  }), {
+    connection: options.connection,
+    concurrency: options.config.RATE_VIDEO_CONCURRENCY,
+    limiter: { max: options.config.RATE_VIDEO_PER_MIN, duration: 60_000 },
+    // An interrupted paid call is ambiguous: let watchdog refund, never reissue on stall.
+    maxStalledCount: 0,
+  });
+  worker.on('error', (err) => deps.logger.error({ err }, 'Media worker error'));
+  return worker;
+}

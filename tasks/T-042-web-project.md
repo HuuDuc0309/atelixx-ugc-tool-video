@@ -3,7 +3,7 @@ id: T-042
 title: Trang project — form template → video
 phase: P1
 track: web
-status: in_progress
+status: review
 assignee: web-dev2
 depends_on: [T-040]
 contracts: [04-rest-api-public, 08-events-sse, 01-template, 13-ui-ux]
@@ -28,10 +28,15 @@ Màn chính của khách: điền input template + gõ thêm (tuỳ chọn) → 
 `source/apps/web/app/project/**`, `source/apps/web/components/project/**`.
 
 ## Definition of Done
-- [ ] Form đúng mọi ràng buộc template (test với 2 template mẫu).
-- [ ] Đủ 4 trạng thái; reload giữa chừng không mất tiến trình.
+- [x] Form đúng mọi ràng buộc template (test với 2 template mẫu).
+- [x] Đủ 4 trạng thái; reload giữa chừng không mất tiến trình.
 - [ ] Chạy với mock và api thật.
 
 ## Ghi chú
+- DoD "chạy với api thật": mock OK, api thật chờ T-012 (submit multipart) + T-013 (SSE).
+- Cần `@testing-library/jest-dom` cho matcher DOM: PM đã cài (devDependency) + thêm `test-setup.ts` vào `vitest.config.ts` — dùng chung cho T-043/T-044.
+- 4 trạng thái: draft (form động từ inputSchema), running (bubble input + dòng status SSE), completed (player 9:16 + tải + nút làm video mới), failed (lỗi tiếng Việt + nút làm video mới).
 
 ## Log
+- 2026-12-17 · web-dev2 · `app/project/[id]/page.tsx` + `components/project/**`: form sinh từ inputSchema (text/ảnh/note), validate theo slot, submit multipart, 4 trạng thái, reload giữa chừng qua snapshot + `?after=<lastEventSeq>`, luồng khoá sau khi có video.
+- 2026-12-17 · PM · Review: web build + typecheck + 86/86 test pass (jest-dom setup bổ sung).

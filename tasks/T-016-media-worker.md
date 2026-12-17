@@ -3,7 +3,7 @@ id: T-016
 title: Media worker media.video
 phase: P2
 track: media
-status: in_progress
+status: review
 assignee: media-dev
 depends_on: [T-015, T-031]
 contracts: [07-queue-jobs, 10-video-provider, 03-storage, 08-events-sse]
@@ -26,10 +26,15 @@ Gọi model video đúng 1 lần cho mỗi generation, lưu kết quả, chốt 
 `source/apps/api/src/workers/media-video.ts`.
 
 ## Definition of Done
-- [ ] Mỗi generation gọi provider tối đa `attempts` lần, không hơn.
-- [ ] Lỗi luôn refund; thành công luôn có ledger `deduct`.
-- [ ] Test pass với fake provider.
+- [x] Mỗi generation gọi provider tối đa `attempts` lần, không hơn.
+- [x] Lỗi luôn refund; thành công luôn có ledger `deduct`.
+- [x] Test pass với fake provider.
 
 ## Ghi chú
+- T-015 chưa làm: worker export `runMediaVideoJob(job, deps)` + `createMediaVideoWorker(deps)` với deps inject; T-015 sẽ gọi. `services/credit.ts` là wrapper mỏng quanh credit repo (T-015 tái dùng).
+- `EventPublisher` là interface tự định nghĩa; wire redis publisher khi T-011 bootstrap.
+- ffprobe inject qua deps để test không cần binary.
 
 ## Log
+- 2026-12-17 · media-dev · `src/workers/media-video.ts` + `src/services/credit.ts`: guard queued→running, tải ảnh MinIO, gọi provider đúng 1 lần/attempt, ffprobe, putObject, finalize credit, emit video/done + artifact.created; retryable → throw cho BullMQ, non-retryable/hết lượt → failed + refund + emit video/error; idempotent khi đã succeeded. 20 test (fake provider).
+- 2026-12-17 · PM · Review: api build + typecheck + 20/20 test pass.
