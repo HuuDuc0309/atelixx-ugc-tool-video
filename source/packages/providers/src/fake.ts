@@ -34,7 +34,7 @@ export const DEFAULT_FAKE_MODELS: Readonly<Record<VideoProviderId, VideoModelInf
   gemini: [
     {
       provider: 'gemini',
-      model: 'gemini-omni-1.1-flash-preview',
+      model: 'gemini-omni-1.1-flash',
       label: 'Gemini Omni 1.1 Flash (fake)',
       durations: { min: 3, max: 10 },
       aspectRatios: ['9:16', '16:9'],

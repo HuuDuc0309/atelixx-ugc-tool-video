@@ -8,7 +8,7 @@ import type { GenerateVideoInput } from './types.js';
 const img = { id: 'img1', mime: 'image/jpeg', data: Buffer.from([1, 2, 3]) };
 function input(over: Partial<GenerateVideoInput> = {}): GenerateVideoInput {
   return {
-    model: 'gemini-omni-1.1-flash-preview',
+    model: 'gemini-omni-1.1-flash',
     prompt: 'A mom hands a can of milk to her child',
     referenceImages: [img],
     durationSec: 8,

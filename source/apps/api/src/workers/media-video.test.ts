@@ -10,7 +10,7 @@ function fixture(mode: FakeMode = 'success', failTimes?: number) {
   const generation: Generation = {
     _id: randomUUID(), projectId: randomUUID(), runId: randomUUID(),
     templateSlug: 'counter-promo', templateVersion: '1', provider: 'gemini',
-    model: 'gemini-omni-1.1-flash-preview', agentModel: null, masterPrompt: 'A product on a counter',
+    model: 'gemini-omni-1.1-flash', agentModel: null, masterPrompt: 'A product on a counter',
     referenceImageIds: ['second', 'first'], params: { durationSec: 8, aspectRatio: '9:16' },
     status: 'queued', error: null, estimatedCost: 800, actualCost: null, output: null,
     providerJobId: null, createdAt: new Date(), startedAt: null, finishedAt: null,

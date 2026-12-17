@@ -42,7 +42,7 @@ function templateJson(overrides: Record<string, unknown> = {}): Record<string, u
         { key: 'character', label: 'Ảnh nhân viên', min: 1, max: 2 },
       ],
     },
-    video: { provider: 'gemini', model: 'gemini-omni-1.1-flash-preview', params: { durationSec: 8 } },
+    video: { provider: 'gemini', model: 'gemini-omni-1.1-flash', params: { durationSec: 8 } },
     ...overrides,
   };
 }
@@ -817,7 +817,7 @@ describe('GET /api/projects/:id/video', () => {
       templateSlug: 'counter-promo',
       templateVersion: null,
       provider: 'gemini',
-      model: 'gemini-omni-1.1-flash-preview',
+      model: 'gemini-omni-1.1-flash',
       agentModel: null,
       masterPrompt: 'prompt',
       referenceImageIds: [],

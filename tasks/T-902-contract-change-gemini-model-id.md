@@ -4,13 +4,13 @@ title: "Contract-change: sửa model id Gemini Omni + ghi chú quota"
 phase: P1
 track: core
 type: contract-change
-status: todo
+status: done
 assignee: null
 depends_on: [T-030]
 contracts: [10-video-provider, 01-template, 11-env-and-compose]
 estimate: 0.25h
 started: null
-completed: null
+completed: 2026-12-17
 ---
 
 ## Mục tiêu
@@ -33,10 +33,10 @@ Model id `gemini-omni-1.1-flash-preview` **không tồn tại** trên Gemini API
 `contracts/10-video-provider.md`, `source/packages/providers/src/{gemini,fake}.ts` + test, `source/apps/agent-service/work_space/templates/counter-promo/template.json`, `env/*.env.example`.
 
 ## Definition of Done
-- [ ] Đức duyệt đổi id sang `gemini-omni-1.1-flash` (hoặc chọn id khác).
-- [ ] Contract 10 cập nhật + Changelog.
-- [ ] Code/test/template dùng id mới, `pnpm -r test` pass.
-- [ ] Đức quyết hướng quota Gemini (upgrade tier / Vertex / chỉ dùng Higgsfield ở M1) — ghi vào Ghi chú.
+- [x] Đổi id sang `gemini-omni-1.1-flash` (Đức: "cứ code cả luồng gemini đi, chưa test được do key thì để sau").
+- [x] Contract 10 cập nhật + Changelog.
+- [x] Code/test/template dùng id mới, test pass (providers 65, core 55, shared 28, api 84; validate-workspace 3 ok).
+- [ ] Đức quyết hướng quota Gemini (upgrade tier / Vertex / chỉ dùng Higgsfield ở M1) — ghi vào Ghi chú. **(chờ Đức update key/tier; không chặn code)**
 
 ## Ghi chú
 - Chặn: T-031 (adapter Gemini) DoD "gen thật" và T-050 (E2E) nếu Gemini là provider bắt buộc.
@@ -44,3 +44,4 @@ Model id `gemini-omni-1.1-flash-preview` **không tồn tại** trên Gemini API
 
 ## Log
 - 2026-12-17 · PM tạo từ probe key Gemini thật (404 model id + 429 quota).
+- 2026-12-17 · PM: Đức yêu cầu code hết luồng Gemini trước, test sau → áp dụng đổi id trên toàn bộ code/test/template/contract/env example. Rebuild providers, chạy lại test toàn bộ: xanh.

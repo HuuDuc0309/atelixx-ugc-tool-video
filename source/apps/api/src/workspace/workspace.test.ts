@@ -23,7 +23,7 @@ const VALID_TEMPLATE = {
     textFields: [{ key: 'storeName', label: 'Tên cửa hàng', required: true }],
     imageSlots: [{ key: 'product', label: 'Ảnh sản phẩm', min: 1, max: 2 }],
   },
-  video: { provider: 'gemini', model: 'gemini-omni-1.1-flash-preview', params: { durationSec: 8 } },
+  video: { provider: 'gemini', model: 'gemini-omni-1.1-flash', params: { durationSec: 8 } },
 };
 
 let root: string;

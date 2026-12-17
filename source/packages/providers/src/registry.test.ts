@@ -47,7 +47,7 @@ describe('registry', () => {
     vi.stubEnv('VIDEO_FAKE', '');
     const models = listVideoModels();
     expect(models.map((m) => `${m.provider}:${m.model}`)).toEqual([
-      'gemini:gemini-omni-1.1-flash-preview',
+      'gemini:gemini-omni-1.1-flash',
       'higgsfield:alibaba/wan-3.0/reference-to-video',
     ]);
     expect(models.every((m) => m.configured === false)).toBe(true);

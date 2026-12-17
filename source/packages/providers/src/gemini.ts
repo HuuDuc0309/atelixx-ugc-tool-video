@@ -21,7 +21,7 @@ import {
 } from './types.js';
 import { sleep, throwIfAborted } from './util.js';
 
-export const GEMINI_MODEL = 'gemini-omni-1.1-flash-preview';
+export const GEMINI_MODEL = 'gemini-omni-1.1-flash';
 export const GEMINI_RESOLUTION = '720p';
 export const GEMINI_POLL_INTERVAL_MS = 5_000;
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';

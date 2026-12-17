@@ -13,7 +13,7 @@ const API_OK = {
   WORK_SPACE_DIR: '/workspace',
   SERVICE_TOKEN: 'tok',
   ROUTER_INTERNAL_URL: 'http://llm-router:20128',
-  VIDEO_PRICING: '{"gemini:gemini-omni-1.1-flash-preview":{"perSec":100}}',
+  VIDEO_PRICING: '{"gemini:gemini-omni-1.1-flash":{"perSec":100}}',
 };
 
 const AGENT_OK = {
@@ -36,7 +36,7 @@ describe('ApiEnvSchema', () => {
     expect(env.MAX_PROMPT_CHARS).toBe(4000);
     expect(env.MAX_REF_IMAGES).toBe(6);
     expect(env.SSE_HEARTBEAT_MS).toBe(15_000);
-    expect(env.VIDEO_PRICING).toEqual({ 'gemini:gemini-omni-1.1-flash-preview': { perSec: 100 } });
+    expect(env.VIDEO_PRICING).toEqual({ 'gemini:gemini-omni-1.1-flash': { perSec: 100 } });
     expect(env.VIDEO_FAKE).toBe(false);
     expect(env.GEMINI_API_KEY).toBeUndefined();
   });

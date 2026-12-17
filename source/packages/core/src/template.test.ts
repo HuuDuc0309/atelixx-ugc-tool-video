@@ -26,12 +26,12 @@ const validTemplate = (): TemplateJsonInput => ({
       { key: 'store', label: 'Ảnh cửa hàng', min: 0, max: 1 },
     ],
   },
-  video: { provider: 'gemini', model: 'gemini-omni-1.1-flash-preview', params: { durationSec: 8 } },
+  video: { provider: 'gemini', model: 'gemini-omni-1.1-flash', params: { durationSec: 8 } },
 });
 
 const geminiModel: VideoModelInfo = {
   provider: 'gemini',
-  model: 'gemini-omni-1.1-flash-preview',
+  model: 'gemini-omni-1.1-flash',
   label: 'Gemini Omni',
   durations: { min: 3, max: 10 },
   aspectRatios: ['9:16', '16:9'],

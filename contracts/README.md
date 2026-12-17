@@ -35,3 +35,4 @@ Bộ hợp đồng để nhiều agent code **song song** không lệch nhau. Co
 |---|---|---|
 | 1 | 17/12/2026 | Khởi tạo bộ contract M1 (template-first, MongoDB, 9router, 1-shot video) |
 | 1 | 17/12/2026 | Thêm `13-ui-ux.md` (convention UI, không đổi schema) |
+| 1 | 17/12/2026 | T-902: model id Gemini `gemini-omni-1.1-flash-preview` (không tồn tại) → `gemini-omni-1.1-flash`; không đổi schema |

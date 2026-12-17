@@ -51,7 +51,7 @@ export function estimateCost(provider: string, model: string, durationSec: numbe
 
 | Provider | Model | Kiểu | Duration | Aspect | Ảnh tham chiếu | Tham khảo repo cũ |
 |---|---|---|---|---|---|---|
-| `gemini` | `gemini-omni-1.1-flash-preview` | reference-to-video (Vertex AI / Gemini API) | 3–10s nguyên | 9:16, 16:9 | 1–6 (≥1 bắt buộc) | `apps/worker/src/providers/vertex-agent-video.ts` |
+| `gemini` | `gemini-omni-1.1-flash` | reference-to-video (Vertex AI / Gemini API) | 3–10s nguyên | 9:16, 16:9 | 1–6 (≥1 bắt buộc) | `apps/worker/src/providers/vertex-agent-video.ts` |
 | `higgsfield` | Wan 3 `…/reference-to-video` | reference-to-video (ảnh qua `image_urls`) | 2–30s nguyên | 9:16, 16:9 | 1–6 | `apps/worker/src/providers/higgsfield-video.ts` |
 
 - Con số giới hạn ở trên lấy từ code cũ — adapter phải đọc lại tài liệu provider khi implement và cập nhật `models()` nếu khác.
@@ -62,7 +62,7 @@ export function estimateCost(provider: string, model: string, durationSec: numbe
 ## Pricing (env `VIDEO_PRICING`, JSON)
 
 ```json
-{ "gemini:gemini-omni-1.1-flash-preview": { "perSec": 100 },
+{ "gemini:gemini-omni-1.1-flash": { "perSec": 100 },
   "higgsfield:<model-id>": { "perSec": 80 } }
 ```
 `estimateCost = perSec × durationSec` (credit nội bộ, không phải USD). Model không có giá → không cho gen (`400 INVALID_PARAMS`).

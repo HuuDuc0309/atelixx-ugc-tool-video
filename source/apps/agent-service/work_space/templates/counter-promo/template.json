@@ -48,7 +48,7 @@
   },
   "video": {
     "provider": "gemini",
-    "model": "gemini-omni-1.1-flash-preview",
+    "model": "gemini-omni-1.1-flash",
     "params": {
       "durationSec": 8,
       "aspectRatio": "9:16"
