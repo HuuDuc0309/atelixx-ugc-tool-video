@@ -1,0 +1,149 @@
+import {
+  AppError,
+  DEFAULT_CREDIT_ACCOUNT_ID,
+  ProjectSchema,
+  type InputValues,
+  type Project,
+  type ProjectStatus,
+  type ReferenceImage,
+} from '@ugc/core';
+import type { DbCollections } from '../collections.js';
+import { clampLimit, newId, pageByCreatedAt } from '../util.js';
+
+export type CreateProjectInput = {
+  title: string;
+  templateSlug: string;
+  templateVersion?: string | null;
+  creditAccountId?: string;
+};
+
+export type SetProjectInput = {
+  inputValues: InputValues;
+  note: string;
+  templateVersion: string | null;
+};
+
+export type ListProjectsOptions = {
+  /** default 20, max 100 */
+  limit?: number;
+  /** createdAt of the last item of the previous page (exclusive). */
+  cursor?: Date | null;
+};
+
+const SetInputSchema = ProjectSchema.pick({ inputValues: true, note: true, templateVersion: true });
+
+export function createProjectsRepo(c: DbCollections) {
+  const col = c.projects;
+
+  return {
+    async create(input: CreateProjectInput): Promise<Project> {
+      const now = new Date();
+      const doc = ProjectSchema.parse({
+        _id: newId(),
+        title: input.title,
+        templateSlug: input.templateSlug,
+        templateVersion: input.templateVersion ?? null,
+        status: 'draft',
+        inputValues: {},
+        note: '',
+        referenceImages: [],
+        creditAccountId: input.creditAccountId ?? DEFAULT_CREDIT_ACCOUNT_ID,
+        activeRunId: null,
+        createdAt: now,
+        updatedAt: now,
+        completedAt: null,
+      } satisfies Project);
+      await col.insertOne(doc);
+      return doc;
+    },
+
+    get(id: string): Promise<Project | null> {
+      return col.findOne({ _id: id });
+    },
+
+    /** Like `get` but throws `AppError('NOT_FOUND')`. */
+    async getOrThrow(id: string): Promise<Project> {
+      const p = await col.findOne({ _id: id });
+      if (!p) throw new AppError('NOT_FOUND');
+      return p;
+    },
+
+    /** Newest first. Pass `nextCursor` back as `cursor` for the next page. */
+    async list(
+      opts: ListProjectsOptions = {},
+    ): Promise<{ items: Project[]; nextCursor: Date | null }> {
+      const limit = clampLimit(opts.limit, 20, 100);
+      const filter = opts.cursor ? { createdAt: { $lt: opts.cursor } } : {};
+      const docs = await col
+        .find(filter)
+        .sort({ createdAt: -1, _id: -1 })
+        .limit(limit + 1)
+        .toArray();
+      return pageByCreatedAt(docs, limit);
+    },
+
+    /** Set inputValues/note/templateVersion while still draft. Throws PROJECT_LOCKED otherwise. */
+    async setInput(id: string, input: SetProjectInput): Promise<void> {
+      const { inputValues, note, templateVersion } = SetInputSchema.parse(input);
+      const res = await col.updateOne(
+        { _id: id, status: 'draft' },
+        { $set: { inputValues, note, templateVersion, updatedAt: new Date() } },
+      );
+      if (res.matchedCount === 0) throw await lockedOrNotFound(id);
+    },
+
+    /** `$push` reference images while still draft. Throws PROJECT_LOCKED otherwise. */
+    async pushReferenceImages(id: string, images: ReferenceImage[]): Promise<void> {
+      if (images.length === 0) return;
+      const parsed = ProjectSchema.shape.referenceImages.parse(images);
+      const res = await col.updateOne(
+        { _id: id, status: 'draft' },
+        { $push: { referenceImages: { $each: parsed } }, $set: { updatedAt: new Date() } },
+      );
+      if (res.matchedCount === 0) throw await lockedOrNotFound(id);
+    },
+
+    /**
+     * Atomic lock draft → running (contract 02). Succeeds for exactly one caller.
+     * Throws `AppError('PROJECT_LOCKED')` (or NOT_FOUND) otherwise.
+     */
+    async lock(id: string, activeRunId: string): Promise<void> {
+      const res = await col.updateOne(
+        { _id: id, status: 'draft' },
+        { $set: { status: 'running', activeRunId, updatedAt: new Date() } },
+      );
+      if (res.modifiedCount === 0) throw await lockedOrNotFound(id);
+    },
+
+    /**
+     * Set status (e.g. running → completed/failed on finish/watchdog). `completedAt` is set
+     * for completed/failed. With `expectedStatus` the update only applies from that status.
+     * Returns true if a document was updated.
+     */
+    async setStatus(
+      id: string,
+      status: ProjectStatus,
+      opts: { expectedStatus?: ProjectStatus | ProjectStatus[] } = {},
+    ): Promise<boolean> {
+      const now = new Date();
+      const filter: Record<string, unknown> = { _id: id };
+      if (opts.expectedStatus !== undefined) {
+        filter.status = Array.isArray(opts.expectedStatus)
+          ? { $in: opts.expectedStatus }
+          : opts.expectedStatus;
+      }
+      const terminal = status === 'completed' || status === 'failed';
+      const res = await col.updateOne(filter, {
+        $set: { status, updatedAt: now, ...(terminal ? { completedAt: now } : {}) },
+      });
+      return res.modifiedCount > 0;
+    },
+  };
+
+  async function lockedOrNotFound(id: string): Promise<AppError> {
+    const exists = await col.countDocuments({ _id: id }, { limit: 1 });
+    return new AppError(exists ? 'PROJECT_LOCKED' : 'NOT_FOUND');
+  }
+}
+
+export type ProjectsRepo = ReturnType<typeof createProjectsRepo>;

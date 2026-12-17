@@ -1,8 +1,462 @@
-import { describe, expect, it } from 'vitest';
-import { PACKAGE_NAME } from './index.js';
+// Integration tests against a real Mongo (T-003 container). MONGO_URL from env, else built
+// from env/infra.env. Skipped if Mongo is unreachable. Each run uses a unique db, dropped after.
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { AppError, DEFAULT_CREDIT_ACCOUNT_ID, type ReferenceImage } from '@ugc/core';
+import { MongoClient, type Db } from 'mongodb';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  PACKAGE_NAME,
+  closeDb,
+  connectDb,
+  createRepositories,
+  ensureIndexes,
+  getDb,
+  seed,
+  seedDefaults,
+  toRunEvent,
+  type InsertGenerationInput,
+  type Repositories,
+} from './index.js';
+import { isDuplicateKeyError } from './util.js';
 
-describe('@ugc/db scaffold', () => {
+function resolveTestMongoUrl(): string | null {
+  if (process.env.MONGO_URL) return process.env.MONGO_URL;
+  try {
+    const file = fileURLToPath(new URL('../../../../env/infra.env', import.meta.url));
+    const vars: Record<string, string> = {};
+    for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
+      const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line);
+      if (m?.[1]) vars[m[1]] = (m[2] ?? '').replace(/^["']|["']$/g, '');
+    }
+    const user = vars.MONGO_ROOT_USER;
+    const pass = vars.MONGO_ROOT_PASSWORD;
+    if (!user || !pass) return null;
+    const port = vars.MONGO_HOST_PORT || '27017';
+    return `mongodb://${encodeURIComponent(user)}:${encodeURIComponent(pass)}@localhost:${port}/?authSource=admin`;
+  } catch {
+    return null;
+  }
+}
+
+async function tryConnect(url: string | null): Promise<MongoClient | null> {
+  if (!url) return null;
+  const c = new MongoClient(url, { serverSelectionTimeoutMS: 2000 });
+  try {
+    await c.connect();
+    await c.db('admin').command({ ping: 1 });
+    return c;
+  } catch {
+    await c.close().catch(() => {});
+    return null;
+  }
+}
+
+const MONGO_URL = resolveTestMongoUrl();
+const client = await tryConnect(MONGO_URL);
+const N = 20;
+
+describe('@ugc/db (no Mongo needed)', () => {
   it('exports package name', () => {
     expect(PACKAGE_NAME).toBe('@ugc/db');
+  });
+  it('detects duplicate key errors', () => {
+    expect(isDuplicateKeyError({ code: 11000 })).toBe(true);
+    expect(isDuplicateKeyError(new Error('x'))).toBe(false);
+  });
+  it('getDb throws before connect', () => {
+    expect(() => getDb()).toThrow(/not connected/);
+  });
+});
+
+describe.skipIf(!client)('@ugc/db with MongoDB', () => {
+  const dbName = `ugc_test_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  let db: Db;
+  let repos: Repositories;
+
+  beforeAll(async () => {
+    db = client!.db(dbName);
+    await seed(db, { defaultCreditBalance: 100 });
+    repos = createRepositories(db);
+  });
+
+  afterAll(async () => {
+    await client?.db(dbName).dropDatabase();
+    await client?.close();
+  });
+
+  beforeEach(async () => {
+    // Reset the default account to 100 for each test.
+    await repos.collections.creditAccounts.updateOne(
+      { _id: DEFAULT_CREDIT_ACCOUNT_ID },
+      { $set: { balance: 100 } },
+    );
+  });
+
+  function genInput(
+    runId: string,
+    over: Partial<InsertGenerationInput> = {},
+  ): InsertGenerationInput {
+    return {
+      projectId: randomUUID(),
+      runId,
+      templateSlug: 'tpl-a',
+      templateVersion: null,
+      provider: 'gemini',
+      model: 'omni',
+      agentModel: 'claude-x',
+      masterPrompt: 'prompt',
+      referenceImageIds: [],
+      params: { durationSec: 8, aspectRatio: '9:16' },
+      estimatedCost: 10,
+      ...over,
+    };
+  }
+
+  describe('client', () => {
+    it('connectDb / getDb / closeDb', async () => {
+      const d = await connectDb(MONGO_URL!, { dbName });
+      expect(getDb()).toBe(d);
+      expect(await connectDb(MONGO_URL!, { dbName })).toBe(d);
+      await closeDb();
+      expect(() => getDb()).toThrow();
+    });
+  });
+
+  describe('indexes + seed', () => {
+    it('creates contract unique indexes (idempotent)', async () => {
+      await ensureIndexes(db);
+      const gen = await db.collection('generations').indexes();
+      expect(gen.find((i) => i.key.runId === 1)?.unique).toBe(true);
+      const ev = await db.collection('run_events').indexes();
+      expect(ev.find((i) => i.key.projectId === 1 && i.key.seq === 1)?.unique).toBe(true);
+    });
+
+    it('seedDefaults is idempotent and never overwrites balance', async () => {
+      await repos.collections.creditAccounts.updateOne(
+        { _id: DEFAULT_CREDIT_ACCOUNT_ID },
+        { $set: { balance: 42 } },
+      );
+      expect(await seedDefaults(db, { defaultCreditBalance: 999 })).toBe(false);
+      expect(await repos.credit.getBalance()).toBe(42);
+      const fresh = client!.db(`${dbName}_seed`);
+      try {
+        expect(await seedDefaults(fresh, { defaultCreditBalance: 7 })).toBe(true);
+        expect(await seedDefaults(fresh, { defaultCreditBalance: 8 })).toBe(false);
+        const acc = await fresh.collection('credit_accounts').findOne({ _id: 'default' as never });
+        expect(acc).toMatchObject({ name: 'Default', balance: 7 });
+      } finally {
+        await fresh.dropDatabase();
+      }
+    });
+  });
+
+  describe('projects', () => {
+    it('create / get / setInput / pushReferenceImages', async () => {
+      const p = await repos.projects.create({ title: 'T', templateSlug: 'tpl-a' });
+      expect(p).toMatchObject({ status: 'draft', creditAccountId: 'default', activeRunId: null });
+      await repos.projects.setInput(p._id, {
+        inputValues: { name: 'Grow' },
+        note: 'hi',
+        templateVersion: 'v1',
+      });
+      const img: ReferenceImage = {
+        id: randomUUID(),
+        slot: 'product',
+        mime: 'image/png',
+        size: 10,
+        key: `projects/${p._id}/inputs/x.png`,
+        createdAt: new Date(),
+      };
+      await repos.projects.pushReferenceImages(p._id, [img]);
+      const got = await repos.projects.get(p._id);
+      expect(got).toMatchObject({
+        inputValues: { name: 'Grow' },
+        note: 'hi',
+        templateVersion: 'v1',
+      });
+      expect(got?.referenceImages).toHaveLength(1);
+      await expect(repos.projects.getOrThrow(randomUUID())).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
+    });
+
+    it('lock draft→running succeeds exactly once under parallel calls', async () => {
+      const p = await repos.projects.create({ title: 'T', templateSlug: 'tpl-a' });
+      const results = await Promise.allSettled(
+        Array.from({ length: N }, (_, i) => repos.projects.lock(p._id, `run-${i}`)),
+      );
+      const ok = results.filter((r) => r.status === 'fulfilled');
+      const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+      expect(ok).toHaveLength(1);
+      expect(failed).toHaveLength(N - 1);
+      for (const f of failed) {
+        expect(f.reason).toBeInstanceOf(AppError);
+        expect(f.reason.code).toBe('PROJECT_LOCKED');
+      }
+      const got = await repos.projects.get(p._id);
+      expect(got?.status).toBe('running');
+      // After lock, input edits are rejected.
+      await expect(
+        repos.projects.setInput(p._id, { inputValues: {}, note: '', templateVersion: null }),
+      ).rejects.toMatchObject({ code: 'PROJECT_LOCKED' });
+      await expect(repos.projects.lock(randomUUID(), 'r')).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
+    });
+
+    it('setStatus sets completedAt and honours expectedStatus', async () => {
+      const p = await repos.projects.create({ title: 'T', templateSlug: 'tpl-a' });
+      expect(
+        await repos.projects.setStatus(p._id, 'completed', { expectedStatus: 'running' }),
+      ).toBe(false);
+      await repos.projects.lock(p._id, 'r1');
+      expect(
+        await repos.projects.setStatus(p._id, 'completed', { expectedStatus: 'running' }),
+      ).toBe(true);
+      const got = await repos.projects.get(p._id);
+      expect(got?.status).toBe('completed');
+      expect(got?.completedAt).toBeInstanceOf(Date);
+    });
+
+    it('list uses a createdAt cursor, newest first', async () => {
+      const slug = `list-${randomUUID().slice(0, 6)}`;
+      for (let i = 0; i < 5; i++) {
+        await repos.projects.create({ title: `P${i}`, templateSlug: slug });
+        await new Promise((r) => setTimeout(r, 3));
+      }
+      const page1 = await repos.projects.list({ limit: 2 });
+      expect(page1.items).toHaveLength(2);
+      expect(page1.nextCursor).toBeInstanceOf(Date);
+      const page2 = await repos.projects.list({ limit: 2, cursor: page1.nextCursor });
+      expect(page2.items[0]!.createdAt.getTime()).toBeLessThan(page1.items[1]!.createdAt.getTime());
+    });
+  });
+
+  describe('messages + runs', () => {
+    it('messages insert/list', async () => {
+      const projectId = randomUUID();
+      await repos.messages.insert({ projectId, role: 'user', text: 'a' });
+      await repos.messages.insert({ projectId, role: 'assistant', text: 'b', runId: 'r' });
+      const list = await repos.messages.listByProject(projectId);
+      expect(list.map((m) => m.text)).toEqual(['a', 'b']);
+    });
+
+    it('run start only once, finish only once', async () => {
+      const run = await repos.runs.create({ projectId: randomUUID() });
+      expect(run.status).toBe('queued');
+      const results = await Promise.allSettled(
+        Array.from({ length: N }, () => repos.runs.start(run._id, 'm')),
+      );
+      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      expect(
+        results.every(
+          (r) => r.status === 'fulfilled' || (r.reason as AppError).code === 'RUN_NOT_ACTIVE',
+        ),
+      ).toBe(true);
+      const finished = await repos.runs.finish(run._id, {
+        status: 'failed',
+        error: { code: 'TIMEOUT', message: 'x' },
+      });
+      expect(finished).toMatchObject({ status: 'failed', error: { code: 'TIMEOUT' } });
+      expect(await repos.runs.finish(run._id, { status: 'completed' })).toBeNull();
+      expect((await repos.runs.latestForProject(run.projectId))?._id).toBe(run._id);
+    });
+  });
+
+  describe('counters + events', () => {
+    it('nextSeq gives unique consecutive values under parallel calls (fresh counter)', async () => {
+      const projectId = randomUUID();
+      const seqs = await Promise.all(
+        Array.from({ length: 50 }, () => repos.counters.nextSeq(projectId)),
+      );
+      expect([...seqs].sort((a, b) => a - b)).toEqual(Array.from({ length: 50 }, (_, i) => i + 1));
+      expect(await repos.counters.currentSeq(projectId)).toBe(50);
+    });
+
+    it('events insert (parallel) + listAfter + lastSeq', async () => {
+      const projectId = randomUUID();
+      await Promise.all(
+        Array.from({ length: 10 }, () =>
+          repos.events.insert({
+            projectId,
+            runId: 'r',
+            type: 'status',
+            payload: { step: 'agent', state: 'running', message: 'x' },
+          }),
+        ),
+      );
+      expect(await repos.events.lastSeq(projectId)).toBe(10);
+      const after = await repos.events.listAfter(projectId, 7);
+      expect(after.map((e) => e.seq)).toEqual([8, 9, 10]);
+      const wire = toRunEvent(after[0]!);
+      expect(wire).toMatchObject({ id: after[0]!._id, seq: 8, type: 'status' });
+      expect(typeof wire.createdAt).toBe('string');
+      await expect(
+        repos.events.insert({ projectId, runId: null, type: 'status', payload: {} as never }),
+      ).rejects.toThrow();
+    });
+  });
+
+  describe('credit', () => {
+    it('reserve never makes balance negative under parallel calls', async () => {
+      // balance 100, 20 parallel reserves of 15 → exactly 6 succeed, balance 10.
+      const results = await Promise.allSettled(
+        Array.from({ length: N }, () => repos.credit.reserve(15, { note: 'p' })),
+      );
+      const ok = results.filter((r) => r.status === 'fulfilled');
+      const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+      expect(ok).toHaveLength(6);
+      for (const f of failed) expect((f.reason as AppError).code).toBe('INSUFFICIENT_CREDIT');
+      expect(await repos.credit.getBalance()).toBe(10);
+    });
+
+    it('reserve writes ledger with negative amount; refund restores', async () => {
+      const genId = randomUUID();
+      const r = await repos.credit.reserve(30, { generationId: genId, runId: 'r' });
+      expect(r.balance).toBe(70);
+      expect(r.ledger).toMatchObject({ type: 'reserve', amount: -30, balanceAfter: 70 });
+      const f = await repos.credit.refund(30, { generationId: genId, note: 'fail' });
+      expect(f.balance).toBe(100);
+      const entries = await repos.credit.listLedgerByGeneration(genId);
+      expect(entries.map((e) => [e.type, e.amount])).toEqual([
+        ['reserve', -30],
+        ['refund', 30],
+      ]);
+    });
+
+    it('deduct: equal cost → deduct 0, cheaper → refund difference', async () => {
+      await repos.credit.reserve(20);
+      const eq = await repos.credit.deduct(20, 20, { generationId: 'g1' });
+      expect(eq).toMatchObject({
+        balance: 80,
+        refund: null,
+        deduct: { type: 'deduct', amount: 0 },
+      });
+      const less = await repos.credit.deduct(20, 12, { generationId: 'g2' });
+      expect(less.balance).toBe(88);
+      expect(less.refund).toMatchObject({ type: 'refund', amount: 8, balanceAfter: 88 });
+      const over = await repos.credit.deduct(20, 25, { generationId: 'g3' });
+      expect(over.balance).toBe(88);
+      expect(over.refund).toBeNull();
+    });
+
+    it('adjust: positive → refund ledger, negative → deduct ledger, guarded', async () => {
+      const up = await repos.credit.adjust(50, { note: 'top up' });
+      expect(up).toMatchObject({ balance: 150, ledger: { type: 'refund', amount: 50 } });
+      const down = await repos.credit.adjust(-40, { note: 'fix' });
+      expect(down).toMatchObject({ balance: 110, ledger: { type: 'deduct', amount: -40 } });
+      await expect(repos.credit.adjust(-1000, { note: 'x' })).rejects.toMatchObject({
+        code: 'INSUFFICIENT_CREDIT',
+      });
+      await expect(repos.credit.adjust(0, { note: 'x' })).rejects.toMatchObject({
+        code: 'INVALID_PARAMS',
+      });
+      expect(await repos.credit.getBalance()).toBe(110);
+      const page = await repos.credit.listLedger({ limit: 1 });
+      expect(page.items).toHaveLength(1);
+    });
+
+    it('unknown account → NOT_FOUND', async () => {
+      await expect(repos.credit.reserve(1, { accountId: 'nope' })).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
+    });
+  });
+
+  describe('generations', () => {
+    it('duplicate generation per runId → AppError GENERATION_EXISTS (parallel)', async () => {
+      const runId = randomUUID();
+      const results = await Promise.allSettled(
+        Array.from({ length: N }, () => repos.generations.insert(genInput(runId))),
+      );
+      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      for (const r of results) {
+        if (r.status === 'rejected') {
+          expect(r.reason).toBeInstanceOf(AppError);
+          expect((r.reason as AppError).code).toBe('GENERATION_EXISTS');
+        }
+      }
+      expect(await repos.collections.generations.countDocuments({ runId })).toBe(1);
+    });
+
+    it('createGenerationWithReserve compensates credit on duplicate (parallel)', async () => {
+      const runId = randomUUID();
+      const results = await Promise.allSettled(
+        Array.from({ length: 5 }, () => repos.createGenerationWithReserve(genInput(runId))),
+      );
+      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      for (const r of results) {
+        if (r.status === 'rejected') expect((r.reason as AppError).code).toBe('GENERATION_EXISTS');
+      }
+      // Only one reservation of 10 remains.
+      expect(await repos.credit.getBalance()).toBe(90);
+    });
+
+    it('createGenerationWithReserve: insufficient credit → no generation', async () => {
+      const runId = randomUUID();
+      await expect(
+        repos.createGenerationWithReserve(genInput(runId, { estimatedCost: 1000 })),
+      ).rejects.toMatchObject({ code: 'INSUFFICIENT_CREDIT' });
+      expect(await repos.generations.getByRunId(runId)).toBeNull();
+      expect(await repos.credit.getBalance()).toBe(100);
+    });
+
+    it('status transitions are guarded (only one terminal winner)', async () => {
+      const g = await repos.generations.insert(genInput(randomUUID()));
+      const r1 = await repos.generations.markRunning(g._id);
+      expect(r1?.status).toBe('running');
+      const startedAt = r1!.startedAt;
+      const r2 = await repos.generations.markRunning(g._id);
+      expect(r2?.startedAt?.getTime()).toBe(startedAt?.getTime());
+      await repos.generations.setProviderJobId(g._id, 'job-1');
+      const [a, b] = await Promise.all([
+        repos.generations.markSucceeded(g._id, {
+          output: { key: 'k', mime: 'video/mp4', durationSec: 8, sizeBytes: 100 },
+          actualCost: 10,
+        }),
+        repos.generations.markFailed(g._id, { code: 'TIMEOUT', message: 't' }),
+      ]);
+      expect([a, b].filter(Boolean)).toHaveLength(1);
+      expect(await repos.generations.markRunning(g._id)).toBeNull();
+      const got = await repos.generations.get(g._id);
+      expect(got?.providerJobId).toBe('job-1');
+      expect(['succeeded', 'failed']).toContain(got?.status);
+    });
+
+    it('list filters + cursor', async () => {
+      const slug = `tpl-${randomUUID().slice(0, 6)}`;
+      for (let i = 0; i < 3; i++) {
+        await repos.generations.insert(genInput(randomUUID(), { templateSlug: slug }));
+        await new Promise((r) => setTimeout(r, 3));
+      }
+      const p1 = await repos.generations.list({ templateSlug: slug, limit: 2 });
+      expect(p1.items).toHaveLength(2);
+      const p2 = await repos.generations.list({
+        templateSlug: slug,
+        limit: 2,
+        cursor: p1.nextCursor,
+      });
+      expect(p2.items).toHaveLength(1);
+      expect(p2.nextCursor).toBeNull();
+    });
+  });
+
+  describe('workspaceVersions + settings', () => {
+    it('insert / listByPath newest first', async () => {
+      const path = `templates/${randomUUID()}/template.json`;
+      await repos.workspaceVersions.insert({ path, backupPath: '.versions/1/a' });
+      await new Promise((r) => setTimeout(r, 3));
+      await repos.workspaceVersions.insert({ path, backupPath: '.versions/2/a' });
+      const list = await repos.workspaceVersions.listByPath(path);
+      expect(list.map((v) => v.backupPath)).toEqual(['.versions/2/a', '.versions/1/a']);
+    });
+
+    it('settings get/set', async () => {
+      expect(await repos.settings.get('k')).toBeUndefined();
+      await repos.settings.set('k', { a: 1 });
+      expect(await repos.settings.get('k')).toEqual({ a: 1 });
+    });
   });
 });

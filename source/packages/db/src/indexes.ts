@@ -1,0 +1,39 @@
+// Indexes from contracts/02-data-model.md. Idempotent (createIndexes is a no-op if identical).
+import type { Db } from 'mongodb';
+import { getCollections } from './collections.js';
+
+export async function ensureIndexes(db: Db): Promise<void> {
+  const c = getCollections(db);
+  await Promise.all([
+    c.projects.createIndexes([
+      { key: { createdAt: -1 }, name: 'createdAt_-1' },
+      { key: { status: 1 }, name: 'status_1' },
+    ]),
+    c.messages.createIndexes([
+      { key: { projectId: 1, createdAt: 1 }, name: 'projectId_1_createdAt_1' },
+    ]),
+    c.runs.createIndexes([
+      { key: { projectId: 1, createdAt: -1 }, name: 'projectId_1_createdAt_-1' },
+      { key: { status: 1 }, name: 'status_1' },
+    ]),
+    c.generations.createIndexes([
+      { key: { runId: 1 }, name: 'runId_1_unique', unique: true },
+      { key: { projectId: 1 }, name: 'projectId_1' },
+      {
+        key: { templateSlug: 1, model: 1, createdAt: -1 },
+        name: 'templateSlug_1_model_1_createdAt_-1',
+      },
+      { key: { status: 1 }, name: 'status_1' },
+    ]),
+    c.runEvents.createIndexes([
+      { key: { projectId: 1, seq: 1 }, name: 'projectId_1_seq_1_unique', unique: true },
+    ]),
+    c.creditLedger.createIndexes([
+      { key: { accountId: 1, createdAt: -1 }, name: 'accountId_1_createdAt_-1' },
+      { key: { generationId: 1 }, name: 'generationId_1' },
+    ]),
+    c.workspaceVersions.createIndexes([
+      { key: { path: 1, createdAt: -1 }, name: 'path_1_createdAt_-1' },
+    ]),
+  ]);
+}
