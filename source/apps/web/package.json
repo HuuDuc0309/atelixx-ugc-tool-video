@@ -1,0 +1,13 @@
+{
+  "name": "@ugc/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "echo \"@ugc/web: placeholder, Next.js set up in T-040\"",
+    "test": "echo \"@ugc/web: no tests yet\""
+  },
+  "dependencies": {
+    "@ugc/core": "workspace:*"
+  }
+}

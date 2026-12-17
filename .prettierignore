@@ -1,0 +1,10 @@
+node_modules
+dist
+.next
+coverage
+pnpm-lock.yaml
+temp
+docs
+contracts
+tasks
+*.md
