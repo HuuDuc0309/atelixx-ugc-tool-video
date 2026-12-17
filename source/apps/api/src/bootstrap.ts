@@ -1,0 +1,149 @@
+// Process bootstrap (contracts/11-env-and-compose.md): config → Mongo (+ indexes, seed) →
+// Redis → MinIO → work_space → BullMQ queues + media worker → Fastify → listen.
+// SIGTERM/SIGINT close everything in reverse order. Secrets are never logged — config
+// errors list variable names only.
+import {
+  QUEUE_AGENT_RUN,
+  QUEUE_MEDIA_VIDEO,
+  projectEventsChannel,
+  type AgentRunJob,
+  type MediaVideoJob,
+} from '@ugc/core';
+import { closeDb, connectDb, createRepositories, seed } from '@ugc/db';
+import { getVideoProvider, probeVideo } from '@ugc/providers';
+import {
+  closeRedis,
+  createLogger,
+  createRedis,
+  createStorage,
+  publish,
+  type Logger,
+} from '@ugc/shared';
+import { Queue, Worker, type ConnectionOptions } from 'bullmq';
+import type { FastifyInstance } from 'fastify';
+import { loadApiConfigOrExit, type ApiConfig } from './config.js';
+import { createCreditService } from './services/credit.js';
+import { createServer, type ApiContext } from './server.js';
+import { createMediaVideoRepos, createMediaVideoWorker } from './workers/media-video.js';
+import { createWorkspace } from './workspace/index.js';
+
+export type BootedApi = {
+  config: ApiConfig;
+  logger: Logger;
+  server: FastifyInstance;
+  worker: Worker<MediaVideoJob, void>;
+  queues: ApiContext['queues'];
+  close(): Promise<void>;
+};
+
+/** BullMQ ships its own ioredis: feed it a URL instead of sharing our ioredis clients. */
+export function bullConnection(config: Pick<ApiConfig, 'REDIS_URL'>): ConnectionOptions {
+  return { url: config.REDIS_URL, maxRetriesPerRequest: null };
+}
+
+type Signal = 'SIGTERM' | 'SIGINT';
+
+export async function bootstrap(
+  env: Record<string, string | undefined> = process.env,
+  signals: readonly Signal[] = ['SIGTERM', 'SIGINT'],
+): Promise<BootedApi> {
+  // 1) Config first — fail before opening any connection.
+  const config = loadApiConfigOrExit(env);
+  const logger = createLogger({ service: 'api', level: config.LOG_LEVEL, format: config.LOG_FORMAT });
+
+  // 2) Mongo + indexes + default credit account.
+  const db = await connectDb(config.MONGO_URL, {
+    ...(config.MONGO_DB_NAME ? { dbName: config.MONGO_DB_NAME } : {}),
+  });
+  await seed(db, { defaultCreditBalance: config.DEFAULT_CREDIT_BALANCE });
+  const repos = createRepositories(db);
+  logger.info({ dbName: db.databaseName }, 'mongo connected');
+
+  // 3) Redis command client (SSE subscribes on its own duplicated connections).
+  const redis = createRedis(config.REDIS_URL, { maxRetriesPerRequest: 20 });
+
+  // 4) MinIO (sign for the browser-reachable origin when one is configured).
+  const publicEndpoint = config.MINIO_PUBLIC_ENDPOINT ?? config.MINIO_PUBLIC_URL;
+  const storage = createStorage({
+    endpoint: config.MINIO_ENDPOINT,
+    port: config.MINIO_PORT,
+    useSSL: config.MINIO_USE_SSL,
+    accessKey: config.MINIO_ACCESS_KEY,
+    secretKey: config.MINIO_SECRET_KEY,
+    bucket: config.MINIO_BUCKET,
+    ...(publicEndpoint ? { publicEndpoint } : {}),
+  });
+
+  // 5) Queues (producers) + media.video worker. `agent.run` is consumed by agent-service.
+  const connection = bullConnection(config);
+  const queues: ApiContext['queues'] = {
+    agentRun: new Queue<AgentRunJob>(QUEUE_AGENT_RUN, { connection }),
+    mediaVideo: new Queue<MediaVideoJob>(QUEUE_MEDIA_VIDEO, { connection }),
+  };
+  const worker = createMediaVideoWorker(
+    {
+      repos: createMediaVideoRepos(repos),
+      storage,
+      getVideoProvider,
+      probe: probeVideo,
+      credit: createCreditService(repos.credit),
+      publisher: {
+        // The worker persists the envelope itself; only the Redis fanout happens here.
+        publish: async (_runId, event): Promise<void> => {
+          await publish(redis, projectEventsChannel(event.projectId), event);
+        },
+      },
+      logger: {
+        error: (fields, message) => logger.error(fields, message),
+        warn: (fields, message) => logger.warn(fields, message),
+      },
+    },
+    {
+      connection,
+      config: {
+        RATE_VIDEO_CONCURRENCY: config.RATE_VIDEO_CONCURRENCY,
+        RATE_VIDEO_PER_MIN: config.RATE_VIDEO_PER_MIN,
+      },
+    },
+  );
+
+  // 6) HTTP server (route plugins are registered inside createServer).
+  const ctx: ApiContext = {
+    config,
+    logger,
+    db,
+    redis,
+    storage,
+    repos,
+    workspace: createWorkspace(config.WORK_SPACE_DIR),
+    queues,
+  };
+  const server = createServer(ctx);
+
+  // 7) Graceful shutdown, reverse order, idempotent.
+  let closing: Promise<void> | null = null;
+  const close = (): Promise<void> => {
+    closing ??= (async () => {
+      logger.info('api shutting down');
+      await server.close().catch((err: unknown) => logger.warn({ err }, 'server close failed'));
+      await worker.close().catch((err: unknown) => logger.warn({ err }, 'media worker close failed'));
+      await queues.agentRun.close().catch((err: unknown) => logger.warn({ err }, 'agent.run queue close failed'));
+      await queues.mediaVideo.close().catch((err: unknown) => logger.warn({ err }, 'media.video queue close failed'));
+      await closeRedis().catch((err: unknown) => logger.warn({ err }, 'redis close failed'));
+      await closeDb().catch((err: unknown) => logger.warn({ err }, 'mongo close failed'));
+      logger.info('api stopped');
+    })();
+    return closing;
+  };
+  for (const signal of signals) {
+    process.on(signal, (received) => {
+      logger.info({ signal: received }, 'signal received');
+      void close().finally(() => process.exit(0));
+    });
+  }
+
+  await server.listen({ port: config.API_PORT, host: '0.0.0.0' });
+  logger.info({ port: config.API_PORT }, 'api listening');
+
+  return { config, logger, server, worker, queues, close };
+}
