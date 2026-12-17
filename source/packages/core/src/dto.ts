@@ -1,0 +1,531 @@
+// REST DTOs: public (contracts/04), admin (contracts/05), internal (contracts/06).
+// Convention: request body/query → `XxxReqSchema` / `XxxQuerySchema`; response → `XxxRes`.
+// All times are ISO strings. Response schemas are provided too so web can parse if it wants.
+import { z } from 'zod';
+import { InputValuesSchema, IdSchema } from './common.js';
+import {
+  ALLOWED_IMAGE_MIME,
+  DEFAULT_CREDIT_ACCOUNT_ID,
+  MAX_IMAGE_BYTES,
+  MAX_NOTE_CHARS,
+  MAX_PROMPT_CHARS,
+  MAX_REF_IMAGES,
+  SLUG_REGEX,
+  WORKSPACE_ALLOWED_EXTENSIONS,
+} from './constants.js';
+import {
+  AspectRatioSchema,
+  GenerationStatusSchema,
+  MessageRoleSchema,
+  ProjectStatusSchema,
+  RunStatusSchema,
+  VideoProviderIdSchema,
+} from './enums.js';
+import { ErrorCodeSchema, ErrorInfoSchema } from './errors.js';
+import { AssistantMessagePayloadSchema, StatusPayloadSchema } from './events.js';
+import { VideoModelInfoSchema } from './provider.js';
+import {
+  AgentConfigSchema,
+  PublicTemplateDtoSchema,
+  TemplateBaseSchema,
+  TemplateSchema,
+  type TemplateInputSchema,
+} from './template.js';
+
+// =====================================================================================
+// Public (contracts/04-rest-api-public.md)
+// =====================================================================================
+
+/** `{ id, slot, url }` — url = /api/projects/:id/images/:imageId */
+export const ReferenceImageDtoSchema = z.object({
+  id: z.string(),
+  slot: z.string(),
+  url: z.string(),
+});
+export type ReferenceImageDto = z.infer<typeof ReferenceImageDtoSchema>;
+
+export const ProjectDtoSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  templateSlug: z.string(),
+  status: ProjectStatusSchema,
+  inputValues: InputValuesSchema,
+  note: z.string(),
+  referenceImages: z.array(ReferenceImageDtoSchema),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  completedAt: z.string().nullable(),
+});
+export type ProjectDto = z.infer<typeof ProjectDtoSchema>;
+
+export const MessageDtoSchema = z.object({
+  id: z.string(),
+  role: MessageRoleSchema,
+  text: z.string(),
+  createdAt: z.string(),
+});
+export type MessageDto = z.infer<typeof MessageDtoSchema>;
+
+export const RunDtoSchema = z.object({
+  id: z.string(),
+  status: RunStatusSchema,
+  error: ErrorInfoSchema.nullable(),
+  createdAt: z.string(),
+  finishedAt: z.string().nullable(),
+});
+export type RunDto = z.infer<typeof RunDtoSchema>;
+
+export const VideoResultDtoSchema = z.object({
+  generationId: z.string(),
+  status: GenerationStatusSchema,
+  /** /api/projects/:id/video when succeeded. */
+  videoUrl: z.string().nullable(),
+  durationSec: z.number().nullable(),
+  error: ErrorInfoSchema.nullable(),
+});
+export type VideoResultDto = z.infer<typeof VideoResultDtoSchema>;
+
+export const ProjectSummaryDtoSchema = ProjectDtoSchema.pick({
+  id: true,
+  title: true,
+  templateSlug: true,
+  status: true,
+  createdAt: true,
+}).extend({ thumbnailUrl: z.string().nullable() });
+export type ProjectSummaryDto = z.infer<typeof ProjectSummaryDtoSchema>;
+
+// GET /api/templates
+export const ListTemplatesResSchema = z.object({ templates: z.array(PublicTemplateDtoSchema) });
+export type ListTemplatesRes = z.infer<typeof ListTemplatesResSchema>;
+
+// POST /api/projects
+export const CreateProjectReqSchema = z.object({ templateSlug: z.string().min(1) });
+export type CreateProjectReq = z.infer<typeof CreateProjectReqSchema>;
+export const CreateProjectResSchema = z.object({ project: ProjectDtoSchema });
+export type CreateProjectRes = z.infer<typeof CreateProjectResSchema>;
+
+// GET /api/projects?limit=20&cursor=<createdAt ISO>
+export const ListProjectsQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  /** createdAt ISO of the last item of the previous page. */
+  cursor: z.string().min(1).optional(),
+});
+export type ListProjectsQuery = z.infer<typeof ListProjectsQuerySchema>;
+export const ListProjectsResSchema = z.object({
+  projects: z.array(ProjectSummaryDtoSchema),
+  nextCursor: z.string().nullable(),
+});
+export type ListProjectsRes = z.infer<typeof ListProjectsResSchema>;
+
+// GET /api/projects/:id
+export const GetProjectResSchema = z.object({
+  project: ProjectDtoSchema,
+  template: PublicTemplateDtoSchema,
+  messages: z.array(MessageDtoSchema),
+  run: RunDtoSchema.nullable(),
+  result: VideoResultDtoSchema.nullable(),
+  /** For opening SSE with Last-Event-ID. 0 if no event yet. */
+  lastEventSeq: z.number().int().nonnegative(),
+});
+export type GetProjectRes = z.infer<typeof GetProjectResSchema>;
+
+// POST /api/projects/:id/submit (multipart/form-data)
+/** Multipart part name for images of a slot: `images[<slotKey>]`. */
+export function submitImageFieldName(slotKey: string): string {
+  return `images[${slotKey}]`;
+}
+/** Extract slotKey from a multipart part name `images[<slotKey>]`, or null. */
+export function parseSubmitImageFieldName(fieldName: string): string | null {
+  const m = /^images\[([a-zA-Z][a-zA-Z0-9_]{0,39})\]$/.exec(fieldName);
+  return m?.[1] ?? null;
+}
+
+function parseJsonString(v: unknown): unknown {
+  if (typeof v !== 'string') return v;
+  try {
+    return JSON.parse(v);
+  } catch {
+    return v;
+  }
+}
+
+/**
+ * Non-file multipart parts. `inputValues` accepts the JSON string sent in multipart
+ * (or an already-parsed object). Images are validated with `validateSubmission`.
+ */
+export const SubmitProjectReqSchema = z.object({
+  inputValues: z.preprocess(parseJsonString, InputValuesSchema).default({}),
+  note: z.string().max(MAX_NOTE_CHARS).default(''),
+});
+export type SubmitProjectReq = z.infer<typeof SubmitProjectReqSchema>;
+
+export const SubmitProjectResSchema = z.object({ runId: z.string() });
+export type SubmitProjectRes = z.infer<typeof SubmitProjectResSchema>;
+
+/** Uploaded image metadata for submission validation. */
+export type SubmissionImage = { slot: string; mime: string; size: number };
+
+export type SubmissionIssue = {
+  /** `inputValues.<key>`, `images.<slot>`, `note` */
+  field: string;
+  /** Vietnamese, safe to show to the customer. */
+  message: string;
+};
+
+/**
+ * Validate a submission against `template.inputSchema` (contract 04): required, maxLength,
+ * images per slot in [min,max], mime, size, note length, unknown keys/slots.
+ * Pure — usable by web (client-side) and api. Empty array = valid.
+ */
+export function validateSubmission(
+  inputSchema: TemplateInputSchema,
+  submission: {
+    inputValues: Record<string, string>;
+    note?: string;
+    images: readonly SubmissionImage[];
+  },
+): SubmissionIssue[] {
+  const issues: SubmissionIssue[] = [];
+  const fieldKeys = new Set(inputSchema.textFields.map((f) => f.key));
+  for (const f of inputSchema.textFields) {
+    const value = submission.inputValues[f.key] ?? '';
+    if (f.required && value.trim() === '') {
+      issues.push({ field: `inputValues.${f.key}`, message: `Vui lòng nhập "${f.label}".` });
+    } else if (value.length > f.maxLength) {
+      issues.push({
+        field: `inputValues.${f.key}`,
+        message: `"${f.label}" tối đa ${f.maxLength} ký tự.`,
+      });
+    }
+  }
+  for (const key of Object.keys(submission.inputValues)) {
+    if (!fieldKeys.has(key))
+      issues.push({ field: `inputValues.${key}`, message: `Trường "${key}" không hợp lệ.` });
+  }
+  if ((submission.note ?? '').length > MAX_NOTE_CHARS) {
+    issues.push({ field: 'note', message: `Ghi chú tối đa ${MAX_NOTE_CHARS} ký tự.` });
+  }
+  const slotKeys = new Set(inputSchema.imageSlots.map((s) => s.key));
+  for (const s of inputSchema.imageSlots) {
+    const imgs = submission.images.filter((i) => i.slot === s.key);
+    if (imgs.length < s.min) {
+      issues.push({ field: `images.${s.key}`, message: `"${s.label}" cần ít nhất ${s.min} ảnh.` });
+    } else if (imgs.length > s.max) {
+      issues.push({ field: `images.${s.key}`, message: `"${s.label}" tối đa ${s.max} ảnh.` });
+    }
+    for (const img of imgs) {
+      if (!(ALLOWED_IMAGE_MIME as readonly string[]).includes(img.mime)) {
+        issues.push({
+          field: `images.${s.key}`,
+          message: `"${s.label}": chỉ nhận ảnh JPG, PNG hoặc WEBP.`,
+        });
+      }
+      if (img.size > MAX_IMAGE_BYTES) {
+        issues.push({
+          field: `images.${s.key}`,
+          message: `"${s.label}": mỗi ảnh tối đa ${Math.round(MAX_IMAGE_BYTES / (1024 * 1024))} MB.`,
+        });
+      }
+    }
+  }
+  for (const img of submission.images) {
+    if (!slotKeys.has(img.slot))
+      issues.push({ field: `images.${img.slot}`, message: 'Ảnh không đúng mục yêu cầu.' });
+  }
+  if (submission.images.length > MAX_REF_IMAGES) {
+    issues.push({ field: 'images', message: `Tối đa ${MAX_REF_IMAGES} ảnh.` });
+  }
+  return issues;
+}
+
+// GET /api/credit
+export const GetCreditResSchema = z.object({
+  accountId: z.literal(DEFAULT_CREDIT_ACCOUNT_ID),
+  balance: z.number(),
+});
+export type GetCreditRes = z.infer<typeof GetCreditResSchema>;
+
+// =====================================================================================
+// Admin (contracts/05-rest-api-admin.md)
+// =====================================================================================
+
+/** Lexical safety check for a work_space-relative file path (no I/O; api must still check symlinks). */
+export function isSafeWorkspacePath(path: string): boolean {
+  if (!path || path.includes('\0') || path.includes('\\')) return false;
+  if (path.startsWith('/') || /^[a-zA-Z]:/.test(path)) return false;
+  const segments = path.split('/');
+  if (segments.some((s) => s === '' || s === '.' || s === '..')) return false;
+  const lower = path.toLowerCase();
+  return WORKSPACE_ALLOWED_EXTENSIONS.some((ext) => lower.endsWith(ext));
+}
+
+export const WorkspacePathSchema = z
+  .string()
+  .min(1)
+  .refine(isSafeWorkspacePath, { message: 'unsafe or unsupported work_space path' });
+
+/** Query `?path=<relative>` for GET/PUT/DELETE /api/admin/files and /files/history. */
+export const WorkspacePathQuerySchema = z.object({ path: WorkspacePathSchema });
+export type WorkspacePathQuery = z.infer<typeof WorkspacePathQuerySchema>;
+
+// GET /api/admin/templates
+/**
+ * Admin list item (`Template & { version, valid, errors }`). Valid templates are a full
+ * `Template` (errors = []); invalid ones (valid=false) carry `slug` = folder name, `name` if
+ * readable, plus whatever raw template.json fields could be read (loose, unvalidated).
+ */
+export const AdminTemplateDtoSchema = z.discriminatedUnion('valid', [
+  TemplateBaseSchema.extend({
+    version: z.string(),
+    valid: z.literal(true),
+    errors: z.array(z.string()),
+  }),
+  z.looseObject({
+    slug: z.string(),
+    name: z.string().optional(),
+    version: z.string(),
+    valid: z.literal(false),
+    errors: z.array(z.string()),
+  }),
+]);
+export type AdminTemplateDto = z.infer<typeof AdminTemplateDtoSchema>;
+export const ListAdminTemplatesResSchema = z.object({ templates: z.array(AdminTemplateDtoSchema) });
+export type ListAdminTemplatesRes = z.infer<typeof ListAdminTemplatesResSchema>;
+
+// POST /api/admin/templates
+export const CreateTemplateReqSchema = z.object({
+  slug: z.string().regex(SLUG_REGEX),
+  name: z.string().min(1).max(80),
+  copyFrom: z.string().regex(SLUG_REGEX).optional(),
+});
+export type CreateTemplateReq = z.infer<typeof CreateTemplateReqSchema>;
+export const CreateTemplateResSchema = z.object({ template: TemplateSchema });
+export type CreateTemplateRes = z.infer<typeof CreateTemplateResSchema>;
+
+// GET /api/admin/templates/:slug/files
+export const WorkspaceFileInfoSchema = z.object({
+  /** Relative to the template folder. */
+  path: z.string(),
+  size: z.number().int().nonnegative(),
+  updatedAt: z.string(),
+});
+export type WorkspaceFileInfo = z.infer<typeof WorkspaceFileInfoSchema>;
+export const ListTemplateFilesResSchema = z.object({ files: z.array(WorkspaceFileInfoSchema) });
+export type ListTemplateFilesRes = z.infer<typeof ListTemplateFilesResSchema>;
+
+// GET /api/admin/files?path= (text files; images are returned as binary)
+export const ReadFileResSchema = z.object({
+  path: z.string(),
+  content: z.string(),
+  updatedAt: z.string(),
+});
+export type ReadFileRes = z.infer<typeof ReadFileResSchema>;
+
+// PUT /api/admin/files?path= (JSON body for text; multipart `file` for cover images)
+export const WriteFileReqSchema = z.object({ content: z.string() });
+export type WriteFileReq = z.infer<typeof WriteFileReqSchema>;
+export const WriteFileResSchema = z.object({
+  path: z.string(),
+  updatedAt: z.string(),
+  backupPath: z.string(),
+});
+export type WriteFileRes = z.infer<typeof WriteFileResSchema>;
+
+// DELETE /api/admin/files?path=
+export const DeleteFileResSchema = z.object({ path: z.string(), backupPath: z.string() });
+export type DeleteFileRes = z.infer<typeof DeleteFileResSchema>;
+
+// GET /api/admin/files/tree
+export const FileTreeEntrySchema = z.object({ path: z.string(), type: z.enum(['file', 'dir']) });
+export type FileTreeEntry = z.infer<typeof FileTreeEntrySchema>;
+export const FileTreeResSchema = z.object({ tree: z.array(FileTreeEntrySchema) });
+export type FileTreeRes = z.infer<typeof FileTreeResSchema>;
+
+// GET /api/admin/files/history?path=
+export const FileVersionDtoSchema = z.object({ backupPath: z.string(), createdAt: z.string() });
+export type FileVersionDto = z.infer<typeof FileVersionDtoSchema>;
+export const FileHistoryResSchema = z.object({ versions: z.array(FileVersionDtoSchema) });
+export type FileHistoryRes = z.infer<typeof FileHistoryResSchema>;
+
+// POST /api/admin/files/restore — response = WriteFileRes (backupPath = backup of the replaced version)
+export const RestoreFileReqSchema = z.object({
+  path: WorkspacePathSchema,
+  backupPath: z.string().min(1),
+});
+export type RestoreFileReq = z.infer<typeof RestoreFileReqSchema>;
+export const RestoreFileResSchema = WriteFileResSchema;
+export type RestoreFileRes = WriteFileRes;
+
+// GET /api/admin/llm-models
+export const LlmModelDtoSchema = z.object({ id: z.string(), ownedBy: z.string().optional() });
+export type LlmModelDto = z.infer<typeof LlmModelDtoSchema>;
+export const ListLlmModelsResSchema = z.object({ models: z.array(LlmModelDtoSchema) });
+export type ListLlmModelsRes = z.infer<typeof ListLlmModelsResSchema>;
+
+// GET /api/admin/video-models
+/** VideoModelInfo + `configured` (= adapter has its env key). Same shape as listVideoModels(). */
+export const AdminVideoModelDtoSchema = VideoModelInfoSchema.extend({ configured: z.boolean() });
+export type AdminVideoModelDto = z.infer<typeof AdminVideoModelDtoSchema>;
+export const ListVideoModelsResSchema = z.object({ models: z.array(AdminVideoModelDtoSchema) });
+export type ListVideoModelsRes = z.infer<typeof ListVideoModelsResSchema>;
+
+// GET /api/admin/generations
+export const ListGenerationsQuerySchema = z.object({
+  templateSlug: z.string().min(1).optional(),
+  model: z.string().min(1).optional(),
+  agentModel: z.string().min(1).optional(),
+  status: GenerationStatusSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  /** createdAt ISO of the last item of the previous page. */
+  cursor: z.string().min(1).optional(),
+});
+export type ListGenerationsQuery = z.infer<typeof ListGenerationsQuerySchema>;
+
+export const GenerationLogDtoSchema = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  templateSlug: z.string(),
+  templateVersion: z.string().nullable(),
+  provider: VideoProviderIdSchema,
+  model: z.string(),
+  agentModel: z.string().nullable(),
+  masterPrompt: z.string(),
+  referenceImages: z.array(ReferenceImageDtoSchema),
+  params: z.object({ durationSec: z.number().int(), aspectRatio: AspectRatioSchema }),
+  status: GenerationStatusSchema,
+  error: ErrorInfoSchema.nullable(),
+  estimatedCost: z.number(),
+  actualCost: z.number().nullable(),
+  videoUrl: z.string().nullable(),
+  createdAt: z.string(),
+  /** finishedAt - startedAt (ms), null if not finished. */
+  durationMs: z.number().nullable(),
+});
+export type GenerationLogDto = z.infer<typeof GenerationLogDtoSchema>;
+export const ListGenerationsResSchema = z.object({
+  items: z.array(GenerationLogDtoSchema),
+  nextCursor: z.string().nullable(),
+});
+export type ListGenerationsRes = z.infer<typeof ListGenerationsResSchema>;
+
+// GET /api/admin/generations/:id
+export const GenerationDetailDtoSchema = GenerationLogDtoSchema.extend({
+  inputValues: InputValuesSchema,
+  note: z.string(),
+  messages: z.array(MessageDtoSchema),
+});
+export type GenerationDetailDto = z.infer<typeof GenerationDetailDtoSchema>;
+
+// POST /api/admin/credit/adjust
+export const AdjustCreditReqSchema = z.object({
+  accountId: z.literal(DEFAULT_CREDIT_ACCOUNT_ID),
+  /** Positive → ledger `refund`; negative → ledger `deduct`. */
+  amount: z
+    .number()
+    .finite()
+    .refine((n) => n !== 0, { message: 'amount must not be 0' }),
+  note: z.string().max(500),
+});
+export type AdjustCreditReq = z.infer<typeof AdjustCreditReqSchema>;
+export const AdjustCreditResSchema = z.object({ balance: z.number() });
+export type AdjustCreditRes = z.infer<typeof AdjustCreditResSchema>;
+
+// =====================================================================================
+// Internal (contracts/06-internal-api.md) — header X-Service-Token required
+// =====================================================================================
+
+export const SERVICE_TOKEN_HEADER = 'x-service-token';
+
+// GET /internal/projects/:id/context
+export const ProjectContextDtoSchema = z.object({
+  project: z.object({
+    id: z.string(),
+    status: ProjectStatusSchema,
+    inputValues: InputValuesSchema,
+    note: z.string(),
+    templateVersion: z.string().nullable(),
+  }),
+  /** Active run. */
+  run: z.object({ id: z.string(), status: RunStatusSchema }).nullable(),
+  /** Full template (video, agent, skills, rules included). */
+  template: TemplateSchema,
+  /** Content of instructions.md. */
+  instructions: z.string(),
+  /** Content of the rules the template declares. */
+  rules: z.array(z.object({ name: z.string(), content: z.string() })),
+  referenceImages: z.array(
+    z.object({ id: z.string(), slot: z.string(), slotLabel: z.string(), mime: z.string() }),
+  ),
+  /** Resolved: template.agent.model → agentConfig.defaultModel → env AGENT_MODEL. */
+  agentModel: z.string(),
+  agentConfig: AgentConfigSchema,
+});
+export type ProjectContextDto = z.infer<typeof ProjectContextDtoSchema>;
+
+/** Generic 200 body for internal endpoints with no specified response (start/finish). */
+export const InternalOkResSchema = z.object({ ok: z.literal(true) });
+export type InternalOkRes = z.infer<typeof InternalOkResSchema>;
+
+// POST /internal/runs/:runId/start
+export const StartRunReqSchema = z.object({ agentModel: z.string().min(1) });
+export type StartRunReq = z.infer<typeof StartRunReqSchema>;
+
+// POST /internal/runs/:runId/finish
+export const FinishRunReqSchema = z.object({
+  status: z.enum(['completed', 'failed']),
+  error: ErrorInfoSchema.optional(),
+  assistantMessage: z.string().optional(),
+});
+export type FinishRunReq = z.infer<typeof FinishRunReqSchema>;
+
+// POST /internal/events (agent may only send `status` and `assistant.message`) → 204
+const internalEventBase = { projectId: IdSchema, runId: IdSchema };
+export const InternalEventReqSchema = z.discriminatedUnion('type', [
+  z.object({ ...internalEventBase, type: z.literal('status'), payload: StatusPayloadSchema }),
+  z.object({
+    ...internalEventBase,
+    type: z.literal('assistant.message'),
+    payload: AssistantMessagePayloadSchema,
+  }),
+]);
+export type InternalEventReq = z.infer<typeof InternalEventReqSchema>;
+
+// POST /internal/media/jobs
+export const CreateMediaJobReqSchema = z.object({
+  runId: IdSchema,
+  projectId: IdSchema,
+  kind: z.literal('video'),
+  params: z.object({
+    /** Master prompt. */
+    prompt: z.string().min(1).max(MAX_PROMPT_CHARS),
+    /** 1..min(MAX_REF_IMAGES, model.maxRefImages), must belong to the project (checked by api). */
+    referenceImageIds: z.array(z.string().min(1)).min(1).max(MAX_REF_IMAGES),
+    /** Default: template.video.params.durationSec. */
+    durationSec: z.number().int().min(1).optional(),
+    /** Default: template.video.params.aspectRatio. */
+    aspectRatio: AspectRatioSchema.optional(),
+  }),
+});
+export type CreateMediaJobReq = z.infer<typeof CreateMediaJobReqSchema>;
+
+export const CreateMediaJobResSchema = z.object({
+  /** = generationId */
+  jobId: z.string(),
+  estimatedCost: z.number(),
+});
+export type CreateMediaJobRes = z.infer<typeof CreateMediaJobResSchema>;
+
+// GET /internal/media/jobs/:jobId
+export const GetMediaJobResSchema = z.object({
+  jobId: z.string(),
+  status: GenerationStatusSchema,
+  result: z.object({ videoUrl: z.string(), durationSec: z.number().nullable() }).nullable(),
+  error: z
+    .object({
+      code: ErrorCodeSchema,
+      message: z.string(),
+      retryAfterSec: z.number().int().nonnegative().optional(),
+    })
+    .nullable(),
+});
+export type GetMediaJobRes = z.infer<typeof GetMediaJobResSchema>;

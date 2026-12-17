@@ -1,0 +1,202 @@
+// MongoDB document schemas (contracts/02-data-model.md). Times are `Date` in Mongo.
+// Validate with these schemas before writing (contract 02).
+import { z } from 'zod';
+import { InputValuesSchema } from './common.js';
+import {
+  AspectRatioSchema,
+  GenerationStatusSchema,
+  LedgerTypeSchema,
+  MessageRoleSchema,
+  ProjectStatusSchema,
+  RunStatusSchema,
+  RunTriggerSchema,
+  VideoProviderIdSchema,
+} from './enums.js';
+import { ErrorInfoSchema } from './errors.js';
+import { RunEventTypeSchema } from './events.js';
+
+/** Collection names. */
+export const Collections = {
+  projects: 'projects',
+  messages: 'messages',
+  runs: 'runs',
+  generations: 'generations',
+  runEvents: 'run_events',
+  counters: 'counters',
+  settings: 'settings',
+  creditAccounts: 'credit_accounts',
+  creditLedger: 'credit_ledger',
+  workspaceVersions: 'workspace_versions',
+} as const;
+export type CollectionName = (typeof Collections)[keyof typeof Collections];
+
+const DocIdSchema = z.string().min(1);
+const DateSchema = z.date();
+
+// --- projects ---
+export const ReferenceImageSchema = z.object({
+  id: DocIdSchema,
+  /** imageSlots[].key */
+  slot: z.string(),
+  mime: z.string(),
+  size: z.number().int().nonnegative(),
+  /** MinIO key: projects/<projectId>/inputs/<imageId>.<ext> */
+  key: z.string(),
+  createdAt: DateSchema,
+});
+export type ReferenceImage = z.infer<typeof ReferenceImageSchema>;
+
+export const ProjectSchema = z.object({
+  _id: DocIdSchema,
+  /** Default: template.name + " – " + date. */
+  title: z.string(),
+  templateSlug: z.string(),
+  templateVersion: z.string().nullable(),
+  status: ProjectStatusSchema,
+  inputValues: InputValuesSchema,
+  /** Extra note typed by the customer; '' if none. */
+  note: z.string(),
+  referenceImages: z.array(ReferenceImageSchema),
+  /** M1 = 'default'. */
+  creditAccountId: z.string(),
+  activeRunId: z.string().nullable(),
+  createdAt: DateSchema,
+  updatedAt: DateSchema,
+  completedAt: DateSchema.nullable(),
+});
+export type Project = z.infer<typeof ProjectSchema>;
+
+// --- messages ---
+export const MessageSchema = z.object({
+  _id: DocIdSchema,
+  projectId: z.string(),
+  role: MessageRoleSchema,
+  text: z.string(),
+  runId: z.string().nullable(),
+  createdAt: DateSchema,
+});
+export type Message = z.infer<typeof MessageSchema>;
+
+// --- runs ---
+export const RunSchema = z.object({
+  _id: DocIdSchema,
+  projectId: z.string(),
+  trigger: RunTriggerSchema,
+  status: RunStatusSchema,
+  /** Actual agent model used. */
+  agentModel: z.string().nullable(),
+  error: ErrorInfoSchema.nullable(),
+  createdAt: DateSchema,
+  startedAt: DateSchema.nullable(),
+  finishedAt: DateSchema.nullable(),
+});
+export type Run = z.infer<typeof RunSchema>;
+
+// --- generations ---
+export const GenerationParamsSchema = z.object({
+  durationSec: z.number().int(),
+  aspectRatio: AspectRatioSchema,
+});
+export type GenerationParams = z.infer<typeof GenerationParamsSchema>;
+
+export const GenerationOutputSchema = z.object({
+  /** MinIO key: projects/<projectId>/generations/<generationId>/video.mp4 */
+  key: z.string(),
+  mime: z.string(),
+  durationSec: z.number().nullable(),
+  sizeBytes: z.number().int().nonnegative(),
+});
+export type GenerationOutput = z.infer<typeof GenerationOutputSchema>;
+
+export const GenerationSchema = z.object({
+  _id: DocIdSchema,
+  projectId: z.string(),
+  runId: z.string(),
+  templateSlug: z.string(),
+  templateVersion: z.string().nullable(),
+  provider: VideoProviderIdSchema,
+  model: z.string(),
+  agentModel: z.string().nullable(),
+  masterPrompt: z.string(),
+  referenceImageIds: z.array(z.string()),
+  params: GenerationParamsSchema,
+  status: GenerationStatusSchema,
+  error: ErrorInfoSchema.nullable(),
+  estimatedCost: z.number(),
+  actualCost: z.number().nullable(),
+  output: GenerationOutputSchema.nullable(),
+  providerJobId: z.string().nullable(),
+  createdAt: DateSchema,
+  startedAt: DateSchema.nullable(),
+  finishedAt: DateSchema.nullable(),
+});
+export type Generation = z.infer<typeof GenerationSchema>;
+
+// --- run_events ---
+/** Stored event. `payload` matches RunEventPayloads[type] (see events.ts). */
+export const RunEventDocSchema = z.object({
+  _id: DocIdSchema,
+  projectId: z.string(),
+  runId: z.string().nullable(),
+  seq: z.number().int().positive(),
+  type: RunEventTypeSchema,
+  payload: z.unknown(),
+  createdAt: DateSchema,
+});
+export type RunEventDoc = z.infer<typeof RunEventDocSchema>;
+
+// --- counters ---
+export const CounterSchema = z.object({
+  /** 'events:<projectId>' */
+  _id: z.string(),
+  seq: z.number().int(),
+});
+export type Counter = z.infer<typeof CounterSchema>;
+
+export function eventCounterId(projectId: string): string {
+  return `events:${projectId}`;
+}
+
+// --- settings ---
+export const SettingSchema = z.object({
+  /** setting key */
+  _id: z.string(),
+  value: z.unknown(),
+  updatedAt: DateSchema,
+});
+export type Setting = z.infer<typeof SettingSchema>;
+
+// --- credit_accounts ---
+export const CreditAccountSchema = z.object({
+  /** 'default' */
+  _id: z.string(),
+  name: z.string(),
+  balance: z.number(),
+  updatedAt: DateSchema,
+});
+export type CreditAccount = z.infer<typeof CreditAccountSchema>;
+
+// --- credit_ledger ---
+export const LedgerEntrySchema = z.object({
+  _id: DocIdSchema,
+  accountId: z.string(),
+  runId: z.string().nullable(),
+  generationId: z.string().nullable(),
+  type: LedgerTypeSchema,
+  /** reserve: negative (amount taken); refund: positive (amount returned). */
+  amount: z.number(),
+  balanceAfter: z.number(),
+  note: z.string(),
+  createdAt: DateSchema,
+});
+export type LedgerEntry = z.infer<typeof LedgerEntrySchema>;
+
+// --- workspace_versions ---
+export const WorkspaceVersionSchema = z.object({
+  _id: DocIdSchema,
+  /** Relative path inside work_space. */
+  path: z.string(),
+  backupPath: z.string(),
+  createdAt: DateSchema,
+});
+export type WorkspaceVersion = z.infer<typeof WorkspaceVersionSchema>;

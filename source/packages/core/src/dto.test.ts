@@ -1,0 +1,241 @@
+import { describe, expect, it } from 'vitest';
+import {
+  AdjustCreditReqSchema,
+  CreateMediaJobReqSchema,
+  CreateProjectReqSchema,
+  FinishRunReqSchema,
+  GetMediaJobResSchema,
+  InternalEventReqSchema,
+  ListProjectsQuerySchema,
+  SubmitProjectReqSchema,
+  WorkspacePathQuerySchema,
+  isSafeWorkspacePath,
+  parseSubmitImageFieldName,
+  submitImageFieldName,
+  validateSubmission,
+} from './dto.js';
+import { TemplateSchema } from './template.js';
+
+const UUID_A = '3b241101-e2bb-4255-8caf-4136c566a962';
+const UUID_B = '9f1c2b7e-3a4d-4c5e-8f60-71829a0b1c2d';
+
+const inputSchema = TemplateSchema.parse({
+  slug: 'counter-promo',
+  name: 'x',
+  inputSchema: {
+    textFields: [
+      { key: 'storeName', label: 'Tên cửa hàng', required: true, maxLength: 10 },
+      { key: 'deal', label: 'Ưu đãi' },
+    ],
+    imageSlots: [
+      { key: 'product', label: 'Ảnh sản phẩm', min: 1, max: 2 },
+      { key: 'store', label: 'Ảnh cửa hàng', min: 0, max: 1 },
+    ],
+  },
+  video: { provider: 'gemini', model: 'm', params: { durationSec: 8 } },
+}).inputSchema;
+
+describe('public request schemas', () => {
+  it('CreateProjectReq', () => {
+    expect(CreateProjectReqSchema.safeParse({ templateSlug: 'counter-promo' }).success).toBe(true);
+    expect(CreateProjectReqSchema.safeParse({}).success).toBe(false);
+  });
+
+  it('ListProjectsQuery coerces limit and defaults to 20', () => {
+    expect(ListProjectsQuerySchema.parse({})).toEqual({ limit: 20 });
+    expect(
+      ListProjectsQuerySchema.parse({ limit: '5', cursor: '2026-12-17T00:00:00.000Z' }).limit,
+    ).toBe(5);
+    expect(ListProjectsQuerySchema.safeParse({ limit: '0' }).success).toBe(false);
+  });
+
+  it('SubmitProjectReq parses inputValues JSON string from multipart', () => {
+    const r = SubmitProjectReqSchema.parse({
+      inputValues: '{"storeName":"Sữa Mẹ"}',
+      note: 'thêm nhạc vui',
+    });
+    expect(r).toEqual({ inputValues: { storeName: 'Sữa Mẹ' }, note: 'thêm nhạc vui' });
+    expect(SubmitProjectReqSchema.parse({})).toEqual({ inputValues: {}, note: '' });
+  });
+
+  it('SubmitProjectReq rejects invalid inputValues and long note', () => {
+    expect(SubmitProjectReqSchema.safeParse({ inputValues: 'not json' }).success).toBe(false);
+    expect(SubmitProjectReqSchema.safeParse({ inputValues: '{"a":1}' }).success).toBe(false);
+    expect(SubmitProjectReqSchema.safeParse({ note: 'x'.repeat(1001) }).success).toBe(false);
+  });
+
+  it('image field name helpers round-trip', () => {
+    expect(submitImageFieldName('product')).toBe('images[product]');
+    expect(parseSubmitImageFieldName('images[product]')).toBe('product');
+    expect(parseSubmitImageFieldName('images[../x]')).toBeNull();
+    expect(parseSubmitImageFieldName('note')).toBeNull();
+  });
+});
+
+describe('validateSubmission', () => {
+  const okImage = { slot: 'product', mime: 'image/jpeg', size: 1000 };
+
+  it('accepts a valid submission', () => {
+    expect(
+      validateSubmission(inputSchema, { inputValues: { storeName: 'Shop' }, images: [okImage] }),
+    ).toEqual([]);
+  });
+
+  it('reports required, maxLength, unknown field', () => {
+    const issues = validateSubmission(inputSchema, {
+      inputValues: { storeName: '  ', other: 'x' },
+      images: [okImage],
+    });
+    expect(issues.map((i) => i.field)).toEqual(['inputValues.storeName', 'inputValues.other']);
+    const tooLong = validateSubmission(inputSchema, {
+      inputValues: { storeName: 'x'.repeat(11) },
+      images: [okImage],
+    });
+    expect(tooLong[0]?.field).toBe('inputValues.storeName');
+  });
+
+  it('reports slot count, mime, size and unknown slot', () => {
+    const issues = validateSubmission(inputSchema, {
+      inputValues: { storeName: 'Shop' },
+      images: [
+        { slot: 'store', mime: 'image/gif', size: 1 },
+        { slot: 'store', mime: 'image/png', size: 11 * 1024 * 1024 },
+        { slot: 'ghost', mime: 'image/png', size: 1 },
+      ],
+    });
+    const fields = issues.map((i) => i.field);
+    expect(fields).toContain('images.product'); // min 1, got 0
+    expect(fields.filter((f) => f === 'images.store').length).toBe(3); // >max, bad mime, too big
+    expect(fields).toContain('images.ghost');
+    expect(issues.every((i) => i.message.length > 0)).toBe(true);
+  });
+});
+
+describe('admin request schemas', () => {
+  it('isSafeWorkspacePath blocks traversal/absolute/bad extensions', () => {
+    expect(isSafeWorkspacePath('templates/counter-promo/template.json')).toBe(true);
+    expect(isSafeWorkspacePath('.claude/skills/x/SKILL.md')).toBe(true);
+    expect(isSafeWorkspacePath('rules/a.md')).toBe(true);
+    expect(isSafeWorkspacePath('../secrets.json')).toBe(false);
+    expect(isSafeWorkspacePath('templates/../../x.md')).toBe(false);
+    expect(isSafeWorkspacePath('/etc/passwd.json')).toBe(false);
+    expect(isSafeWorkspacePath('C:/x.json')).toBe(false);
+    expect(isSafeWorkspacePath('templates\\x.json')).toBe(false);
+    expect(isSafeWorkspacePath('run.sh')).toBe(false);
+    expect(WorkspacePathQuerySchema.safeParse({ path: 'config/agent.json' }).success).toBe(true);
+  });
+
+  it('AdjustCreditReq', () => {
+    expect(
+      AdjustCreditReqSchema.safeParse({ accountId: 'default', amount: -500, note: 'test' }).success,
+    ).toBe(true);
+    expect(
+      AdjustCreditReqSchema.safeParse({ accountId: 'other', amount: 1, note: '' }).success,
+    ).toBe(false);
+    expect(
+      AdjustCreditReqSchema.safeParse({ accountId: 'default', amount: 0, note: '' }).success,
+    ).toBe(false);
+  });
+});
+
+describe('internal request schemas', () => {
+  const validJob = {
+    runId: UUID_A,
+    projectId: UUID_B,
+    kind: 'video',
+    params: { prompt: 'A cheerful shop owner...', referenceImageIds: ['img-1'] },
+  };
+
+  it('CreateMediaJobReq accepts a valid body (duration/aspect optional)', () => {
+    expect(CreateMediaJobReqSchema.safeParse(validJob).success).toBe(true);
+    expect(
+      CreateMediaJobReqSchema.safeParse({
+        ...validJob,
+        params: { ...validJob.params, durationSec: 8, aspectRatio: '16:9' },
+      }).success,
+    ).toBe(true);
+  });
+
+  it('CreateMediaJobReq rejects invalid bodies', () => {
+    const bad = (params: object) =>
+      CreateMediaJobReqSchema.safeParse({ ...validJob, params: { ...validJob.params, ...params } });
+    expect(bad({ prompt: '' }).success).toBe(false);
+    expect(bad({ prompt: 'x'.repeat(4001) }).success).toBe(false);
+    expect(bad({ referenceImageIds: [] }).success).toBe(false);
+    expect(bad({ referenceImageIds: ['1', '2', '3', '4', '5', '6', '7'] }).success).toBe(false);
+    expect(bad({ aspectRatio: '1:1' }).success).toBe(false);
+    expect(bad({ durationSec: 2.5 }).success).toBe(false);
+    expect(CreateMediaJobReqSchema.safeParse({ ...validJob, kind: 'image' }).success).toBe(false);
+    expect(CreateMediaJobReqSchema.safeParse({ ...validJob, runId: 'not-a-uuid' }).success).toBe(
+      false,
+    );
+  });
+
+  it('FinishRunReq', () => {
+    expect(
+      FinishRunReqSchema.safeParse({ status: 'completed', assistantMessage: 'Video đã sẵn sàng.' })
+        .success,
+    ).toBe(true);
+    expect(
+      FinishRunReqSchema.safeParse({
+        status: 'failed',
+        error: { code: 'PROVIDER_ERROR', message: 'Lỗi' },
+      }).success,
+    ).toBe(true);
+    expect(FinishRunReqSchema.safeParse({ status: 'running' }).success).toBe(false);
+  });
+
+  it('InternalEventReq only allows status / assistant.message', () => {
+    expect(
+      InternalEventReqSchema.safeParse({
+        projectId: UUID_B,
+        runId: UUID_A,
+        type: 'status',
+        payload: { step: 'prompt', state: 'running', message: 'x' },
+      }).success,
+    ).toBe(true);
+    expect(
+      InternalEventReqSchema.safeParse({
+        projectId: UUID_B,
+        runId: UUID_A,
+        type: 'assistant.message',
+        payload: { text: 'hi' },
+      }).success,
+    ).toBe(true);
+    expect(
+      InternalEventReqSchema.safeParse({
+        projectId: UUID_B,
+        runId: UUID_A,
+        type: 'run.completed',
+        payload: { runId: UUID_A },
+      }).success,
+    ).toBe(false);
+    expect(
+      InternalEventReqSchema.safeParse({
+        projectId: UUID_B,
+        runId: UUID_A,
+        type: 'status',
+        payload: { step: 'x' },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('GetMediaJobRes', () => {
+    expect(
+      GetMediaJobResSchema.safeParse({
+        jobId: UUID_A,
+        status: 'succeeded',
+        result: { videoUrl: '/api/projects/x/video', durationSec: 8 },
+        error: null,
+      }).success,
+    ).toBe(true);
+    expect(
+      GetMediaJobResSchema.safeParse({
+        jobId: UUID_A,
+        status: 'failed',
+        result: null,
+        error: { code: 'RATE_LIMITED', message: 'x', retryAfterSec: 30 },
+      }).success,
+    ).toBe(true);
+  });
+});

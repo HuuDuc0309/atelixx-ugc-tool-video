@@ -1,0 +1,75 @@
+// Contract constants (contracts/00-glossary.md, 01, 02, 03, 07, 09).
+// Values are defaults; apps may override some via env (see contracts/11) — env may only
+// tighten limits, core schemas use these defaults as the hard upper bound.
+
+export const CONTRACT_VERSION = 1;
+
+// --- Limits (00-glossary) ---
+export const MAX_PROMPT_CHARS = 4000;
+export const MAX_REF_IMAGES = 6;
+export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+export const ALLOWED_IMAGE_MIME = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export type ImageMime = (typeof ALLOWED_IMAGE_MIME)[number];
+export const MAX_NOTE_CHARS = 1000;
+export const MEDIA_POLL_INTERVAL_MS = 2000;
+export const MEDIA_JOB_TIMEOUT_MS = 900_000;
+export const SSE_HEARTBEAT_MS = 15_000;
+export const AGENT_MAX_TURNS = 20;
+
+// --- Watchdog (07-queue-jobs) ---
+export const RUN_STALE_MS = 1_200_000;
+export const WATCHDOG_INTERVAL_MS = 60_000;
+
+// --- Queues (07-queue-jobs) ---
+export const QUEUE_AGENT_RUN = 'agent.run';
+export const QUEUE_MEDIA_VIDEO = 'media.video';
+
+/** BullMQ job options for `agent.run` (jobId = runId). */
+export const AGENT_RUN_JOB_OPTIONS = {
+  attempts: 1,
+  removeOnComplete: 1000,
+  removeOnFail: 1000,
+} as const;
+
+/** BullMQ job options for `media.video` (jobId = generationId). */
+export const MEDIA_VIDEO_JOB_OPTIONS = {
+  attempts: 2,
+  backoff: { type: 'exponential', delay: 10_000 },
+} as const;
+
+// --- Credit (02-data-model) ---
+export const DEFAULT_CREDIT_ACCOUNT_ID = 'default';
+
+// --- Storage (03-storage) ---
+/** File extension used in MinIO keys, by image mime. */
+export const MIME_TO_EXT: Readonly<Record<ImageMime, 'jpg' | 'png' | 'webp'>> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
+
+// --- work_space (01-template) ---
+export const SLUG_REGEX = /^[a-z0-9][a-z0-9-]{1,48}$/;
+export const FIELD_KEY_REGEX = /^[a-zA-Z][a-zA-Z0-9_]{0,39}$/;
+export const WORKSPACE_ALLOWED_EXTENSIONS = ['.json', '.md', '.jpg', '.png', '.webp'] as const;
+
+// --- Agent / MCP (09-agent-mcp-tools) ---
+export const MCP_SERVER_NAME = 'app';
+export const TOOL_GET_PROJECT_CONTEXT = 'get_project_context';
+export const TOOL_GENERATE_VIDEO = 'generate_video';
+export const AGENT_ALLOWED_TOOLS = [
+  'Read',
+  'Glob',
+  'Grep',
+  'mcp__app__get_project_context',
+  'mcp__app__generate_video',
+] as const;
+export const AGENT_DISALLOWED_TOOLS = ['Write', 'Edit', 'Bash', 'WebFetch', 'WebSearch'] as const;
+
+// --- Public URL paths served by api (04-rest-api-public). Relative to NEXT_PUBLIC_API_URL. ---
+export const ApiPaths = {
+  templateCover: (slug: string): string => `/api/templates/${slug}/cover`,
+  projectImage: (projectId: string, imageId: string): string =>
+    `/api/projects/${projectId}/images/${imageId}`,
+  projectVideo: (projectId: string): string => `/api/projects/${projectId}/video`,
+} as const;
