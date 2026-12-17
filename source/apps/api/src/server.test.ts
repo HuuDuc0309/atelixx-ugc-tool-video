@@ -135,12 +135,12 @@ describe('route plugin skeletons', () => {
     const ctx = makeContext();
     const app = await makeApp(ctx, (instance) => {
       // Same registration createServer performs — a route task only edits its own folder.
-      // Public (T-012) and sse (T-013) already have real routes from createServer, so they
-      // are not re-registered here (a duplicate path would throw).
-      instance.register(createAdminRoutes(ctx), { prefix: '/api/admin' });
+      // Public (T-012), sse (T-013) and admin (T-017) already have real routes from
+      // createServer, so they are mounted here under a probe prefix (a duplicate path throws).
+      instance.register(createAdminRoutes(ctx), { prefix: '/api/admin-probe' });
     });
     // Unknown paths under each prefix answer with the standard 404 body.
-    for (const url of ['/api/nothing-yet', '/api/admin/nothing-yet']) {
+    for (const url of ['/api/nothing-yet', '/api/admin-probe/nothing-yet']) {
       const res = await app.inject({ method: 'GET', url });
       expect(res.statusCode).toBe(404);
       expect(res.json().error.code).toBe('NOT_FOUND');

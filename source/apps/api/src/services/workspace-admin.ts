@@ -1,0 +1,816 @@
+// Admin work_space editing (contracts/05-rest-api-admin.md, 01-template.md).
+// One place owns the write sequence so every mutation follows the same contract:
+//   validate (template.json / config/agent.json) → path safety (.versions/ forbidden) →
+//   backup the current file into `.versions/<stamp>/<path>` + `workspace_versions` row →
+//   write the new content.
+// Reads/restores resolve through the workspace loader (lexical rules + symlink checks from
+// `workspace/paths.ts`), so nothing here can touch a file outside WORK_SPACE_DIR.
+import { lstat, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import {
+  AgentConfigSchema,
+  ApiPaths,
+  AppError,
+  CreateTemplateReqSchema,
+  DeleteFileResSchema,
+  FileHistoryResSchema,
+  FileTreeResSchema,
+  GenerationDetailDtoSchema,
+  GenerationLogDtoSchema,
+  ListAdminTemplatesResSchema,
+  ListGenerationsQuerySchema,
+  ListGenerationsResSchema,
+  ListLlmModelsResSchema,
+  ListTemplateFilesResSchema,
+  ListVideoModelsResSchema,
+  ReadFileResSchema,
+  RestoreFileReqSchema,
+  TemplateSchema,
+  WriteFileReqSchema,
+  WriteFileResSchema,
+  AdjustCreditReqSchema,
+  AdjustCreditResSchema,
+  CreateTemplateResSchema,
+  formatZodIssues,
+  isSafeWorkspacePath,
+  validateTemplateAgainstModels,
+  type AdjustCreditRes,
+  type AdminTemplateDto,
+  type CreateTemplateRes,
+  type DeleteFileRes,
+  type FileHistoryRes,
+  type FileTreeEntry,
+  type FileTreeRes,
+  type GenerationDetailDto,
+  type GenerationLogDto,
+  type ListAdminTemplatesRes,
+  type ListGenerationsRes,
+  type ListLlmModelsRes,
+  type ListTemplateFilesRes,
+  type ListVideoModelsRes,
+  type ReadFileRes,
+  type RestoreFileRes,
+  type Template,
+  type WriteFileRes,
+} from '@ugc/core';
+import type { Repositories } from '@ugc/db';
+import type { VideoModelListItem } from '@ugc/providers';
+import type { Workspace, WorkspaceFileInfo } from '../workspace/index.js';
+
+const VERSIONS_DIR = '.versions';
+/** Top-level work_space folders a contract-05 path may start with. */
+const ROOT_DIRS = ['templates', 'rules', 'config', '.claude'];
+const TEMPLATE_JSON_RE = /^templates\/([a-z0-9][a-z0-9-]{1,48})\/template\.json$/;
+const AGENT_CONFIG_REL = 'config/agent.json';
+const TEMPLATE_FILE = 'template.json';
+const INSTRUCTIONS_FILE = 'instructions.md';
+const SKILL_FILE_RE = /^\.claude\/skills\/[^/]+\/SKILL\.md$/;
+
+const IMAGE_MIME: Readonly<Record<string, string>> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+};
+const EXT_FOR_MIME: Readonly<Record<string, string>> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
+
+const INVALID_PATH_MESSAGE = 'Đường dẫn tệp không hợp lệ.';
+const VERSIONS_WRITE_MESSAGE = 'Thư mục .versions chỉ dùng cho bản sao lưu, không sửa trực tiếp.';
+const DELETE_BLOCKED_MESSAGE = 'Không xoá được tệp này.';
+const CREATE_EXISTS_MESSAGE = 'Mã mẫu này đã có. Chọn mã khác.';
+
+export type WorkspaceAdminDeps = {
+  workspace: Workspace;
+  repos: Pick<
+    Repositories,
+    'workspaceVersions' | 'generations' | 'projects' | 'messages' | 'credit'
+  >;
+  /** `@ugc/providers.listVideoModels` — adapter list + `configured` (contract 10). */
+  listVideoModels: () => VideoModelListItem[];
+  /** 9router base URL (no `/v1`) + optional bearer key (contract 11). */
+  router: { baseUrl: string; apiKey?: string | undefined };
+  logger: { warn(fields: Record<string, unknown>, message: string): void };
+  /** Injectable for tests. */
+  now?: () => Date;
+  fetchImpl?: typeof fetch;
+};
+
+/** Text file body, or the absolute path of an image for the route to stream. */
+export type AdminFileRead =
+  | ({ kind: 'text' } & ReadFileRes)
+  | { kind: 'image'; path: string; mime: string; size: number; updatedAt: string; file: string };
+
+export type WorkspaceAdminService = {
+  listTemplates(): Promise<ListAdminTemplatesRes>;
+  createTemplate(body: unknown): Promise<CreateTemplateRes>;
+  listTemplateFiles(slug: string): Promise<ListTemplateFilesRes>;
+  readFile(rel: string): Promise<AdminFileRead>;
+  writeTextFile(rel: string, body: unknown): Promise<WriteFileRes>;
+  writeImageFile(rel: string, upload: { mime: string; data: Buffer }): Promise<WriteFileRes>;
+  deleteFile(rel: string): Promise<DeleteFileRes>;
+  fileTree(): Promise<FileTreeRes>;
+  fileHistory(rel: string): Promise<FileHistoryRes>;
+  restoreFile(body: unknown): Promise<RestoreFileRes>;
+  listLlmModels(): Promise<ListLlmModelsRes>;
+  listVideoModels(): Promise<ListVideoModelsRes>;
+  listGenerations(query: unknown): Promise<ListGenerationsRes>;
+  getGeneration(id: string): Promise<GenerationDetailDto>;
+  adjustCredit(body: unknown): Promise<AdjustCreditRes>;
+};
+
+function isEnoent(err: unknown): boolean {
+  return (err as NodeJS.ErrnoException)?.code === 'ENOENT';
+}
+
+function extension(rel: string): string {
+  const name = rel.slice(rel.lastIndexOf('/') + 1);
+  const dot = name.lastIndexOf('.');
+  return dot < 0 ? '' : name.slice(dot + 1).toLowerCase();
+}
+
+function imageMime(rel: string): string | null {
+  return IMAGE_MIME[extension(rel)] ?? null;
+}
+
+/** `.versions/<ISO stamp>` — Windows forbids `:` in names, so ISO uses `-` (contract 01). */
+export function versionStamp(date: Date): string {
+  return date.toISOString().replace(/[:.]/g, '-');
+}
+
+/** Only skills, rules and covers may be deleted (contract 05: never template.json, instructions.md, config/agent.json). */
+export function isDeletablePath(rel: string): boolean {
+  if (SKILL_FILE_RE.test(rel)) return true;
+  if (/^rules\/[^/]+\.md$/.test(rel)) return true;
+  // Template cover images (any image name inside a template folder).
+  if (/^templates\/[a-z0-9][a-z0-9-]{1,48}\/[^/]+\.(jpg|jpeg|png|webp)$/.test(rel)) return true;
+  return false;
+}
+
+export function createWorkspaceAdmin(deps: WorkspaceAdminDeps): WorkspaceAdminService {
+  const { workspace, repos, logger } = deps;
+  const now = deps.now ?? (() => new Date());
+  const fetchImpl = deps.fetchImpl ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
+
+  // --- path safety -------------------------------------------------------------------
+
+  function assertSafePath(rel: string): void {
+    if (!isSafeWorkspacePath(rel)) {
+      throw new AppError('INVALID_PARAMS', INVALID_PATH_MESSAGE, {
+        errors: [`unsafe path "${rel}"`],
+      });
+    }
+  }
+
+  /** Writable target: safe path, never inside `.versions/` (backups are written internally). */
+  function assertWritablePath(rel: string): void {
+    assertSafePath(rel);
+    const segments = rel.split('/');
+    if (segments.includes(VERSIONS_DIR)) {
+      throw new AppError('INVALID_PARAMS', VERSIONS_WRITE_MESSAGE, {
+        errors: [`"${rel}" is inside ${VERSIONS_DIR}/`],
+      });
+    }
+    // Writes only happen inside the work_space folders the contract defines (contract 01).
+    if (!ROOT_DIRS.includes(segments[0]!)) {
+      throw new AppError('INVALID_PARAMS', INVALID_PATH_MESSAGE, {
+        errors: [`"${rel}" must start with ${ROOT_DIRS.join('/')}/`],
+      });
+    }
+  }
+
+  /**
+   * Paths are work_space-relative (contract 05: `templates/<slug>/template.json`,
+   * `rules/<name>.md`, `config/agent.json`, `.claude/skills/...`). The T-043 admin editor
+   * still sends template paths without the `templates/` prefix (`<slug>/template.json`), so
+   * a path whose first segment is an existing template folder is mapped under `templates/`.
+   * Only an existing folder is ever matched — nothing new is created outside `templates/`.
+   */
+  async function normalizePath(rel: string): Promise<string> {
+    if (typeof rel !== 'string' || rel === '') return rel;
+    const first = rel.split('/')[0]!;
+    if (ROOT_DIRS.includes(first) || first === VERSIONS_DIR) return rel;
+    return (await dirExists(`templates/${first}`)) ? `templates/${rel}` : rel;
+  }
+
+  function assertReadablePath(rel: string): void {
+    assertSafePath(rel);
+    if (rel.split('/').includes(VERSIONS_DIR)) {
+      throw new AppError('INVALID_PARAMS', INVALID_PATH_MESSAGE, {
+        errors: [`"${rel}" is inside ${VERSIONS_DIR}/`],
+      });
+    }
+  }
+
+  /** File existence through the workspace loader (extension whitelist + symlink checks). */
+  async function fileExists(rel: string): Promise<boolean> {
+    try {
+      await stat(await workspace.resolveSafePath(rel));
+      return true;
+    } catch (err) {
+      if (isEnoent(err) || err instanceof AppError) return false;
+      throw err;
+    }
+  }
+
+  /**
+   * Folder existence. `fileExists` cannot be reused: `isSafeWorkspacePath` requires a file
+   * extension, so a folder name is always "unsafe". Slugs are validated by the caller.
+   */
+  async function dirExists(rel: string): Promise<boolean> {
+    if (!rel || rel.includes('\0') || rel.includes('\\')) return false;
+    if (rel.startsWith('/') || /^[a-zA-Z]:/.test(rel)) return false;
+    const segments = rel.split('/');
+    if (segments.some((s) => s === '' || s === '.' || s === '..')) return false;
+    const rootAbs = resolve(workspace.root);
+    const abs = resolve(rootAbs, ...segments);
+    const check = relative(rootAbs, abs);
+    if (check === '' || check.startsWith('..') || isAbsolute(check)) return false;
+    try {
+      const info = await lstat(abs);
+      return info.isDirectory() && !info.isSymbolicLink();
+    } catch (err) {
+      if (isEnoent(err)) return false;
+      throw err;
+    }
+  }
+
+  // --- backups -----------------------------------------------------------------------
+
+  /** First free `.versions/<stamp>[-n]/<rel>` (a same-millisecond save must not overwrite). */
+  async function nextBackupPath(rel: string): Promise<string> {
+    const stamp = versionStamp(now());
+    for (let n = 1; ; n += 1) {
+      const dir = n === 1 ? stamp : `${stamp}-${n}`;
+      const candidate = `${VERSIONS_DIR}/${dir}/${rel}`;
+      if (!(await fileExists(candidate))) return candidate;
+    }
+  }
+
+  /** Copy the current file into `.versions/` and record it. '' when the file does not exist. */
+  async function backupCurrent(rel: string): Promise<string> {
+    const abs = await workspace.resolveSafePath(rel);
+    let data: Buffer;
+    try {
+      data = await readFile(abs);
+    } catch (err) {
+      if (isEnoent(err)) return '';
+      throw err;
+    }
+    const backupPath = await nextBackupPath(rel);
+    const backupAbs = await workspace.resolveSafePath(backupPath);
+    await mkdir(dirname(backupAbs), { recursive: true });
+    await writeFile(backupAbs, data);
+    await repos.workspaceVersions.insert({ path: rel, backupPath });
+    return backupPath;
+  }
+
+  async function writeAndReport(rel: string, data: Buffer | string, backupPath: string): Promise<WriteFileRes> {
+    const abs = await workspace.resolveSafePath(rel);
+    await mkdir(dirname(abs), { recursive: true });
+    await writeFile(abs, data);
+    const info = await stat(abs);
+    return WriteFileResSchema.parse({
+      path: rel,
+      updatedAt: info.mtime.toISOString(),
+      backupPath,
+    });
+  }
+
+  // --- template.json / agent.json validation -----------------------------------------
+
+  function templateInvalid(errors: string[]): AppError {
+    return new AppError('TEMPLATE_INVALID', 'Mẫu chưa hợp lệ nên chưa được lưu.', { errors });
+  }
+
+  /** Full contract-01 refine: schema, slug/folder match, model limits, referenced files exist. */
+  async function parseTemplateText(slug: string, text: string): Promise<Template> {
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch (err) {
+      throw templateInvalid([`${TEMPLATE_FILE} is not valid JSON: ${(err as Error).message}`]);
+    }
+    const parsed = TemplateSchema.safeParse(json);
+    if (!parsed.success) throw templateInvalid(formatZodIssues(parsed.error));
+    const template = parsed.data;
+
+    const problems: string[] = [];
+    if (template.slug !== slug) {
+      problems.push(`slug "${template.slug}" does not match folder "${slug}"`);
+    }
+    problems.push(...validateTemplateAgainstModels(template, deps.listVideoModels()));
+    if (!(await fileExists(`templates/${slug}/${template.instructionsFile}`))) {
+      problems.push(`instructionsFile "${template.instructionsFile}" does not exist`);
+    }
+    for (const skill of template.skills) {
+      if (!(await fileExists(`.claude/skills/${skill}/SKILL.md`))) {
+        problems.push(`skill "${skill}" does not exist (.claude/skills/${skill}/SKILL.md)`);
+      }
+    }
+    for (const rule of template.rules) {
+      if (!(await fileExists(`rules/${rule}`))) problems.push(`rule "${rule}" does not exist (rules/${rule})`);
+    }
+    if (problems.length > 0) throw templateInvalid(problems);
+    return template;
+  }
+
+  /** Validate before touching the file: a 422 must leave the folder (and .versions/) untouched. */
+  async function validateWrite(rel: string, text: string): Promise<void> {
+    const templateMatch = TEMPLATE_JSON_RE.exec(rel);
+    if (templateMatch) {
+      await parseTemplateText(templateMatch[1]!, text);
+      return;
+    }
+    if (rel === AGENT_CONFIG_REL) {
+      let json: unknown;
+      try {
+        json = JSON.parse(text);
+      } catch (err) {
+        throw templateInvalid([`${AGENT_CONFIG_REL} is not valid JSON: ${(err as Error).message}`]);
+      }
+      const parsed = AgentConfigSchema.safeParse(json);
+      if (!parsed.success) throw templateInvalid(formatZodIssues(parsed.error));
+    }
+  }
+
+  // --- templates ---------------------------------------------------------------------
+
+  async function readTemplateName(dir: string): Promise<string | undefined> {
+    try {
+      const json = JSON.parse(await readFile(join(dir, TEMPLATE_FILE), 'utf8')) as unknown;
+      const name = (json as { name?: unknown } | null)?.name;
+      return typeof name === 'string' ? name : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  async function listTemplates(): Promise<ListAdminTemplatesRes> {
+    const entries = await workspace.listTemplates({ includeInvalid: true });
+    const templates: AdminTemplateDto[] = [];
+    for (const entry of entries) {
+      if (entry.template) {
+        templates.push({ ...entry.template, version: entry.version, valid: true, errors: [] });
+        continue;
+      }
+      // Invalid folders stay editable: show what could be read so Admin can open them.
+      const name = await readTemplateName(join(workspace.root, 'templates', entry.slug));
+      templates.push({
+        slug: entry.slug,
+        ...(name !== undefined ? { name } : {}),
+        version: entry.version,
+        valid: false,
+        errors: entry.errors,
+      });
+    }
+    return ListAdminTemplatesResSchema.parse({ templates });
+  }
+
+  /** Default starter: one image slot and the first configured video model. */
+  function starterTemplate(slug: string, name: string): Template {
+    const models = deps.listVideoModels();
+    const model = models.find((m) => m.configured) ?? models[0];
+    if (!model) {
+      throw new AppError('INTERNAL', 'Chưa có model video nào được cấu hình.');
+    }
+    const durations = model.durations;
+    const durationSec = Array.isArray(durations)
+      ? durations[0]!
+      : Math.min(Math.max(5, durations.min), durations.max);
+    return TemplateSchema.parse({
+      slug,
+      name,
+      inputSchema: {
+        textFields: [],
+        imageSlots: [{ key: 'product', label: 'Ảnh sản phẩm', min: 1, max: 1 }],
+      },
+      video: {
+        provider: model.provider,
+        model: model.model,
+        params: { durationSec, aspectRatio: model.aspectRatios[0] ?? '9:16' },
+      },
+    });
+  }
+
+  const STARTER_INSTRUCTIONS = [
+    '# Hướng dẫn viết prompt',
+    '',
+    '<!-- TODO(Thiện): mô tả cách viết master prompt cho mẫu này. -->',
+    '',
+    '- Video dọc 9:16, phong cách UGC thật.',
+    '- Giữ đúng bao bì sản phẩm theo ảnh tham chiếu.',
+    '',
+  ].join('\n');
+
+  /** Copy cover/instructions (everything but template.json) from the source template folder. */
+  async function copyTemplateFiles(from: string, to: string): Promise<void> {
+    const sourceDir = join(workspace.root, 'templates', from);
+    const targetDir = join(workspace.root, 'templates', to);
+    const files = await readdir(sourceDir, { withFileTypes: true });
+    for (const file of files) {
+      if (!file.isFile() || file.name === TEMPLATE_FILE) continue;
+      await writeFile(join(targetDir, file.name), await readFile(join(sourceDir, file.name)));
+    }
+  }
+
+  async function createTemplate(body: unknown): Promise<CreateTemplateRes> {
+    const req = CreateTemplateReqSchema.parse(body ?? {});
+    if (await dirExists(`templates/${req.slug}`)) {
+      // Contract 05 wants 409 for an existing slug; the error enum has no CONFLICT code, so
+      // this uses the 409-mapped code with an explicit message (see task Ghi chú).
+      throw new AppError('PROJECT_LOCKED', CREATE_EXISTS_MESSAGE);
+    }
+    if (req.copyFrom !== undefined && !(await dirExists(`templates/${req.copyFrom}`))) {
+      throw new AppError('NOT_FOUND', 'Không tìm thấy mẫu để copy.');
+    }
+
+    // Copies keep the source's cover/skills/rules; only slug + name change (validated here).
+    const template =
+      req.copyFrom === undefined
+        ? starterTemplate(req.slug, req.name)
+        : TemplateSchema.parse({
+            ...(await workspace.getTemplate(req.copyFrom)),
+            slug: req.slug,
+            name: req.name,
+          });
+
+    const problems = validateTemplateAgainstModels(template, deps.listVideoModels());
+    if (problems.length > 0) throw templateInvalid(problems);
+
+    // Write instructions.md + template.json first, then re-run the whole contract-01 refine
+    // (including skills/rules existence) against the new folder.
+    const targetDir = join(workspace.root, 'templates', req.slug);
+    await mkdir(targetDir, { recursive: true });
+    try {
+      if (req.copyFrom === undefined) {
+        await writeFile(join(targetDir, INSTRUCTIONS_FILE), STARTER_INSTRUCTIONS);
+      } else {
+        await copyTemplateFiles(req.copyFrom, req.slug);
+      }
+      const json = `${JSON.stringify(template, null, 2)}\n`;
+      await writeFile(join(targetDir, TEMPLATE_FILE), json);
+      const saved = await parseTemplateText(req.slug, json);
+      return CreateTemplateResSchema.parse({ template: saved });
+    } catch (err) {
+      // Never leave a half-created template folder behind.
+      await rm(targetDir, { recursive: true, force: true }).catch(() => undefined);
+      throw err;
+    }
+  }
+
+  /**
+   * Files directly inside `templates/<slug>` (contract 05). The admin file editor also uses
+   * this endpoint to expand any work_space folder (`rules`, `.claude/skills`, …), so a plain
+   * directory inside work_space is accepted too — always containment + symlink checked.
+   */
+  async function listTemplateFiles(slug: string): Promise<ListTemplateFilesRes> {
+    const files = (await dirExists(`templates/${slug}`))
+      ? await workspace.listTemplateFiles(slug)
+      : await listDirFiles(slug);
+    return ListTemplateFilesResSchema.parse({
+      files: files.map((file) => ({
+        path: file.path,
+        size: file.size,
+        updatedAt: file.updatedAt.toISOString(),
+      })),
+    });
+  }
+
+  async function listDirFiles(rel: string): Promise<WorkspaceFileInfo[]> {
+    if (!(await dirExists(rel))) throw new AppError('NOT_FOUND', 'Không tìm thấy thư mục này.');
+    const dir = resolve(workspace.root, ...rel.split('/'));
+    const dirents = await readdir(dir, { withFileTypes: true });
+    const files = await Promise.all(
+      dirents
+        .filter((entry) => entry.isFile() && !entry.name.startsWith('.'))
+        .map(async (entry) => {
+          const info = await stat(join(dir, entry.name));
+          return { path: entry.name, size: info.size, updatedAt: info.mtime };
+        }),
+    );
+    return files.sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  // --- files -------------------------------------------------------------------------
+
+  async function readFileEntry(rawRel: string): Promise<AdminFileRead> {
+    const rel = await normalizePath(rawRel);
+    assertReadablePath(rel);
+    const abs = await workspace.resolveSafePath(rel);
+    let info;
+    try {
+      info = await stat(abs);
+    } catch (err) {
+      if (isEnoent(err)) throw new AppError('NOT_FOUND', 'Không tìm thấy tệp này.');
+      throw err;
+    }
+    if (!info.isFile()) throw new AppError('NOT_FOUND', 'Không tìm thấy tệp này.');
+
+    const mime = imageMime(rel);
+    if (mime) {
+      return {
+        kind: 'image',
+        path: rel,
+        mime,
+        size: info.size,
+        updatedAt: info.mtime.toISOString(),
+        file: abs,
+      };
+    }
+    return {
+      kind: 'text',
+      ...ReadFileResSchema.parse({
+        path: rel,
+        content: await readFile(abs, 'utf8'),
+        updatedAt: info.mtime.toISOString(),
+      }),
+    };
+  }
+
+  async function writeTextFile(rawRel: string, body: unknown): Promise<WriteFileRes> {
+    const rel = await normalizePath(rawRel);
+    assertWritablePath(rel);
+    if (imageMime(rel)) {
+      throw new AppError('INVALID_PARAMS', 'Ảnh phải gửi dạng tệp (multipart).', {
+        errors: [`"${rel}" is an image path`],
+      });
+    }
+    const { content } = WriteFileReqSchema.parse(body ?? {});
+    await validateWrite(rel, content);
+    const backupPath = await backupCurrent(rel);
+    return writeAndReport(rel, content, backupPath);
+  }
+
+  async function writeImageFile(rawRel: string, upload: { mime: string; data: Buffer }): Promise<WriteFileRes> {
+    const rel = await normalizePath(rawRel);
+    assertWritablePath(rel);
+    const extMime = imageMime(rel);
+    if (!extMime) {
+      throw new AppError('INVALID_PARAMS', 'Chỉ nhận ảnh JPG, PNG hoặc WEBP.', {
+        errors: [`"${rel}" must end with .jpg/.png/.webp`],
+      });
+    }
+    const expectedExt = EXT_FOR_MIME[upload.mime];
+    if (!expectedExt || (expectedExt === 'jpg' ? !['jpg', 'jpeg'].includes(extension(rel)) : extension(rel) !== expectedExt)) {
+      throw new AppError('INVALID_PARAMS', 'Định dạng ảnh không khớp tên tệp.', {
+        errors: [`content-type ${upload.mime} does not match "${rel}"`],
+      });
+    }
+    const backupPath = await backupCurrent(rel);
+    return writeAndReport(rel, upload.data, backupPath);
+  }
+
+  async function deleteFile(rawRel: string): Promise<DeleteFileRes> {
+    const rel = await normalizePath(rawRel);
+    assertWritablePath(rel);
+    if (!isDeletablePath(rel)) {
+      throw new AppError('INVALID_PARAMS', DELETE_BLOCKED_MESSAGE, {
+        errors: [`"${rel}" is not a skill, rule or cover`],
+      });
+    }
+    const abs = await workspace.resolveSafePath(rel);
+    try {
+      await stat(abs);
+    } catch (err) {
+      if (isEnoent(err)) throw new AppError('NOT_FOUND', 'Không tìm thấy tệp này.');
+      throw err;
+    }
+    const backupPath = await backupCurrent(rel);
+    await rm(abs, { force: true });
+    return DeleteFileResSchema.parse({ path: rel, backupPath });
+  }
+
+  async function walk(dirAbs: string, prefix: string, out: FileTreeEntry[]): Promise<void> {
+    const entries = await readdir(dirAbs, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.name === VERSIONS_DIR) continue;
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        out.push({ path: rel, type: 'dir' });
+        await walk(join(dirAbs, entry.name), rel, out);
+      } else if (entry.isFile()) {
+        out.push({ path: rel, type: 'file' });
+      }
+    }
+  }
+
+  async function fileTree(): Promise<FileTreeRes> {
+    const tree: FileTreeEntry[] = [];
+    await walk(workspace.root, '', tree);
+    tree.sort((a, b) => a.path.localeCompare(b.path));
+    return FileTreeResSchema.parse({ tree });
+  }
+
+  async function fileHistory(rawRel: string): Promise<FileHistoryRes> {
+    const rel = await normalizePath(rawRel);
+    assertReadablePath(rel);
+    const versions = await repos.workspaceVersions.listByPath(rel, 100);
+    return FileHistoryResSchema.parse({
+      versions: versions.map((version) => ({
+        backupPath: version.backupPath,
+        createdAt: version.createdAt.toISOString(),
+      })),
+    });
+  }
+
+  async function restoreFile(body: unknown): Promise<RestoreFileRes> {
+    const req = RestoreFileReqSchema.parse(body ?? {});
+    const rel = await normalizePath(req.path);
+    assertWritablePath(rel);
+
+    // A backup path is only usable for the file it belongs to, inside .versions/.
+    assertSafePath(req.backupPath);
+    const segments = req.backupPath.split('/');
+    if (segments[0] !== VERSIONS_DIR || segments.length < 3) {
+      throw new AppError('INVALID_PARAMS', INVALID_PATH_MESSAGE, {
+        errors: [`"${req.backupPath}" is not a ${VERSIONS_DIR}/ backup`],
+      });
+    }
+    if (segments.slice(2).join('/') !== rel) {
+      throw new AppError('INVALID_PARAMS', INVALID_PATH_MESSAGE, {
+        errors: [`backup "${req.backupPath}" does not belong to "${rel}"`],
+      });
+    }
+
+    const backupAbs = await workspace.resolveSafePath(req.backupPath);
+    let data: Buffer;
+    try {
+      data = await readFile(backupAbs);
+    } catch (err) {
+      if (isEnoent(err)) throw new AppError('NOT_FOUND', 'Không tìm thấy bản sao lưu này.');
+      throw err;
+    }
+
+    // Contract 05: restore also backs up the version it replaces.
+    const backupPath = await backupCurrent(rel);
+    return writeAndReport(rel, data, backupPath);
+  }
+
+  // --- models ------------------------------------------------------------------------
+
+  async function listLlmModels(): Promise<ListLlmModelsRes> {
+    const url = `${deps.router.baseUrl.replace(/\/+$/, '')}/v1/models`;
+    let json: unknown;
+    try {
+      const res = await fetchImpl(url, {
+        headers: {
+          accept: 'application/json',
+          ...(deps.router.apiKey ? { authorization: `Bearer ${deps.router.apiKey}` } : {}),
+        },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!res.ok) throw new Error(`router responded ${res.status}`);
+      json = await res.json();
+    } catch (err) {
+      logger.warn({ err, url }, 'llm model list failed');
+      throw new AppError('PROVIDER_ERROR', 'Chưa lấy được danh sách model từ 9router.');
+    }
+
+    // 9router mirrors the OpenAI shape (`{ data: [{ id, owned_by }] }`); accept `{ models }` too.
+    const list = (json as { data?: unknown; models?: unknown } | null);
+    const raw = Array.isArray(list?.data) ? list.data : Array.isArray(list?.models) ? list.models : null;
+    if (!raw) {
+      logger.warn({ url }, 'unexpected /v1/models response shape');
+      throw new AppError('PROVIDER_ERROR', '9router trả dữ liệu không đúng định dạng.');
+    }
+    const models = raw.flatMap((item) => {
+      const id = (item as { id?: unknown } | null)?.id;
+      if (typeof id !== 'string' || id === '') return [];
+      const ownedBy = (item as { owned_by?: unknown; ownedBy?: unknown }).owned_by ??
+        (item as { ownedBy?: unknown }).ownedBy;
+      return [{ id, ...(typeof ownedBy === 'string' ? { ownedBy } : {}) }];
+    });
+    return ListLlmModelsResSchema.parse({ models });
+  }
+
+  async function listVideoModels(): Promise<ListVideoModelsRes> {
+    return ListVideoModelsResSchema.parse({ models: deps.listVideoModels() });
+  }
+
+  // --- generations -------------------------------------------------------------------
+
+  function parseCursor(cursor: string): Date {
+    const date = new Date(cursor);
+    if (Number.isNaN(date.getTime())) {
+      throw new AppError('INVALID_PARAMS', 'Trang không hợp lệ, vui lòng tải lại.', {
+        errors: [`cursor: not an ISO date ("${cursor}")`],
+      });
+    }
+    return date;
+  }
+
+  function toGenerationLog(
+    generation: Awaited<ReturnType<Repositories['generations']['get']>> & {},
+    project: { referenceImages: { id: string; slot: string }[] } | null,
+  ): GenerationLogDto {
+    const slots = new Map(project?.referenceImages.map((image) => [image.id, image.slot]) ?? []);
+    const durationMs =
+      generation.startedAt && generation.finishedAt
+        ? generation.finishedAt.getTime() - generation.startedAt.getTime()
+        : null;
+    return GenerationLogDtoSchema.parse({
+      id: generation._id,
+      projectId: generation.projectId,
+      templateSlug: generation.templateSlug,
+      templateVersion: generation.templateVersion,
+      provider: generation.provider,
+      model: generation.model,
+      agentModel: generation.agentModel,
+      masterPrompt: generation.masterPrompt,
+      referenceImages: generation.referenceImageIds.map((id) => ({
+        id,
+        slot: slots.get(id) ?? '',
+        url: ApiPaths.projectImage(generation.projectId, id),
+      })),
+      params: generation.params,
+      status: generation.status,
+      error: generation.error,
+      estimatedCost: generation.estimatedCost,
+      actualCost: generation.actualCost,
+      videoUrl:
+        generation.status === 'succeeded' && generation.output
+          ? ApiPaths.projectVideo(generation.projectId)
+          : null,
+      createdAt: generation.createdAt.toISOString(),
+      durationMs,
+    });
+  }
+
+  async function listGenerations(query: unknown): Promise<ListGenerationsRes> {
+    const { templateSlug, model, agentModel, status, limit, cursor } = ListGenerationsQuerySchema.parse(
+      query ?? {},
+    );
+    const page = await repos.generations.list({
+      ...(templateSlug !== undefined ? { templateSlug } : {}),
+      ...(model !== undefined ? { model } : {}),
+      ...(agentModel !== undefined ? { agentModel } : {}),
+      ...(status !== undefined ? { status } : {}),
+      limit,
+      cursor: cursor === undefined ? null : parseCursor(cursor),
+    });
+    const projects = new Map<string, { referenceImages: { id: string; slot: string }[] } | null>();
+    for (const generation of page.items) {
+      if (projects.has(generation.projectId)) continue;
+      const project = await repos.projects.get(generation.projectId);
+      projects.set(generation.projectId, project ? { referenceImages: project.referenceImages } : null);
+    }
+    return ListGenerationsResSchema.parse({
+      items: page.items.map((generation) =>
+        toGenerationLog(generation, projects.get(generation.projectId) ?? null),
+      ),
+      nextCursor: page.nextCursor ? page.nextCursor.toISOString() : null,
+    });
+  }
+
+  async function getGeneration(id: string): Promise<GenerationDetailDto> {
+    const generation = await repos.generations.get(id);
+    if (!generation) throw new AppError('NOT_FOUND', 'Không tìm thấy lượt tạo video này.');
+    const project = await repos.projects.getOrThrow(generation.projectId);
+    const messages = await repos.messages.listByProject(project._id);
+    return GenerationDetailDtoSchema.parse({
+      ...toGenerationLog(generation, project),
+      inputValues: project.inputValues,
+      note: project.note,
+      messages: messages.map((message) => ({
+        id: message._id,
+        role: message.role,
+        text: message.text,
+        createdAt: message.createdAt.toISOString(),
+      })),
+    });
+  }
+
+  // --- credit ------------------------------------------------------------------------
+
+  async function adjustCredit(body: unknown): Promise<AdjustCreditRes> {
+    const req = AdjustCreditReqSchema.parse(body ?? {});
+    const { balance } = await repos.credit.adjust(req.amount, {
+      accountId: req.accountId,
+      note: req.note,
+    });
+    return AdjustCreditResSchema.parse({ balance });
+  }
+
+  return {
+    listTemplates,
+    createTemplate,
+    listTemplateFiles,
+    readFile: readFileEntry,
+    writeTextFile,
+    writeImageFile,
+    deleteFile,
+    fileTree,
+    fileHistory,
+    restoreFile,
+    listLlmModels,
+    listVideoModels,
+    listGenerations,
+    getGeneration,
+    adjustCredit,
+  };
+}
+

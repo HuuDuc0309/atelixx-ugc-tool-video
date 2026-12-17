@@ -1,0 +1,62 @@
+// work_space file endpoints (contracts/05): tree, read (text or image), write (text or
+// multipart image), delete (skills/rules/covers only), history, restore.
+import { AppError, WorkspacePathQuerySchema } from '@ugc/core';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { WorkspaceAdminService } from '../../services/workspace-admin.js';
+import { sendWorkspaceFile } from '../public/media.js';
+
+function pathQuery(req: FastifyRequest): string {
+  return WorkspacePathQuerySchema.parse(req.query ?? {}).path;
+}
+
+/** Multipart `file` part of a cover upload (contract 05 PUT with an image). */
+async function readImageUpload(req: FastifyRequest): Promise<{ mime: string; data: Buffer }> {
+  if (!req.isMultipart()) {
+    throw new AppError('INVALID_PARAMS', 'Dữ liệu gửi lên chưa đúng định dạng.', {
+      errors: ['expected JSON { content } or multipart/form-data with a "file" part'],
+    });
+  }
+  for await (const part of req.parts()) {
+    if (part.type === 'file') {
+      if (part.fieldname !== 'file') {
+        await part.toBuffer(); // drain, an unread stream stalls the parser
+        continue;
+      }
+      const data = await part.toBuffer();
+      return { mime: part.mimetype, data };
+    }
+  }
+  throw new AppError('INVALID_PARAMS', 'Thiếu tệp ảnh.', {
+    errors: ['multipart body has no "file" part'],
+  });
+}
+
+export function registerFileRoutes(app: FastifyInstance, admin: WorkspaceAdminService): void {
+  app.get('/files/tree', async () => admin.fileTree());
+
+  app.get('/files/history', async (req) => admin.fileHistory(pathQuery(req)));
+
+  app.get('/files', async (req, reply) => {
+    const file = await admin.readFile(pathQuery(req));
+    if (file.kind === 'text') {
+      return reply
+        .header('content-type', 'application/json; charset=utf-8')
+        .status(200)
+        .send({ path: file.path, content: file.content, updatedAt: file.updatedAt });
+    }
+    return sendWorkspaceFile(reply, { path: file.file, mime: file.mime, size: file.size });
+  });
+
+  app.put('/files', async (req) => {
+    const path = pathQuery(req);
+    if (req.isMultipart()) {
+      const upload = await readImageUpload(req);
+      return admin.writeImageFile(path, upload);
+    }
+    return admin.writeTextFile(path, req.body);
+  });
+
+  app.delete('/files', async (req) => admin.deleteFile(pathQuery(req)));
+
+  app.post('/files/restore', async (req) => admin.restoreFile(req.body));
+}

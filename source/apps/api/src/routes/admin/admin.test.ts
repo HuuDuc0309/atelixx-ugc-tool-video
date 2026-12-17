@@ -1,0 +1,708 @@
+// Admin API (T-017, contracts/05): real Fastify server + real workspace loader on a temp
+// work_space, in-memory repositories, a fake 9router. No Mongo/Redis/MinIO.
+// The load-bearing rules: path traversal is blocked, a bad template.json → 422 with no write,
+// every write backs up the old version first, and restore puts back the exact bytes.
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  CreateTemplateResSchema,
+  FileHistoryResSchema,
+  GenerationDetailDtoSchema,
+  GenerationSchema,
+  ListAdminTemplatesResSchema,
+  ListGenerationsResSchema,
+  ListLlmModelsResSchema,
+  ListVideoModelsResSchema,
+  ProjectSchema,
+  ReadFileResSchema,
+  TemplateSchema,
+  type Generation,
+  type WorkspaceVersion,
+} from '@ugc/core';
+import type { FastifyInstance } from 'fastify';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createServer, type ApiContext } from '../../server.js';
+import { createWorkspace } from '../../workspace/index.js';
+
+// --- fixtures -------------------------------------------------------------------------
+
+function templateJson(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    slug: 'counter-promo',
+    name: 'Video giới thiệu tại quầy',
+    description: 'Nhân viên giới thiệu sản phẩm tại quầy.',
+    cover: 'cover.jpg',
+    enabled: true,
+    order: 1,
+    inputSchema: {
+      textFields: [{ key: 'storeName', label: 'Tên cửa hàng', required: true }],
+      imageSlots: [{ key: 'product', label: 'Ảnh sản phẩm', min: 1, max: 3 }],
+    },
+    video: { provider: 'gemini', model: 'gemini-omni-1.1-flash', params: { durationSec: 8 } },
+    skills: ['video-prompt-writing'],
+    rules: ['abbott-content.md'],
+    ...overrides,
+  };
+}
+
+const COVER_BYTES = Buffer.from('fake-jpeg-cover');
+const PNG_BYTES = Buffer.from('fake-png');
+
+const VIDEO_MODELS = [
+  {
+    provider: 'gemini' as const,
+    model: 'gemini-omni-1.1-flash',
+    label: 'Gemini Omni',
+    durations: { min: 3, max: 10 },
+    aspectRatios: ['9:16', '16:9'] as ('9:16' | '16:9')[],
+    maxRefImages: 6,
+    minRefImages: 1,
+    configured: true,
+  },
+];
+
+let root: string;
+
+beforeAll(async () => {
+  root = await mkdtemp(join(tmpdir(), 'ugc-api-admin-'));
+  await mkdir(join(root, 'templates', 'counter-promo'), { recursive: true });
+  await mkdir(join(root, 'templates', 'broken'), { recursive: true });
+  await mkdir(join(root, 'templates', 'empty'), { recursive: true });
+  await mkdir(join(root, 'rules'), { recursive: true });
+  await mkdir(join(root, 'config'), { recursive: true });
+  await mkdir(join(root, '.claude', 'skills', 'video-prompt-writing'), { recursive: true });
+  await writeFile(join(root, 'templates', 'counter-promo', 'template.json'), JSON.stringify(templateJson()));
+  await writeFile(join(root, 'templates', 'counter-promo', 'instructions.md'), '# Hướng dẫn\n');
+  await writeFile(join(root, 'templates', 'counter-promo', 'cover.jpg'), COVER_BYTES);
+  await writeFile(join(root, 'templates', 'broken', 'template.json'), '{ not json');
+  await writeFile(join(root, 'rules', 'abbott-content.md'), '# Rule\n');
+  await writeFile(join(root, 'config', 'agent.json'), JSON.stringify({ defaultModel: 'prompt-writer' }));
+  await writeFile(join(root, '.claude', 'skills', 'video-prompt-writing', 'SKILL.md'), '# Skill\n');
+});
+
+afterAll(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+// --- harness --------------------------------------------------------------------------
+
+type Harness = {
+  app: FastifyInstance;
+  versions: WorkspaceVersion[];
+  generations: Generation[];
+  project: ReturnType<typeof ProjectSchema.parse>;
+  calls: { url: string; headers: Record<string, string> }[];
+  llm: { ok: boolean; body: unknown };
+  adjust: ReturnType<typeof vi.fn>;
+};
+
+function harness(): Harness {
+  const now = new Date('2026-12-17T10:00:00.000Z');
+  const project = ProjectSchema.parse({
+    _id: '11111111-1111-4111-8111-111111111111',
+    title: 'Video – 17/12/2026',
+    templateSlug: 'counter-promo',
+    templateVersion: null,
+    status: 'completed',
+    inputValues: { storeName: 'Shop sữa' },
+    note: 'ghi chú',
+    referenceImages: [
+      {
+        id: '22222222-2222-4222-8222-222222222222',
+        slot: 'product',
+        mime: 'image/jpeg',
+        size: 10,
+        key: 'k',
+        createdAt: now,
+      },
+    ],
+    creditAccountId: 'default',
+    activeRunId: null,
+    createdAt: now,
+    updatedAt: now,
+    completedAt: now,
+  });
+  const generation: Generation = GenerationSchema.parse({
+    _id: '33333333-3333-4333-8333-333333333333',
+    projectId: project._id,
+    runId: '44444444-4444-4444-8444-444444444444',
+    templateSlug: 'counter-promo',
+    templateVersion: '2026-12-17T09:00:00.000Z',
+    provider: 'gemini',
+    model: 'gemini-omni-1.1-flash',
+    agentModel: 'prompt-writer',
+    masterPrompt: 'Vertical UGC video…',
+    referenceImageIds: [project.referenceImages[0]!.id],
+    params: { durationSec: 8, aspectRatio: '9:16' },
+    status: 'succeeded',
+    error: null,
+    estimatedCost: 8,
+    actualCost: 8,
+    output: { key: 'video', mime: 'video/mp4', durationSec: 8, sizeBytes: 1 },
+    providerJobId: null,
+    createdAt: now,
+    startedAt: now,
+    finishedAt: new Date('2026-12-17T10:02:00.000Z'),
+  });
+
+  const state: Harness = {
+    app: null as unknown as FastifyInstance,
+    versions: [],
+    generations: [generation],
+    project,
+    calls: [],
+    llm: { ok: true, body: { data: [{ id: 'prompt-writer', owned_by: 'combo' }, { id: 'claude-sonnet-4-5' }] } },
+    adjust: vi.fn(async () => ({ balance: 120, ledger: { _id: 'l' } })),
+  };
+
+  const repos = {
+    collections: {},
+    workspaceVersions: {
+      async insert(input: { path: string; backupPath: string }) {
+        const doc: WorkspaceVersion = {
+          _id: `v-${state.versions.length + 1}`,
+          path: input.path,
+          backupPath: input.backupPath,
+          createdAt: new Date('2026-12-17T10:00:00.000Z'),
+        };
+        state.versions.push(doc);
+        return doc;
+      },
+      async listByPath(path: string) {
+        return state.versions.filter((v) => v.path === path).reverse();
+      },
+    },
+    generations: {
+      async list(opts: { limit?: number }) {
+        return { items: state.generations, nextCursor: null };
+      },
+      async get(id: string) {
+        return state.generations.find((g) => g._id === id) ?? null;
+      },
+    },
+    projects: {
+      async get(id: string) {
+        return id === project._id ? project : null;
+      },
+      async getOrThrow(id: string) {
+        if (id !== project._id) throw new Error('missing');
+        return project;
+      },
+    },
+    messages: {
+      async listByProject() {
+        return [
+          { _id: 'm1', projectId: project._id, role: 'user', text: 'ghi chú', runId: null, createdAt: now },
+        ];
+      },
+    },
+    credit: { adjust: state.adjust },
+  };
+
+  // The route plugin builds the service with the global fetch (9router proxy).
+  vi.stubGlobal('fetch', async (url: string | URL | Request, init?: RequestInit) => {
+    state.calls.push({
+      url: String(url),
+      headers: (init?.headers ?? {}) as Record<string, string>,
+    });
+    return {
+      ok: state.llm.ok,
+      status: state.llm.ok ? 200 : 503,
+      json: async () => state.llm.body,
+    } as Response;
+  });
+
+  const ctx = {
+    config: {
+      WEB_ORIGIN: 'http://localhost:3000',
+      SERVICE_TOKEN: 'test-token',
+      ROUTER_INTERNAL_URL: 'http://llm-router:20128',
+      ROUTER_API_KEY: 'router-key',
+    },
+    logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), fatal: vi.fn() },
+    db: { command: vi.fn() },
+    redis: { ping: vi.fn() },
+    repos,
+    storage: {},
+    workspace: createWorkspace(root),
+    queues: { agentRun: { add: vi.fn() }, mediaVideo: { add: vi.fn() } },
+  } as unknown as ApiContext;
+
+  state.app = createServer(ctx);
+  return state;
+}
+
+const openApps: FastifyInstance[] = [];
+afterEach(async () => {
+  await Promise.all(openApps.splice(0).map((app) => app.close()));
+  vi.unstubAllGlobals();
+});
+
+function makeApp(): Harness {
+  const state = harness();
+  openApps.push(state.app);
+  return state;
+}
+
+async function backupDirs(): Promise<string[]> {
+  try {
+    return await readdir(join(root, '.versions'));
+  } catch {
+    return [];
+  }
+}
+
+// --- tests ----------------------------------------------------------------------------
+
+describe('path traversal is blocked', () => {
+  it('rejects `..`, absolute paths, backslashes and non-whitelisted extensions', async () => {
+    const { app } = makeApp();
+    const paths = [
+      '../outside.md',
+      'templates/../../etc/passwd.md',
+      '/etc/passwd.md',
+      'C:/secret.md',
+      'templates\\counter-promo\\template.json',
+      'templates/counter-promo/template.txt',
+    ];
+    for (const path of paths) {
+      for (const method of ['GET', 'PUT', 'DELETE'] as const) {
+        const res = await app.inject({
+          method,
+          url: `/api/admin/files?path=${encodeURIComponent(path)}`,
+          ...(method === 'PUT' ? { payload: { content: 'x' } } : {}),
+        });
+        expect(res.statusCode).toBe(400);
+        expect(res.json().error.code).toBe('INVALID_PARAMS');
+      }
+    }
+    expect(await backupDirs()).toEqual([]);
+  });
+
+  it('never writes into .versions/ and rejects backups of other files on restore', async () => {
+    const { app } = makeApp();
+    const write = await app.inject({
+      method: 'PUT',
+      url: `/api/admin/files?path=${encodeURIComponent('.versions/2026/x.md')}`,
+      payload: { content: 'nope' },
+    });
+    expect(write.statusCode).toBe(400);
+
+    const restore = await app.inject({
+      method: 'POST',
+      url: '/api/admin/files/restore',
+      payload: { path: 'rules/abbott-content.md', backupPath: '.versions/x/templates/counter-promo/instructions.md' },
+    });
+    expect(restore.statusCode).toBe(400);
+
+    const outside = await app.inject({
+      method: 'POST',
+      url: '/api/admin/files/restore',
+      payload: { path: 'rules/abbott-content.md', backupPath: 'rules/abbott-content.md' },
+    });
+    expect(outside.statusCode).toBe(400);
+  });
+});
+
+describe('PUT template.json', () => {
+  it('422 TEMPLATE_INVALID on a bad schema, writes nothing and creates no backup', async () => {
+    const { app, versions } = makeApp();
+    const before = await readFile(join(root, 'templates', 'counter-promo', 'template.json'), 'utf8');
+
+    const cases: unknown[] = [
+      { ...templateJson(), name: '' },
+      { ...templateJson(), video: { provider: 'gemini', model: 'nope', params: { durationSec: 8 } } },
+      { ...templateJson(), video: { provider: 'gemini', model: 'gemini-omni-1.1-flash', params: { durationSec: 30 } } },
+      { ...templateJson(), slug: 'other-slug' },
+      { ...templateJson(), instructionsFile: 'missing.md' },
+      { ...templateJson(), rules: ['missing.md'] },
+    ];
+    for (const body of cases) {
+      const res = await app.inject({
+        method: 'PUT',
+        url: `/api/admin/files?path=${encodeURIComponent('templates/counter-promo/template.json')}`,
+        payload: { content: JSON.stringify(body) },
+      });
+      expect(res.statusCode).toBe(422);
+      expect(res.json().error.code).toBe('TEMPLATE_INVALID');
+      expect(res.json().error.errors.length).toBeGreaterThan(0);
+    }
+
+    // Non-JSON body is a 422 too, not a 500.
+    const bad = await app.inject({
+      method: 'PUT',
+      url: `/api/admin/files?path=${encodeURIComponent('templates/counter-promo/template.json')}`,
+      payload: { content: '{ not json' },
+    });
+    expect(bad.statusCode).toBe(422);
+
+    expect(await readFile(join(root, 'templates', 'counter-promo', 'template.json'), 'utf8')).toBe(before);
+    expect(await backupDirs()).toEqual([]);
+    expect(versions).toEqual([]);
+  });
+
+  it('validates config/agent.json the same way', async () => {
+    const { app } = makeApp();
+    const res = await app.inject({
+      method: 'PUT',
+      url: `/api/admin/files?path=${encodeURIComponent('config/agent.json')}`,
+      payload: { content: JSON.stringify({ maxTurns: 3 }) },
+    });
+    expect(res.statusCode).toBe(422);
+    expect(res.json().error.errors.some((e: string) => e.includes('defaultModel'))).toBe(true);
+  });
+
+  it('backs up the current content before writing and reports the backup path', async () => {
+    const { app, versions } = makeApp();
+    const before = await readFile(join(root, 'templates', 'counter-promo', 'template.json'), 'utf8');
+    const next = { ...templateJson(), name: 'Tên mới' };
+
+    const res = await app.inject({
+      method: 'PUT',
+      url: `/api/admin/files?path=${encodeURIComponent('templates/counter-promo/template.json')}`,
+      payload: { content: JSON.stringify(next) },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.path).toBe('templates/counter-promo/template.json');
+    expect(body.backupPath).toMatch(/^\.versions\/.+\/templates\/counter-promo\/template\.json$/);
+
+    // Backup holds the OLD bytes; the live file holds the new ones.
+    expect(await readFile(join(root, body.backupPath), 'utf8')).toBe(before);
+    expect(JSON.parse(await readFile(join(root, 'templates', 'counter-promo', 'template.json'), 'utf8')).name).toBe(
+      'Tên mới',
+    );
+    expect(versions).toHaveLength(1);
+    expect(versions[0]).toMatchObject({ path: 'templates/counter-promo/template.json', backupPath: body.backupPath });
+  });
+
+  it('accepts the web editor\'s `<slug>/<file>` form as `templates/<slug>/<file>`', async () => {
+    const { app } = makeApp();
+    // T-043 sends template paths without the `templates/` prefix (out of T-017 scope to fix).
+    const read = await app.inject({
+      method: 'GET',
+      url: `/api/admin/files?path=${encodeURIComponent('empty/instructions.md')}`,
+    });
+    expect(read.statusCode).toBe(404); // the file does not exist yet
+    expect(read.json().error.code).toBe('NOT_FOUND');
+
+    const write = await app.inject({
+      method: 'PUT',
+      url: `/api/admin/files?path=${encodeURIComponent('empty/instructions.md')}`,
+      payload: { content: '# Từ web\n' },
+    });
+    expect(write.statusCode).toBe(200);
+    expect(write.json().path).toBe('templates/empty/instructions.md');
+    expect(await readFile(join(root, 'templates', 'empty', 'instructions.md'), 'utf8')).toBe('# Từ web\n');
+
+    // An unknown first segment is NOT rewritten: it stays a 404, not a silent template write.
+    const unknown = await app.inject({
+      method: 'GET',
+      url: `/api/admin/files?path=${encodeURIComponent('khong-co/instructions.md')}`,
+    });
+    expect(unknown.statusCode).toBe(404);
+  });
+
+  it('a first write of a new file succeeds without a backup', async () => {
+    const { app } = makeApp();
+    const res = await app.inject({
+      method: 'PUT',
+      url: `/api/admin/files?path=${encodeURIComponent('rules/new-rule.md')}`,
+      payload: { content: '# New\n' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().backupPath).toBe('');
+    expect(await readFile(join(root, 'rules', 'new-rule.md'), 'utf8')).toBe('# New\n');
+  });
+});
+
+describe('files read/write/delete/history/restore', () => {
+  it('reads text and streams images, rejects unknown files', async () => {
+    const { app } = makeApp();
+    const text = await app.inject({
+      method: 'GET',
+      url: `/api/admin/files?path=${encodeURIComponent('templates/counter-promo/instructions.md')}`,
+    });
+    expect(ReadFileResSchema.parse(text.json())).toMatchObject({ content: '# Hướng dẫn\n' });
+
+    const image = await app.inject({
+      method: 'GET',
+      url: `/api/admin/files?path=${encodeURIComponent('templates/counter-promo/cover.jpg')}`,
+    });
+    expect(image.statusCode).toBe(200);
+    expect(image.headers['content-type']).toBe('image/jpeg');
+    expect(image.rawPayload.equals(COVER_BYTES)).toBe(true);
+
+    const missing = await app.inject({
+      method: 'GET',
+      url: `/api/admin/files?path=${encodeURIComponent('rules/nope.md')}`,
+    });
+    expect(missing.statusCode).toBe(404);
+  });
+
+  it('uploads a cover via multipart and rejects a mime that does not match the name', async () => {
+    const { app, versions } = makeApp();
+    const boundary = '----ugc-admin-boundary';
+    const payload = Buffer.concat([
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="cover.png"\r\nContent-Type: image/png\r\n\r\n`,
+      ),
+      PNG_BYTES,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    // `templates/empty` is a throwaway folder: a cover write here cannot pollute other cases.
+    const res = await app.inject({
+      method: 'PUT',
+      url: `/api/admin/files?path=${encodeURIComponent('templates/empty/cover.png')}`,
+      payload,
+      headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+    });
+    expect(res.statusCode).toBe(200);
+    expect((await readFile(join(root, 'templates', 'empty', 'cover.png'))).equals(PNG_BYTES)).toBe(true);
+
+    const mismatch = await app.inject({
+      method: 'PUT',
+      url: `/api/admin/files?path=${encodeURIComponent('templates/empty/cover.webp')}`,
+      payload,
+      headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+    });
+    expect(mismatch.statusCode).toBe(400);
+    // A brand-new file has nothing to back up, so no version row is recorded.
+    expect(versions).toEqual([]);
+  });
+
+  it('deletes only skills, rules and covers, always after a backup', async () => {
+    const { app, versions } = makeApp();
+    for (const path of ['templates/counter-promo/template.json', 'templates/counter-promo/instructions.md', 'config/agent.json']) {
+      const res = await app.inject({
+        method: 'DELETE',
+        url: `/api/admin/files?path=${encodeURIComponent(path)}`,
+      });
+      expect(res.statusCode).toBe(400);
+    }
+
+    // A throwaway rule: abbott-content.md is shared by the other cases in this file.
+    await writeFile(join(root, 'rules', 'temp-rule.md'), '# Rule\n');
+    const rule = await app.inject({
+      method: 'DELETE',
+      url: `/api/admin/files?path=${encodeURIComponent('rules/temp-rule.md')}`,
+    });
+    expect(rule.statusCode).toBe(200);
+    expect(rule.json().backupPath).not.toBe('');
+    expect(await readFile(join(root, rule.json().backupPath), 'utf8')).toBe('# Rule\n');
+    expect(versions.map((v) => v.path)).toEqual(['rules/temp-rule.md']);
+    await expect(readFile(join(root, 'rules', 'temp-rule.md'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('tree skips .versions, history is newest first, restore puts back the exact bytes', async () => {
+    const { app } = makeApp();
+    const path = 'templates/counter-promo/instructions.md';
+    const original = await readFile(join(root, path), 'utf8');
+
+    const first = await app.inject({
+      method: 'PUT',
+      url: `/api/admin/files?path=${encodeURIComponent(path)}`,
+      payload: { content: '# v2\n' },
+    });
+    const second = await app.inject({
+      method: 'PUT',
+      url: `/api/admin/files?path=${encodeURIComponent(path)}`,
+      payload: { content: '# v3\n' },
+    });
+    expect(first.statusCode).toBe(200);
+    expect(second.statusCode).toBe(200);
+    expect(first.json().backupPath).not.toBe(second.json().backupPath);
+
+    const history = FileHistoryResSchema.parse(
+      (
+        await app.inject({
+          method: 'GET',
+          url: `/api/admin/files/history?path=${encodeURIComponent(path)}`,
+        })
+      ).json(),
+    );
+    expect(history.versions.map((v) => v.backupPath)).toEqual([
+      second.json().backupPath,
+      first.json().backupPath,
+    ]);
+
+    // Restore v2 (the first backup): the live file becomes the original again.
+    const restored = await app.inject({
+      method: 'POST',
+      url: '/api/admin/files/restore',
+      payload: { path, backupPath: first.json().backupPath },
+    });
+    expect(restored.statusCode).toBe(200);
+    expect(await readFile(join(root, path), 'utf8')).toBe(original);
+    // Restore backed up what it replaced (v3), so nothing is lost.
+    expect(await readFile(join(root, restored.json().backupPath), 'utf8')).toBe('# v3\n');
+
+    const tree = (
+      await app.inject({ method: 'GET', url: '/api/admin/files/tree' })
+    ).json().tree as { path: string; type: string }[];
+    expect(tree.some((e) => e.path.includes('.versions'))).toBe(false);
+    expect(tree).toContainEqual({ path: 'templates', type: 'dir' });
+    expect(tree).toContainEqual({ path: 'templates/counter-promo/template.json', type: 'file' });
+  });
+});
+
+describe('templates', () => {
+  it('lists valid and invalid folders, with version and errors', async () => {
+    const { app } = makeApp();
+    const body = ListAdminTemplatesResSchema.parse(
+      (await app.inject({ method: 'GET', url: '/api/admin/templates' })).json(),
+    );
+    const bySlug = new Map(body.templates.map((t) => [t.slug, t]));
+    expect(bySlug.get('counter-promo')).toMatchObject({ valid: true, errors: [] });
+    expect(bySlug.get('broken')).toMatchObject({ valid: false });
+    expect(bySlug.get('broken')?.errors.length).toBeGreaterThan(0);
+  });
+
+  it('creates from the starter, copies a template, and 409s on a duplicate slug', async () => {
+    const { app } = makeApp();
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/admin/templates',
+      payload: { slug: 'khuyen-mai-tet', name: 'Khuyến mãi Tết' },
+    });
+    expect(created.statusCode).toBe(201);
+    const starter = CreateTemplateResSchema.parse(created.json()).template;
+    expect(starter).toMatchObject({
+      slug: 'khuyen-mai-tet',
+      video: { provider: 'gemini', model: 'gemini-omni-1.1-flash' },
+    });
+    expect(await readFile(join(root, 'templates', 'khuyen-mai-tet', 'instructions.md'), 'utf8')).toContain(
+      '# Hướng dẫn',
+    );
+
+    const copied = await app.inject({
+      method: 'POST',
+      url: '/api/admin/templates',
+      payload: { slug: 'ban-sao', name: 'Bản sao', copyFrom: 'counter-promo' },
+    });
+    expect(copied.statusCode).toBe(201);
+    expect(CreateTemplateResSchema.parse(copied.json()).template).toMatchObject({
+      slug: 'ban-sao',
+      rules: ['abbott-content.md'],
+    });
+    expect(await readFile(join(root, 'templates', 'ban-sao', 'instructions.md'), 'utf8')).toBe('# Hướng dẫn\n');
+    expect(await readFile(join(root, 'templates', 'ban-sao', 'cover.jpg'))).toEqual(COVER_BYTES);
+
+    const duplicate = await app.inject({
+      method: 'POST',
+      url: '/api/admin/templates',
+      payload: { slug: 'counter-promo', name: 'Trùng' },
+    });
+    expect(duplicate.statusCode).toBe(409);
+
+    const unknownCopy = await app.inject({
+      method: 'POST',
+      url: '/api/admin/templates',
+      payload: { slug: 'moi', name: 'Mới', copyFrom: 'khong-co' },
+    });
+    expect(unknownCopy.statusCode).toBe(404);
+    await expect(readdir(join(root, 'templates', 'moi'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('lists the files of a template folder, and of a plain work_space folder', async () => {
+    const { app } = makeApp();
+    const res = await app.inject({ method: 'GET', url: '/api/admin/templates/counter-promo/files' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().files.map((f: { path: string }) => f.path)).toEqual([
+      'cover.jpg',
+      'instructions.md',
+      'template.json',
+    ]);
+
+    // The file editor expands `rules` / `.claude/skills` through the same endpoint.
+    const rules = await app.inject({ method: 'GET', url: '/api/admin/templates/rules/files' });
+    expect(rules.statusCode).toBe(200);
+    expect(rules.json().files.map((f: { path: string }) => f.path)).toContain('abbott-content.md');
+
+    for (const bad of ['..', 'templates/../..', 'nope']) {
+      const missing = await app.inject({
+        method: 'GET',
+        url: `/api/admin/templates/${encodeURIComponent(bad)}/files`,
+      });
+      expect([400, 404]).toContain(missing.statusCode);
+    }
+  });
+});
+
+describe('models, generations, credit', () => {
+  it('proxies 9router /v1/models with the bearer key and maps a router failure to 502', async () => {
+    const { app, calls, llm } = makeApp();
+    const res = await app.inject({ method: 'GET', url: '/api/admin/llm-models' });
+    expect(res.statusCode).toBe(200);
+    expect(ListLlmModelsResSchema.parse(res.json()).models).toEqual([
+      { id: 'prompt-writer', ownedBy: 'combo' },
+      { id: 'claude-sonnet-4-5' },
+    ]);
+    expect(calls[0]?.url).toBe('http://llm-router:20128/v1/models');
+    expect(calls[0]?.headers.authorization).toBe('Bearer router-key');
+
+    llm.ok = false;
+    const failed = await app.inject({ method: 'GET', url: '/api/admin/llm-models' });
+    expect(failed.statusCode).toBe(502);
+    expect(failed.json().error.code).toBe('PROVIDER_ERROR');
+  });
+
+  it('lists video models with configured flag', async () => {
+    const { app } = makeApp();
+    const res = await app.inject({ method: 'GET', url: '/api/admin/video-models' });
+    expect(res.statusCode).toBe(200);
+    const models = ListVideoModelsResSchema.parse(res.json()).models;
+    // Adapters without env keys still list their models, flagged `configured: false`.
+    expect(models.length).toBeGreaterThan(0);
+    expect(models[0]).toMatchObject({ provider: expect.any(String), configured: expect.any(Boolean) });
+  });
+
+  it('lists generations with resolved reference slots and returns the detail', async () => {
+    const { app, generations } = makeApp();
+    const list = ListGenerationsResSchema.parse(
+      (await app.inject({ method: 'GET', url: '/api/admin/generations?limit=10' })).json(),
+    );
+    expect(list.items).toHaveLength(1);
+    expect(list.items[0]).toMatchObject({
+      id: generations[0]!._id,
+      referenceImages: [
+        {
+          id: '22222222-2222-4222-8222-222222222222',
+          slot: 'product',
+          url: `/api/projects/${generations[0]!.projectId}/images/22222222-2222-4222-8222-222222222222`,
+        },
+      ],
+      videoUrl: `/api/projects/${generations[0]!.projectId}/video`,
+      durationMs: 120_000,
+    });
+
+    const detail = GenerationDetailDtoSchema.parse(
+      (await app.inject({ method: 'GET', url: `/api/admin/generations/${generations[0]!._id}` })).json(),
+    );
+    expect(detail.inputValues).toEqual({ storeName: 'Shop sữa' });
+    expect(detail.messages[0]).toMatchObject({ role: 'user', text: 'ghi chú' });
+
+    const missing = await app.inject({ method: 'GET', url: '/api/admin/generations/nope' });
+    expect(missing.statusCode).toBe(404);
+  });
+
+  it('adjusts credit through the repository (positive and negative)', async () => {
+    const { app, adjust } = makeApp();
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/admin/credit/adjust',
+      payload: { accountId: 'default', amount: 20, note: 'nạp thử' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ balance: 120 });
+    expect(adjust).toHaveBeenCalledWith(20, { accountId: 'default', note: 'nạp thử' });
+
+    const zero = await app.inject({
+      method: 'POST',
+      url: '/api/admin/credit/adjust',
+      payload: { accountId: 'default', amount: 0, note: 'x' },
+    });
+    expect(zero.statusCode).toBe(400);
+  });
+});
