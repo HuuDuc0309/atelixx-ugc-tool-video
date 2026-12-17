@@ -1,5 +1,4 @@
 // Admin shell: nav (templates · files · agent · generations · credit) + content.
-// The Agent / Generations / Credit screens are built by T-044.
 import type { ReactNode } from 'react';
 import { AdminNav } from '@/components/admin/admin-nav';
 
