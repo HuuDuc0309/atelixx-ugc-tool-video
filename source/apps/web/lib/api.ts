@@ -5,6 +5,7 @@
 // With NEXT_PUBLIC_USE_MOCK=1 `api` is the in-memory mock (lib/mock) — same interface.
 import {
   AdjustCreditResSchema,
+  CreateDirResSchema,
   CreateProjectResSchema,
   CreateTemplateResSchema,
   DeleteFileResSchema,
@@ -21,6 +22,7 @@ import {
   ListTemplatesResSchema,
   ListVideoModelsResSchema,
   ReadFileResSchema,
+  RenameFileResSchema,
   RestoreFileResSchema,
   SubmitProjectResSchema,
   WriteFileResSchema,
@@ -172,6 +174,10 @@ export function createHttpApi(baseUrl: string = API_URL, fetchImpl?: FetchLike):
       },
       deleteFile: (path) =>
         request('DELETE', `/api/admin/files${buildQuery({ path })}`, DeleteFileResSchema),
+      createDir: (path) =>
+        request('POST', '/api/admin/files/mkdir', CreateDirResSchema, { path }),
+      renamePath: (path, newPath) =>
+        request('POST', '/api/admin/files/rename', RenameFileResSchema, { path, newPath }),
       fileTree: () => request('GET', '/api/admin/files/tree', FileTreeResSchema),
       fileHistory: (path) =>
         request('GET', `/api/admin/files/history${buildQuery({ path })}`, FileHistoryResSchema),

@@ -4,13 +4,13 @@ title: "Contract-change: admin files API thêm mkdir / rename / xoá thư mục"
 phase: P1
 track: backend
 type: contract-change
-status: in_progress
+status: review
 assignee: PM
 depends_on: [T-017]
 contracts: [05-rest-api-admin]
 estimate: 1.5h
 started: 2026-12-17
-completed: null
+completed: 2026-12-17
 ---
 
 ## Mục tiêu
@@ -26,9 +26,9 @@ Màn `/admin/files` cần thao tác kiểu file explorer (VS Code): tạo tệp/
 `contracts/05-rest-api-admin.md`, `contracts/README.md` (Changelog), `source/packages/core/src/dto.ts` (+ test), `source/apps/api/src/routes/admin/files.ts`, `source/apps/api/src/services/workspace-admin.ts` (+ test), `source/apps/web/lib/api-types.ts`, `source/apps/web/lib/api.ts`, `source/apps/web/lib/mock/mock-api.ts`.
 
 ## Definition of Done
-- [ ] Contract 05 mô tả 2 endpoint mới + hành vi delete thư mục.
-- [ ] api: mkdir/rename/delete-dir có test (path traversal, đích đã tồn tại, bảo vệ file bắt buộc).
-- [ ] build + typecheck + test pass.
+- [x] Contract 05 mô tả 2 endpoint mới + hành vi delete thư mục.
+- [x] api: mkdir/rename/delete-dir có test (path traversal, đích đã tồn tại, bảo vệ file bắt buộc).
+- [x] build + typecheck + test pass.
 - [ ] Đức duyệt.
 
 ## Ghi chú
@@ -36,4 +36,6 @@ Màn `/admin/files` cần thao tác kiểu file explorer (VS Code): tạo tệp/
 - Đây là contract-change nên cần Đức duyệt; code làm luôn vì yêu cầu trực tiếp.
 
 ## Log
+- 2026-12-17 · PM: backend (`POST /files/mkdir`, `POST /files/rename`, `DELETE /files` cho thư mục rỗng) + DTO core + contract 05; 21 test admin pass.
+- 2026-12-17 · PM: web `/admin/files` viết lại kiểu VS Code — cây thư mục lồng nhau, context menu chuột phải (tệp mới, thư mục mới, đổi tên, xoá, copy đường dẫn), tab + toolbar (lưu, tải lại, lịch sử), thanh trạng thái. 35 test admin web + 121 test web pass, build pass.
 - 2026-12-17 · PM: tạo task từ yêu cầu đổi UI màn files.
