@@ -3,7 +3,7 @@ import type { Db } from 'mongodb';
 import { getCollections, type DbCollections } from '../collections.js';
 import { newId } from '../util.js';
 import { createCountersRepo, type CountersRepo } from './counters.js';
-import { createCreditRepo, type CreditRepo } from './credit.js';
+import { attachCompensationError, createCreditRepo, type CreditRepo } from './credit.js';
 import { createEventsRepo, type EventsRepo } from './events.js';
 import {
   createGenerationsRepo,
@@ -63,17 +63,26 @@ export function createRepositories(db: Db): Repositories {
         runId: gen.runId,
         generationId,
       };
-      const reserved = await credit.reserve(gen.estimatedCost, ref);
+      let reserved: { balance: number } | null = null;
       try {
+        // `reserve` compensates its own debit if the ledger write fails, so a throw here
+        // means nothing is held and nothing must be refunded below.
+        reserved = await credit.reserve(gen.estimatedCost, ref);
         const generation = await generations.insert({ ...gen, _id: generationId });
         return { generation, balance: reserved.balance };
       } catch (err) {
-        if (gen.estimatedCost > 0) {
+        if (reserved && gen.estimatedCost > 0) {
           const reason =
             isAppError(err) && err.code === 'GENERATION_EXISTS'
               ? 'compensate: generation exists'
               : 'compensate: generation insert failed';
-          await credit.refund(gen.estimatedCost, { ...ref, generationId: null, note: reason });
+          try {
+            await credit.refund(gen.estimatedCost, { ...ref, generationId: null, note: reason });
+          } catch (compErr) {
+            // Keep the original error (e.g. GENERATION_EXISTS → 409); expose the failed
+            // compensation so the caller can log it for reconciliation.
+            attachCompensationError(err, compErr);
+          }
         }
         throw err;
       }

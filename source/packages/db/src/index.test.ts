@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { AppError, DEFAULT_CREDIT_ACCOUNT_ID, type ReferenceImage } from '@ugc/core';
 import { MongoClient, type Db } from 'mongodb';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   PACKAGE_NAME,
   closeDb,
@@ -326,6 +326,91 @@ describe.skipIf(!client)('@ugc/db with MongoDB', () => {
       ]);
     });
 
+    // T-904: no money may disappear when the ledger write fails after the debit.
+    it('reserve: ledger insert failure compensates the debit (100 → 100)', async () => {
+      const ledgerCountBefore = await repos.collections.creditLedger.countDocuments({});
+      const spy = vi
+        .spyOn(repos.collections.creditLedger, 'insertOne')
+        .mockRejectedValueOnce(new Error('ledger unavailable'));
+      try {
+        await expect(repos.credit.reserve(8, { generationId: randomUUID() })).rejects.toThrow(
+          'ledger unavailable',
+        );
+      } finally {
+        spy.mockRestore();
+      }
+      expect(await repos.credit.getBalance()).toBe(100);
+      expect(await repos.collections.creditLedger.countDocuments({})).toBe(ledgerCountBefore);
+    });
+
+    it('reserve: failed compensation still throws the original error and exposes compensationError', async () => {
+      const ledgerSpy = vi
+        .spyOn(repos.collections.creditLedger, 'insertOne')
+        .mockRejectedValueOnce(new Error('ledger unavailable'));
+      const accounts = repos.collections.creditAccounts;
+      const realFindOneAndUpdate = accounts.findOneAndUpdate.bind(accounts);
+      let calls = 0;
+      const accSpy = vi.spyOn(accounts, 'findOneAndUpdate').mockImplementation(((...args: unknown[]) =>
+        ++calls === 1
+          ? (realFindOneAndUpdate as (...a: unknown[]) => unknown)(...args)
+          : Promise.reject(new Error('mongo down'))) as never);
+      let caught: unknown;
+      try {
+        await repos.credit.reserve(8).catch((e: unknown) => (caught = e));
+      } finally {
+        ledgerSpy.mockRestore();
+        accSpy.mockRestore();
+      }
+      expect((caught as Error).message).toBe('ledger unavailable');
+      expect(((caught as { compensationError?: Error }).compensationError)?.message).toBe('mongo down');
+      // Documented residual risk: debit stays, surfaced for reconciliation.
+      expect(await repos.credit.getBalance()).toBe(92);
+    });
+
+    it('refund is idempotent per generationId (twice / parallel → credited once)', async () => {
+      const genId = randomUUID();
+      await repos.credit.reserve(30, { generationId: genId });
+      const first = await repos.credit.refund(30, { generationId: genId });
+      const second = await repos.credit.refund(30, { generationId: genId });
+      expect(first.balance).toBe(100);
+      expect(second.balance).toBe(100);
+      expect(second.ledger._id).toBe(first.ledger._id);
+      expect(first.ledger).toMatchObject({ type: 'refund', amount: 30, balanceAfter: 100 });
+      expect(await repos.credit.getBalance()).toBe(100);
+
+      const genId2 = randomUUID();
+      await repos.credit.reserve(10, { generationId: genId2 });
+      const results = await Promise.all(
+        Array.from({ length: 8 }, () => repos.credit.refund(10, { generationId: genId2 })),
+      );
+      expect(new Set(results.map((r) => r.ledger._id)).size).toBe(1);
+      expect(await repos.credit.getBalance()).toBe(100);
+      const refunds = (await repos.credit.listLedgerByGeneration(genId2)).filter(
+        (e) => e.type === 'refund',
+      );
+      expect(refunds).toHaveLength(1);
+      expect(refunds[0]!.balanceAfter).toBe(100);
+    });
+
+    it('refund: failed $inc removes the intent so a retry can still refund', async () => {
+      const genId = randomUUID();
+      await repos.credit.reserve(25, { generationId: genId });
+      const accounts = repos.collections.creditAccounts;
+      const spy = vi
+        .spyOn(accounts, 'findOneAndUpdate')
+        .mockRejectedValueOnce(new Error('mongo blip'));
+      try {
+        await expect(repos.credit.refund(25, { generationId: genId })).rejects.toThrow('mongo blip');
+      } finally {
+        spy.mockRestore();
+      }
+      expect(await repos.credit.getBalance()).toBe(75);
+      expect(
+        (await repos.credit.listLedgerByGeneration(genId)).filter((e) => e.type === 'refund'),
+      ).toHaveLength(0);
+      expect((await repos.credit.refund(25, { generationId: genId })).balance).toBe(100);
+    });
+
     it('deduct: equal cost → deduct 0, cheaper → refund difference', async () => {
       await repos.credit.reserve(20);
       const eq = await repos.credit.deduct(20, 20, { generationId: 'g1' });
@@ -392,6 +477,42 @@ describe.skipIf(!client)('@ugc/db with MongoDB', () => {
       }
       // Only one reservation of 10 remains.
       expect(await repos.credit.getBalance()).toBe(90);
+    });
+
+    it('createGenerationWithReserve: reserve ledger failure → no generation, balance unchanged', async () => {
+      const runId = randomUUID();
+      const spy = vi
+        .spyOn(repos.collections.creditLedger, 'insertOne')
+        .mockRejectedValueOnce(new Error('ledger unavailable'));
+      try {
+        await expect(repos.createGenerationWithReserve(genInput(runId))).rejects.toThrow(
+          'ledger unavailable',
+        );
+      } finally {
+        spy.mockRestore();
+      }
+      expect(await repos.generations.getByRunId(runId)).toBeNull();
+      expect(await repos.credit.getBalance()).toBe(100);
+    });
+
+    it('createGenerationWithReserve: failed compensation keeps the original GENERATION_EXISTS', async () => {
+      const runId = randomUUID();
+      await repos.createGenerationWithReserve(genInput(runId));
+      const accounts = repos.collections.creditAccounts;
+      const realFindOneAndUpdate = accounts.findOneAndUpdate.bind(accounts);
+      let calls = 0;
+      const spy = vi.spyOn(accounts, 'findOneAndUpdate').mockImplementation(((...args: unknown[]) =>
+        ++calls === 1
+          ? (realFindOneAndUpdate as (...a: unknown[]) => unknown)(...args)
+          : Promise.reject(new Error('mongo down'))) as never);
+      let caught: unknown;
+      try {
+        await repos.createGenerationWithReserve(genInput(runId)).catch((e: unknown) => (caught = e));
+      } finally {
+        spy.mockRestore();
+      }
+      expect(caught).toMatchObject({ code: 'GENERATION_EXISTS' });
+      expect((caught as { compensationError?: Error }).compensationError?.message).toBe('mongo down');
     });
 
     it('createGenerationWithReserve: insufficient credit → no generation', async () => {

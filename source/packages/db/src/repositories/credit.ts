@@ -27,6 +27,17 @@ function assertAmount(name: string, v: number, allowZero: boolean): void {
   }
 }
 
+/** Attach a failed-compensation error to the original error (no-op for non-objects). */
+export function attachCompensationError(err: unknown, compErr: unknown): void {
+  if (typeof err === 'object' && err !== null) {
+    Object.defineProperty(err, 'compensationError', {
+      value: compErr,
+      enumerable: false,
+      configurable: true,
+    });
+  }
+}
+
 export function createCreditRepo(c: DbCollections) {
   const accounts = c.creditAccounts;
   const ledger = c.creditLedger;
@@ -75,6 +86,12 @@ export function createCreditRepo(c: DbCollections) {
     throw new AppError(exists ? 'INSUFFICIENT_CREDIT' : 'NOT_FOUND');
   }
 
+  async function balanceOf(accountId: string): Promise<number> {
+    const acc = await accounts.findOne({ _id: accountId });
+    if (!acc) throw new AppError('NOT_FOUND');
+    return acc.balance;
+  }
+
   return {
     getAccount(accountId: string = DEFAULT_CREDIT_ACCOUNT_ID): Promise<CreditAccount | null> {
       return accounts.findOne({ _id: accountId });
@@ -95,15 +112,73 @@ export function createCreditRepo(c: DbCollections) {
       assertAmount('cost', cost, true);
       const accountId = ref.accountId ?? DEFAULT_CREDIT_ACCOUNT_ID;
       const balance = await debit(accountId, cost);
-      return { balance, ledger: await writeLedger('reserve', -cost, balance, ref) };
+      try {
+        return { balance, ledger: await writeLedger('reserve', -cost, balance, ref) };
+      } catch (err) {
+        // T-904: never keep a debit that has no ledger row. Best-effort give the money back,
+        // then surface the original error. If the compensation itself fails (Mongo down),
+        // it is attached as `compensationError` so the caller can log it for reconciliation.
+        if (cost > 0) {
+          try {
+            await credit(accountId, cost);
+          } catch (compErr) {
+            attachCompensationError(err, compErr);
+          }
+        }
+        throw err;
+      }
     },
 
-    /** Return `amount` (> 0): `$inc:+amount` + ledger `refund`. */
+    /**
+     * Return `amount` (> 0): ledger `refund` + `$inc:+amount`.
+     *
+     * Idempotent per generation (T-904): when `ref.generationId` is set, only one `refund`
+     * ledger row may exist for it; a repeat call returns the existing row and credits nothing.
+     * Order: check existing → insert ledger intent → claim check → `$inc` → fix `balanceAfter`.
+     * The intent is removed if the `$inc` fails, so a retry still works.
+     * Residual risk (no transaction on standalone Mongo, no unique index): a process crash
+     * between the ledger insert and the `$inc` leaves a refund row without the credit
+     * (customer under-refunded, never double-refunded) — reconcile from the ledger.
+     */
     async refund(amount: number, ref: CreditRef = {}): Promise<CreditResult> {
       assertAmount('amount', amount, false);
       const accountId = ref.accountId ?? DEFAULT_CREDIT_ACCOUNT_ID;
-      const balance = await credit(accountId, amount);
-      return { balance, ledger: await writeLedger('refund', amount, balance, ref) };
+      const generationId = ref.generationId ?? null;
+
+      const firstRefund = () =>
+        ledger.findOne({ generationId, type: 'refund' }, { sort: { $natural: 1 } });
+      const alreadyRefunded = async (existing: LedgerEntry): Promise<CreditResult> => ({
+        balance: await balanceOf(accountId),
+        ledger: existing,
+      });
+
+      if (generationId === null) {
+        // Nothing to key idempotency on (e.g. compensation of a never-inserted generation).
+        const balance = await credit(accountId, amount);
+        return { balance, ledger: await writeLedger('refund', amount, balance, ref) };
+      }
+
+      const prior = await firstRefund();
+      if (prior) return alreadyRefunded(prior);
+
+      // Intent row first; balanceAfter is the expected value and is corrected after the `$inc`.
+      const intent = await writeLedger('refund', amount, (await balanceOf(accountId)) + amount, ref);
+      // Concurrent callers: the earliest inserted row wins, the others withdraw their intent.
+      const winner = await firstRefund();
+      if (winner && winner._id !== intent._id) {
+        await ledger.deleteOne({ _id: intent._id }).catch(() => undefined);
+        return alreadyRefunded(winner);
+      }
+
+      let balance: number;
+      try {
+        balance = await credit(accountId, amount);
+      } catch (err) {
+        await ledger.deleteOne({ _id: intent._id }).catch(() => undefined);
+        throw err;
+      }
+      await ledger.updateOne({ _id: intent._id }, { $set: { balanceAfter: balance } }).catch(() => undefined);
+      return { balance, ledger: { ...intent, balanceAfter: balance } };
     },
 
     /**

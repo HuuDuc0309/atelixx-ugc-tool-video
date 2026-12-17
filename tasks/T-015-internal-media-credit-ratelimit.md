@@ -3,7 +3,7 @@ id: T-015
 title: Internal media jobs + credit + rate limit
 phase: P1
 track: backend
-status: blocked
+status: review
 assignee: api-dev2
 depends_on: [T-014, T-030]
 contracts: [06-internal-api, 02-data-model, 07-queue-jobs, 10-video-provider]
@@ -34,6 +34,7 @@ Cổng duy nhất để agent xin gen video — kiểm soát credit, rate limit,
 ## Ghi chú
 - Đã sửa `routes/internal/index.ts` để mount media routes theo quyền được giao; không sửa `server.ts`, db/core/contracts/worker.
 - POST/GET dùng schema `@ugc/core`; queue payload cũng validate. Model không có giá bị chặn trước rate limit; `estimateCost` dùng config đã parse, không đọc env trực tiếp.
+- 2026-12-17: blocker credit (reserve mất tiền khi ledger lỗi, refund không idempotent) đã được T-904 xử lý (đang `review`, chờ Đức duyệt rủi ro còn lại); test `documents existing DB debit loss…` đã đổi thành khẳng định 100 → 100. PM quyết định đổi status.
 - Dùng `createGenerationWithReserve` của T-005: debit có điều kiện, unique runId, bù khi insert generation lỗi. `credit.ts` đã đủ reserve/finalize/refund từ T-016, giữ nguyên.
 - Enqueue lỗi: CAS chỉ `queued → failed` rồi refund; nếu worker đã claim/terminal thì worker giữ quyền settlement, không hoàn hai lần. Giá 0 không gọi refund(0). Lỗi emit sau enqueue không hủy job.
 - **Blocked — chưa đạt DoD không mất credit:** repo `packages/db/src/repositories/credit.ts` debit trước insert ledger (`reserve`, dòng 94–98). Ledger insert lỗi để lại balance đã trừ nhưng không có generation/ledger. `createGenerationWithReserve` gọi reserve ngoài try nên không khôi phục nhánh này.

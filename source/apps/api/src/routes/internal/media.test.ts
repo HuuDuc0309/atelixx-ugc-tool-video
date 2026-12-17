@@ -49,6 +49,16 @@ function harness(balance = 100) {
         if (state.ledgerError) throw new Error('ledger unavailable');
         state.ledger.push(doc);
       },
+      // T-904: refund idempotency lookup / intent cleanup (insertion order = $natural order).
+      findOne: async (q: { generationId: string; type: string }) =>
+        state.ledger.find(l => l.generationId === q.generationId && l.type === q.type) ?? null,
+      async updateOne(q: { _id: string }, u: { $set: Partial<LedgerEntry> }) {
+        Object.assign(state.ledger.find(l => l._id === q._id) ?? {}, u.$set);
+      },
+      async deleteOne(q: { _id: string }) {
+        const i = state.ledger.findIndex(l => l._id === q._id);
+        if (i >= 0) state.ledger.splice(i, 1);
+      },
     },
     [Collections.generations]: {
       async insertOne(doc: Generation) {
@@ -265,12 +275,12 @@ describe('internal media jobs', () => {
     expect((await h.get('bad')).statusCode).toBe(400);
   });
 
-  // Regression evidence for the out-of-scope T-005 blocker; do not claim full credit safety.
-  it('documents existing DB debit loss when reserve ledger insertion fails', async () => {
+  // T-904: the former DB debit loss (100 → 92) is fixed; reserve compensates its debit.
+  it('reserve ledger insertion failure no longer loses the debit', async () => {
     const h = harness();
     h.state.ledgerError = true;
     expect((await h.post()).statusCode).toBe(500);
-    expect(h.state.balance).toBe(92);
+    expect(h.state.balance).toBe(100);
     expect(h.state.generations).toHaveLength(0);
     expect(h.state.ledger).toHaveLength(0);
   });
