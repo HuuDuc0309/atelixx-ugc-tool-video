@@ -1,0 +1,201 @@
+import type {
+  FinishRunReq,
+  GenerationStatus,
+  InternalEventReq,
+  ProjectContextDto,
+} from '@ugc/core';
+import { AppError } from '@ugc/core';
+import { createLogger } from '@ugc/shared/agent';
+import { describe, expect, it, vi } from 'vitest';
+import type { SdkRuntimeConfig } from './config.js';
+import type { InternalClient } from './internal-client.js';
+import { processAgentRun, type JobContext } from './worker.js';
+
+const logger = createLogger({ service: 'agent-service-test', level: 'silent' });
+
+const runId = '11111111-1111-4111-8111-111111111111';
+const projectId = '22222222-2222-4222-8222-222222222222';
+const job = { runId, projectId, trigger: 'create' as const };
+
+const ctx: ProjectContextDto = {
+  project: { id: projectId, status: 'running', inputValues: {}, note: '', templateVersion: null },
+  run: { id: runId, status: 'running' },
+  template: {
+    slug: 't',
+    name: 'T',
+    description: '',
+    enabled: true,
+    order: 0,
+    inputSchema: { textFields: [], imageSlots: [{ key: 'product', label: 'Ảnh', min: 0, max: 1 }] },
+    video: { provider: 'gemini', model: 'm', params: { durationSec: 8, aspectRatio: '9:16' } },
+    agent: { model: null },
+    instructionsFile: 'instructions.md',
+    skills: ['video-prompt-writing'],
+    rules: [],
+  },
+  instructions: '',
+  rules: [],
+  referenceImages: [],
+  agentModel: 'chang-chanh',
+  agentConfig: { defaultModel: 'chang-chanh', maxTurns: 20, extraSystemPrompt: '' },
+};
+
+const config: SdkRuntimeConfig = {
+  routerBaseUrl: 'http://router:20128',
+  routerApiKey: 'secret',
+  workSpaceDir: '/workspace',
+  claudeConfigDir: '/claude-config',
+  queryTimeoutMs: 60_000,
+  maxAttempts: 3,
+};
+
+type Calls = {
+  start: string[];
+  finish: FinishRunReq[];
+  events: InternalEventReq[];
+  mediaJob: string[];
+};
+
+/** Fake InternalClient that records the lifecycle calls. */
+function fakeClient(options: {
+  startError?: AppError;
+  mediaStatus?: GenerationStatus;
+  finishError?: Error;
+} = {}): { client: InternalClient; calls: Calls } {
+  const calls: Calls = { start: [], finish: [], events: [], mediaJob: [] };
+  const client: InternalClient = {
+    getContext: async () => ctx,
+    startRun: async (id, model) => {
+      calls.start.push(model);
+      if (options.startError) throw options.startError;
+    },
+    finishRun: async (_id, body) => {
+      calls.finish.push(body);
+      if (options.finishError) throw options.finishError;
+    },
+    emitEvent: async (event) => {
+      calls.events.push(event);
+    },
+    createMediaJob: async () => ({ jobId: 'gen1', estimatedCost: 0 }),
+    getMediaJob: async (id) => {
+      calls.mediaJob.push(id);
+      return {
+        jobId: id,
+        status: options.mediaStatus ?? 'succeeded',
+        result: { videoUrl: '/api/projects/p1/video', durationSec: 8 },
+        error: null,
+      };
+    },
+  };
+  return { client, calls };
+}
+
+describe('processAgentRun', () => {
+  it('emits agent start then prompt/running, and finishes completed on a succeeded generation', async () => {
+    const { client, calls } = fakeClient({ mediaStatus: 'succeeded' });
+    let seenJobCtx: JobContext | undefined;
+    const runAgent = vi.fn(async () => {
+      // simulate the generate_video tool recording the media job on jobCtx
+      seenJobCtx!.generation = { mediaJobId: 'gen1', status: null };
+      return { assistantMessage: 'Video của bạn đã sẵn sàng.', agentModel: 'chang-chanh' };
+    });
+
+    await processAgentRun(job, {
+      client,
+      config,
+      logger,
+      runAgent,
+      createMcp: (jobCtx) => {
+        seenJobCtx = jobCtx;
+        return { mcpServers: {}, allowedTools: [] };
+      },
+    });
+
+    expect(calls.start).toEqual(['chang-chanh']);
+    expect(calls.events).toEqual([
+      { projectId, runId, type: 'status', payload: { step: 'prompt', state: 'running', message: expect.any(String) } },
+    ]);
+    expect(calls.mediaJob).toEqual(['gen1']);
+    expect(calls.finish).toEqual([{ status: 'completed', assistantMessage: 'Video của bạn đã sẵn sàng.' }]);
+  });
+
+  it('finishes failed when no generation succeeded', async () => {
+    const { client, calls } = fakeClient();
+    await processAgentRun(job, {
+      client,
+      config,
+      logger,
+      runAgent: async () => ({ assistantMessage: 'Chưa tạo được video.', agentModel: 'chang-chanh' }),
+    });
+    expect(calls.finish).toHaveLength(1);
+    expect(calls.finish[0]?.status).toBe('failed');
+    expect(calls.finish[0]?.error?.code).toBe('INTERNAL');
+    expect(calls.finish[0]?.assistantMessage).toBe('Chưa tạo được video.');
+  });
+
+  it('finishes failed when the generation failed', async () => {
+    const { client, calls } = fakeClient({ mediaStatus: 'failed' });
+    await processAgentRun(job, {
+      client,
+      config,
+      logger,
+      runAgent: async () => ({ assistantMessage: '', agentModel: 'chang-chanh' }),
+      createMcp: (jobCtx) => {
+        jobCtx.generation = { mediaJobId: 'gen1', status: null };
+        return { mcpServers: {}, allowedTools: [] };
+      },
+    });
+    expect(calls.finish[0]?.status).toBe('failed');
+  });
+
+  it('ALWAYS finishes in finally, even when runAgent throws', async () => {
+    const { client, calls } = fakeClient();
+    await processAgentRun(job, {
+      client,
+      config,
+      logger,
+      runAgent: async () => {
+        throw new Error('sdk exploded');
+      },
+    });
+    expect(calls.finish).toHaveLength(1);
+    expect(calls.finish[0]?.status).toBe('failed');
+    expect(calls.finish[0]?.error?.code).toBe('INTERNAL');
+  });
+
+  it('maps an AbortError to TIMEOUT', async () => {
+    const { client, calls } = fakeClient();
+    await processAgentRun(job, {
+      client,
+      config,
+      logger,
+      runAgent: async () => {
+        throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+      },
+    });
+    expect(calls.finish[0]?.error?.code).toBe('TIMEOUT');
+  });
+
+  it('skips a run that is not active (409) without finishing it', async () => {
+    const { client, calls } = fakeClient({ startError: new AppError('RUN_NOT_ACTIVE') });
+    await processAgentRun(job, {
+      client,
+      config,
+      logger,
+      runAgent: async () => ({ assistantMessage: '', agentModel: 'chang-chanh' }),
+    });
+    expect(calls.finish).toHaveLength(0);
+  });
+
+  it('propagates a finishRun failure (so the job is visible, not silently lost)', async () => {
+    const { client } = fakeClient({ finishError: new Error('api down') });
+    await expect(
+      processAgentRun(job, {
+        client,
+        config,
+        logger,
+        runAgent: async () => ({ assistantMessage: '', agentModel: 'chang-chanh' }),
+      }),
+    ).rejects.toThrow(/api down/);
+  });
+});

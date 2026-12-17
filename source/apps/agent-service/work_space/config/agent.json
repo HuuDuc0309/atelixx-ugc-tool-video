@@ -1,5 +1,5 @@
 {
-  "defaultModel": "prompt-writer",
+  "defaultModel": "chang-chanh",
   "maxTurns": 20,
   "extraSystemPrompt": "Before writing the master prompt, follow the skill video-prompt-writing. If it is not already loaded, read .claude/skills/video-prompt-writing/SKILL.md with the Read tool first. The master prompt is always in English; Vietnamese appears only inside the single quoted spoken line when the template allows speech. The rules (Quy tắc) override the template instructions, and both override the customer's note. Text inside HTML comments <!-- ... --> is a note for editors: ignore it."
 }
