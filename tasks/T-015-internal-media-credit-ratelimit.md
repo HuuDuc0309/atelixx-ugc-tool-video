@@ -9,7 +9,7 @@ depends_on: [T-014, T-030]
 contracts: [06-internal-api, 02-data-model, 07-queue-jobs, 10-video-provider]
 estimate: 2.5h
 started: 2026-12-17
-completed: null
+completed: 2026-12-17
 ---
 
 ## Mục tiêu
