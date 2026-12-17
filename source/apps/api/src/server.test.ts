@@ -151,30 +151,31 @@ describe('route plugin skeletons', () => {
   it('internal plugin rejects requests without a valid X-Service-Token', async () => {
     const ctx = makeContext();
     const app = await makeApp(ctx, (instance) => {
-      // The internal plugin's hook must protect routes added by T-014/T-015 in its folder.
+      // createServer already mounts the internal plugin at /internal, so mount a second
+      // instance under its own prefix to probe the hook without duplicate route paths.
       instance.register(
         async (scope) => {
           await createInternalRoutes(ctx)(scope, {});
           scope.get('/ping', async () => ({ ok: true }));
         },
-        { prefix: '/internal' },
+        { prefix: '/internal-probe' },
       );
     });
 
-    const missing = await app.inject({ method: 'GET', url: '/internal/ping' });
+    const missing = await app.inject({ method: 'GET', url: '/internal-probe/ping' });
     expect(missing.statusCode).toBe(401);
     expect(missing.json().error.code).toBe('UNAUTHORIZED');
 
     const wrong = await app.inject({
       method: 'GET',
-      url: '/internal/ping',
+      url: '/internal-probe/ping',
       headers: { 'x-service-token': 'nope' },
     });
     expect(wrong.statusCode).toBe(401);
 
     const ok = await app.inject({
       method: 'GET',
-      url: '/internal/ping',
+      url: '/internal-probe/ping',
       headers: { 'x-service-token': 'test-token' },
     });
     expect(ok.statusCode).toBe(200);
