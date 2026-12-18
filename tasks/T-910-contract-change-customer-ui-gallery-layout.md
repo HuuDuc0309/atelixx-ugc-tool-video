@@ -1,0 +1,41 @@
+---
+id: T-910
+title: "Contract-change: refactor bố cục UI khách — sidebar dọc, lưới video mẫu hover-play, modal nhập thông tin"
+phase: P1
+track: web
+type: contract-change
+status: todo
+assignee:
+depends_on: [T-909]
+contracts: [01-template, 05-rest-api-admin, 13-ui-ux]
+estimate: 8h
+---
+
+## Mục tiêu
+Refactor **toàn bộ bố cục** màn khách theo kiểu thư viện mẫu video (ảnh tham khảo `temp/other_platform_style/image copy.png` và `image copy 5.png`). Màu/font/vibe dark Atelixx giữ nguyên (`contracts/13-ui-ux.md`, tokens CSS). Vẫn **tối giản, ít chữ, khách non-tech dùng được**.
+
+## Bố cục mới
+1. **Navbar dọc bên trái** (rail hẹp ~72–88px, icon + nhãn 1 từ, kiểu "Home / Create / Library" trong ảnh): "Mẫu" (trang chủ lưới), "Video của tôi" (lịch sử), số lượt còn lại (nếu hiện có). Bỏ header ngang trên cùng. Mobile: rail chuyển thành thanh dưới đáy.
+2. **Trang chủ `/`** = lưới card video mẫu dọc 9:16 (masonry/cột như ảnh 1) — mỗi card: poster (cover) + tên mẫu ngắn, badge thời lượng. **Hover chuột vào card → phát video preview** (muted, loop; dừng + về poster khi rời chuột; chỉ phát 1 card một lúc; tải video lười khi hover, không preload cả lưới; trên thiết bị cảm ứng: tap mở modal, không autoplay hàng loạt). Không mô tả dài trên card.
+3. **Click card → modal** (bố cục như ảnh 2: trái = player video mẫu có play/pause/mute/tiến độ; phải = panel thông tin). **Khác ảnh mẫu:** panel phải **không** hiện mô tả/ngành/use case, mà hiện **các thông tin khách cần nhập do admin cấu hình trong template**: tên mẫu, các `imageSlots` (ô tải ảnh), các `textFields`, ghi chú tuỳ chọn; nút chính **"Tạo video"** dính đáy panel, disable tới khi đủ input bắt buộc (logic và validate dùng lại từ `project-input.ts`/`project-form.tsx` hiện có). Nút đóng (X), phím Esc, mũi tên trái/phải chuyển mẫu trước/sau (tuỳ chọn, rẻ thì làm).
+4. Luồng sau bấm "Tạo video": tạo project + upload ảnh + submit (API hiện có) rồi điều hướng `/project/[id]` để xem tiến độ/kết quả (giữ màn trạng thái hiện có, chỉ bọc vào layout mới có rail). Form nhập không còn nằm ở trang project nữa (project chỉ còn trạng thái/kết quả; vào project cũ chưa submit vẫn nên hiển thị được hoặc chuyển về modal — subagent chọn cách đơn giản, không vỡ project đang có).
+5. **Video preview của template**: cần nguồn. Thêm vào template field tuỳ chọn `preview` (tên file video trong thư mục template, vd `preview.mp4`) bên cạnh `cover`; `PublicTemplateDto.previewUrl`; route công khai `GET /api/templates/:slug/preview` stream file có hỗ trợ HTTP Range (+ `Content-Type` video/mp4|webm); admin tải/đổi file preview (kiểm tra `/admin/files` và cách `cover.jpg` đang được đưa vào; nếu admin chưa upload được file nhị phân thì thêm endpoint upload preview/cover trong admin API + nút trong editor template của admin app). Template không có preview → card chỉ hiện poster/cover, modal hiện poster.
+6. Cập nhật `contracts/13-ui-ux.md` (mục 2 bố cục màn khách thay bằng bố cục mới, giữ mục 1 "tối giản"), contract 01 (field `preview`), contract 05 (route preview + upload), changelog + `CONTRACT_VERSION` nếu đổi schema.
+
+## Phạm vi
+`contracts/01-template.md`, `contracts/05-rest-api-admin.md` (hoặc contract REST public tương ứng), `contracts/13-ui-ux.md`, `contracts/README.md`, `source/packages/core/src/{template,dto,constants}.ts` (+ test), `source/apps/api/src/routes/**` (public template routes, admin upload) + `services/**` (+ test), `source/apps/web/**` (toàn bộ màn khách), `source/apps/admin/**` chỉ phần upload preview/cover trong editor template, `source/apps/agent-service/work_space/templates/**` **không đụng** (user đang sửa; không bắt buộc có preview thật để chạy).
+
+## Definition of Done
+- [ ] Rail dọc bên trái thay header ngang; mobile dùng thanh dưới.
+- [ ] `/` hiện lưới card; hover phát preview, rời thì dừng; 1 card phát một lúc; không preload cả lưới.
+- [ ] Click card mở modal: video trái, form nhập (ảnh/text/ghi chú) phải, nút "Tạo video"; Esc/X đóng; disable đúng khi thiếu input bắt buộc.
+- [ ] Submit trong modal tạo được video qua luồng thật (api mock hoặc api thật) và điều hướng tới trạng thái/kết quả.
+- [ ] `previewUrl` + route preview có Range; template không có preview vẫn hiển thị tốt (poster).
+- [ ] Chữ tiếng Việt ngắn, không lộ thông tin kỹ thuật (model, thông số, ID…) theo contract 13.
+- [ ] build + typecheck + test pass (core, api, web; admin nếu đụng). Không viết thêm test frontend trừ khi thật cần; test hiện có phải chạy được hoặc cập nhật theo UI mới.
+- [ ] Đức duyệt contract-change.
+
+## Ghi chú
+- Phụ thuộc T-909: làm sau khi `apps/web` đã chỉ còn màn khách.
+- Chỉ 1 subagent một lúc; không commit (PM commit); không đụng `CLAUDE.md`, `work_space/.claude/skills/video-prompt-writing/SKILL.md`, `work_space/templates/**`.
+- Ảnh tham khảo ở `temp/other_platform_style/` (6 ảnh; chỉ cần bố cục, không sao chép màu/chữ của họ — nền sáng của họ KHÔNG áp dụng, giữ dark theme).
