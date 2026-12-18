@@ -2,7 +2,7 @@
 # Run from repo root:
 #   docker compose -f docker/docker-compose.yml --env-file env/infra.env up -d --build
 # Host ports default to the contract values; override via *_HOST_PORT in env/infra.env if taken
-# (MONGO/REDIS/MINIO_API/MINIO_CONSOLE/ROUTER/API/WEB).
+# (MONGO/REDIS/MINIO_API/MINIO_CONSOLE/ROUTER/API/WEB/ADMIN).
 
 name: abbott-ugc
 
@@ -109,6 +109,8 @@ services:
       MINIO_PORT: '9000'
       MINIO_USE_SSL: 'false'
       WORK_SPACE_DIR: /workspace
+      # CORS: admin runs on its own origin (T-909). Overrides env/api.env; set ADMIN_ORIGIN in env/infra.env for non-local hosts.
+      ADMIN_ORIGIN: ${ADMIN_ORIGIN:-http://localhost:${ADMIN_HOST_PORT:-3001}}
     ports: ['${API_HOST_PORT:-4000}:4000']
     volumes:
       - '../source/apps/agent-service/work_space:/workspace:rw'
@@ -178,6 +180,37 @@ services:
           'node',
           '-e',
           "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.status<500?0:1),()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  # Admin = separate service/URL from the customer web (T-909): http://localhost:${ADMIN_HOST_PORT:-3001}
+  # The api allows this origin via ADMIN_ORIGIN (pinned in the api service below) or the browser blocks admin calls (CORS).
+  admin:
+    image: abbott-ugc-admin:local
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.admin
+      args:
+        # inlined into the browser bundle: must be the api URL as seen from the browser
+        NEXT_PUBLIC_API_URL: http://localhost:${API_HOST_PORT:-4000}
+    restart: unless-stopped
+    init: true
+    env_file:
+      - path: ../env/admin.env
+        required: false # only holds NEXT_PUBLIC_API_URL (build-time); no secrets
+    ports: ['${ADMIN_HOST_PORT:-3001}:3001']
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3001/').then(r=>process.exit(r.status<500?0:1),()=>process.exit(1))",
         ]
       interval: 15s
       timeout: 5s

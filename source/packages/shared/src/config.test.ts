@@ -60,6 +60,15 @@ describe('ApiEnvSchema', () => {
     ).toThrow(ConfigError);
   });
 
+  it('ADMIN_ORIGIN is optional (T-909): unset/empty = undefined, set = parsed URL, bad = ConfigError', () => {
+    expect(loadConfig(ApiEnvSchema, { env: API_OK }).ADMIN_ORIGIN).toBeUndefined();
+    expect(loadConfig(ApiEnvSchema, { env: { ...API_OK, ADMIN_ORIGIN: '' } }).ADMIN_ORIGIN).toBeUndefined();
+    expect(
+      loadConfig(ApiEnvSchema, { env: { ...API_OK, ADMIN_ORIGIN: 'http://localhost:3001' } }).ADMIN_ORIGIN,
+    ).toBe('http://localhost:3001');
+    expect(() => loadConfig(ApiEnvSchema, { env: { ...API_OK, ADMIN_ORIGIN: 'not a url' } })).toThrow(ConfigError);
+  });
+
   it('coerces numbers and booleans from strings', () => {
     const env = loadConfig(ApiEnvSchema, {
       env: { ...API_OK, API_PORT: '4001', MINIO_USE_SSL: 'true', VIDEO_FAKE: '1', RATE_VIDEO_PER_MIN: '10' },

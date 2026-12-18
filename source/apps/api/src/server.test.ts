@@ -5,7 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAdminRoutes } from './routes/admin/index.js';
 import { createInternalRoutes } from './routes/internal/index.js';
-import { createServer, isServiceTokenValid, type ApiContext } from './server.js';
+import { allowedOrigins, createServer, isServiceTokenValid, type ApiContext } from './server.js';
 
 function makeContext(overrides: Partial<ApiContext> = {}): ApiContext {
   return {
@@ -63,6 +63,56 @@ describe('GET /health', () => {
     const res = await (await makeApp(ctx)).inject({ method: 'GET', url: '/health' });
     expect(res.statusCode).toBe(503);
     expect(res.json()).toMatchObject({ status: 'degraded', checks: { mongo: 'error', redis: 'ok' } });
+  });
+});
+
+describe('CORS (WEB_ORIGIN + ADMIN_ORIGIN, T-909)', () => {
+  const WEB = 'http://localhost:3000';
+  const ADMIN = 'http://localhost:3001';
+
+  function ctxWith(adminOrigin?: string): ApiContext {
+    const base = makeContext();
+    return { ...base, config: { ...base.config, ...(adminOrigin ? { ADMIN_ORIGIN: adminOrigin } : {}) } } as ApiContext;
+  }
+
+  async function preflight(app: FastifyInstance, origin: string) {
+    return app.inject({
+      method: 'OPTIONS',
+      url: '/health',
+      headers: { origin, 'access-control-request-method': 'PUT', 'access-control-request-headers': 'content-type' },
+    });
+  }
+
+  it('allowedOrigins: only WEB_ORIGIN when ADMIN_ORIGIN is unset (backward compatible)', () => {
+    expect(allowedOrigins({ WEB_ORIGIN: WEB })).toEqual([WEB]);
+    expect(allowedOrigins({ WEB_ORIGIN: WEB, ADMIN_ORIGIN: '' })).toEqual([WEB]);
+  });
+
+  it('allowedOrigins: both origins, trailing slash stripped, duplicates removed', () => {
+    expect(allowedOrigins({ WEB_ORIGIN: `${WEB}/`, ADMIN_ORIGIN: ADMIN })).toEqual([WEB, ADMIN]);
+    expect(allowedOrigins({ WEB_ORIGIN: WEB, ADMIN_ORIGIN: WEB })).toEqual([WEB]);
+  });
+
+  it('accepts the admin origin (preflight + simple request) when ADMIN_ORIGIN is set', async () => {
+    const app = await makeApp(ctxWith(ADMIN));
+    for (const origin of [WEB, ADMIN]) {
+      const pre = await preflight(app, origin);
+      expect(pre.statusCode).toBe(204);
+      expect(pre.headers['access-control-allow-origin']).toBe(origin);
+      expect(String(pre.headers['access-control-allow-methods'])).toContain('PUT');
+      const res = await app.inject({ method: 'GET', url: '/health', headers: { origin } });
+      expect(res.headers['access-control-allow-origin']).toBe(origin);
+    }
+  });
+
+  it('rejects the admin origin when ADMIN_ORIGIN is unset, and any unknown origin', async () => {
+    const app = await makeApp(ctxWith());
+    const adminRes = await app.inject({ method: 'GET', url: '/health', headers: { origin: ADMIN } });
+    expect(adminRes.headers['access-control-allow-origin']).toBeUndefined();
+    const webRes = await app.inject({ method: 'GET', url: '/health', headers: { origin: WEB } });
+    expect(webRes.headers['access-control-allow-origin']).toBe(WEB);
+    const evil = await app.inject({ method: 'GET', url: '/health', headers: { origin: 'http://evil.example' } });
+    expect(evil.headers['access-control-allow-origin']).toBeUndefined();
   });
 });
 

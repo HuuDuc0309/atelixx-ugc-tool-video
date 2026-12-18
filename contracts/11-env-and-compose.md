@@ -11,6 +11,7 @@
 | `env/api.env` | api |
 | `env/agent.env` | agent-service |
 | `env/web.env` | web |
+| `env/admin.env` | admin (tuỳ chọn, không secret) |
 
 ## Biến theo service
 
@@ -26,6 +27,7 @@ ROUTER_JWT_SECRET= ROUTER_INITIAL_PASSWORD= ROUTER_API_KEY_SECRET= ROUTER_MACHIN
 NODE_ENV=development
 API_PORT=4000
 WEB_ORIGIN=http://localhost:3000
+ADMIN_ORIGIN=http://localhost:3001   # tuỳ chọn (T-909): origin app admin, thêm vào CORS allow-list; bỏ trống = chỉ WEB_ORIGIN
 MONGO_URL=mongodb://<user>:<pass>@mongo:27017/ugc?authSource=admin
 REDIS_URL=redis://redis:6379
 MINIO_ENDPOINT=minio  MINIO_PORT=9000  MINIO_USE_SSL=false
@@ -68,6 +70,16 @@ Agent-service **không được** có `GEMINI_*`, `HIGGSFIELD_*`, `TEIN_*`, `MIN
 NEXT_PUBLIC_API_URL=http://localhost:4000
 ```
 
+### admin
+```
+NEXT_PUBLIC_API_URL=http://localhost:4000   # build-time, như web; không có secret
+```
+
+### CORS (api)
+- Allow-list = `WEB_ORIGIN` + `ADMIN_ORIGIN` (nếu có; bỏ `/` cuối, bỏ trùng). Methods `GET,POST,PUT,PATCH,DELETE,OPTIONS`.
+- Admin M1 chưa có auth (`05-rest-api-admin.md`): browser gọi api cross-origin **không** gửi cookie/credentials → không cần `credentials`/`Allow-Credentials`. Khi M3+ thêm auth (header token) thì preflight đã cho phép header `content-type`; thêm header mới → cập nhật `allowedHeaders`.
+- Compose gán `ADMIN_ORIGIN=${ADMIN_ORIGIN:-http://localhost:${ADMIN_HOST_PORT:-3001}}` cho container api (đè `api.env`).
+
 ## Services & port (`docker/docker-compose.yml`)
 
 | Service | Image/build | Port host | Volume | Phụ thuộc |
@@ -80,6 +92,7 @@ NEXT_PUBLIC_API_URL=http://localhost:4000
 | `api` | `docker/Dockerfile.api` | 4000 | `../source/apps/agent-service/work_space:/workspace:rw` | mongo, redis healthy; minio-init done |
 | `agent-service` | `docker/Dockerfile.agent` | — | `work_space:/workspace:ro`, `claude_config:/claude-config` | api, llm-router, redis |
 | `web` | `docker/Dockerfile.web` | 3000 | — | api |
+| `admin` | `docker/Dockerfile.admin` (image `abbott-ugc-admin:local`) | `${ADMIN_HOST_PORT:-3001}` → 3001 | — | api |
 
 - Mọi service có `healthcheck` (api: `GET /health`).
 - `llm-router` env: `DATA_DIR=/app/data PORT=20128 HOSTNAME=0.0.0.0 REQUIRE_API_KEY=true` + các secret ở infra.

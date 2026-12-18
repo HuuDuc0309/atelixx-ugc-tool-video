@@ -1,0 +1,53 @@
+# syntax=docker/dockerfile:1.7
+# admin (Next.js 15, standalone output). Build context = repo root:
+#   docker build -f docker/Dockerfile.admin --build-arg NEXT_PUBLIC_API_URL=http://localhost:4000 .
+# NEXT_PUBLIC_API_URL is inlined into the client bundle at build time (browser -> api URL).
+
+FROM node:22-bookworm-slim AS base
+ENV PNPM_HOME=/pnpm \
+    npm_config_store_dir=/pnpm/store \
+    CI=true \
+    NEXT_TELEMETRY_DISABLED=1
+ENV PATH=$PNPM_HOME:$PATH
+RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
+WORKDIR /repo
+
+FROM base AS deps
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY source/packages/core/package.json source/packages/core/package.json
+COPY source/packages/db/package.json source/packages/db/package.json
+COPY source/packages/providers/package.json source/packages/providers/package.json
+COPY source/packages/shared/package.json source/packages/shared/package.json
+COPY source/apps/api/package.json source/apps/api/package.json
+COPY source/apps/agent-service/package.json source/apps/agent-service/package.json
+COPY source/apps/web/package.json source/apps/web/package.json
+COPY source/apps/admin/package.json source/apps/admin/package.json
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    pnpm install --frozen-lockfile --filter "@ugc/admin..." --prefer-offline
+
+FROM deps AS build
+ARG NEXT_PUBLIC_API_URL=http://localhost:4000
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+COPY tsconfig.base.json ./
+COPY source/packages/core source/packages/core
+COPY source/apps/admin source/apps/admin
+WORKDIR /repo/source/apps/admin
+# Docker needs `output: 'standalone'`. If next.config.ts does not set it yet, inject it here
+# (the admin app may add it to the config later; this step then becomes a no-op).
+RUN grep -q "output: 'standalone'" next.config.ts \
+    || sed -i "s/reactStrictMode: true,/reactStrictMode: true,\n  output: 'standalone',/" next.config.ts; \
+    grep -q "output: 'standalone'" next.config.ts
+RUN pnpm --filter "@ugc/core" build && pnpm exec next build
+
+FROM node:22-bookworm-slim AS runtime
+ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1 \
+    PORT=3001 \
+    HOSTNAME=0.0.0.0
+WORKDIR /app
+# Monorepo standalone layout: server.js lives at <repo-rel path>/server.js
+COPY --from=build --chown=node:node /repo/source/apps/admin/.next/standalone ./
+COPY --from=build --chown=node:node /repo/source/apps/admin/.next/static ./source/apps/admin/.next/static
+USER node
+EXPOSE 3001
+CMD ["node", "source/apps/admin/server.js"]

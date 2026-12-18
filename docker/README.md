@@ -9,6 +9,7 @@ cp env/infra.env.example env/infra.env
 cp env/api.env.example   env/api.env
 cp env/agent.env.example env/agent.env
 cp env/web.env.example   env/web.env
+cp env/admin.env.example env/admin.env   # tuỳ chọn (chỉ có NEXT_PUBLIC_API_URL)
 ```
 
 - `infra.env`: mongo/minio root user + password, secret 9router.
@@ -18,23 +19,27 @@ cp env/web.env.example   env/web.env
 - `web.env`: `NEXT_PUBLIC_API_URL=http://localhost:4000` (URL api nhìn từ **browser**, được nhúng vào
   bundle lúc `next build`, đổi phải build lại).
 
-Port bị chiếm thì thêm override vào `infra.env`: `API_HOST_PORT`, `WEB_HOST_PORT`, `MONGO_HOST_PORT`,
+- `admin.env` (tuỳ chọn): chỉ `NEXT_PUBLIC_API_URL`, giống `web.env`; không có secret.
+- CORS: api đọc `WEB_ORIGIN` (`api.env`) + `ADMIN_ORIGIN`. Compose tự gán `ADMIN_ORIGIN=http://localhost:${ADMIN_HOST_PORT:-3001}`
+  cho container api; deploy host khác thì đặt `ADMIN_ORIGIN` trong `infra.env` (đổi xong restart api).
+
+Port bị chiếm thì thêm override vào `infra.env`: `API_HOST_PORT`, `WEB_HOST_PORT`, `ADMIN_HOST_PORT`, `MONGO_HOST_PORT`,
 `REDIS_HOST_PORT`, `MINIO_API_HOST_PORT`, `MINIO_CONSOLE_HOST_PORT`, `ROUTER_HOST_PORT`.
 
 ## Chạy
 
 ```bash
-# tất cả (infra + api + agent-service + web)
+# tất cả (infra + api + agent-service + web + admin)
 docker compose -f docker/docker-compose.yml --env-file env/infra.env up -d --build
 
 # chỉ infra
 docker compose -f docker/docker-compose.yml --env-file env/infra.env up -d mongo redis minio minio-init llm-router
 
 # chỉ app (đã có image)
-docker compose -f docker/docker-compose.yml --env-file env/infra.env up -d api agent-service web
+docker compose -f docker/docker-compose.yml --env-file env/infra.env up -d api agent-service web admin
 
 docker compose -f docker/docker-compose.yml --env-file env/infra.env ps
-docker compose -f docker/docker-compose.yml --env-file env/infra.env logs -f api agent-service web
+docker compose -f docker/docker-compose.yml --env-file env/infra.env logs -f api agent-service web admin
 ```
 
 Build lẻ:
@@ -43,6 +48,7 @@ Build lẻ:
 docker build -f docker/Dockerfile.api   -t abbott-ugc-api:local .
 docker build -f docker/Dockerfile.agent -t abbott-ugc-agent-service:local .
 docker build -f docker/Dockerfile.web   --build-arg NEXT_PUBLIC_API_URL=http://localhost:4000 -t abbott-ugc-web:local .
+docker build -f docker/Dockerfile.admin --build-arg NEXT_PUBLIC_API_URL=http://localhost:4000 -t abbott-ugc-admin:local .
 ```
 
 Compose đặt sẵn `image:` (`abbott-ugc-*:local`) nên `up --no-build` dùng image đã build.
@@ -51,7 +57,8 @@ Compose đặt sẵn `image:` (`abbott-ugc-*:local`) nên `up --no-build` dùng 
 
 | Service | Host | Ghi chú |
 |---|---|---|
-| web | 3000 | màn khách + `/admin` |
+| web | 3000 | màn khách (không còn `/admin`) |
+| admin | 3001 | màn quản trị (service riêng, `ADMIN_HOST_PORT`) |
 | api | 4000 | `GET /health` |
 | llm-router | 20128 | dashboard `http://localhost:20128/dashboard` |
 | minio | 9000 / 9001 | API S3 / console (`http://localhost:9001`) |
@@ -81,6 +88,7 @@ Compose đặt sẵn `image:` (`abbott-ugc-*:local`) nên `up --no-build` dùng 
   Healthcheck = `healthcheck-agent.mjs` (PING Redis; container chết nếu worker chết).
 - `Dockerfile.web`: Next.js standalone. **Cần `output: 'standalone'` trong `next.config.ts`** — Dockerfile
   tự chèn nếu chưa có (bước `sed` idempotent); khi web track thêm vào config thì bước này thành no-op.
+- `Dockerfile.admin`: giống `Dockerfile.web` (Next standalone, cổng 3001) nhưng build `source/apps/admin`.
 - Image production (`NODE_ENV=production`), chỉ chứa `pnpm deploy --prod` output — không có devDeps,
   không có source TS.
 - Dockerfile không COPY `env/*.env`; secret chỉ vào container qua `env_file` của compose.

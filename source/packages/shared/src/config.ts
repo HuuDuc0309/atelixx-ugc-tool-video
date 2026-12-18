@@ -75,6 +75,8 @@ const mongoUrl = z.string().refine(
 export const ApiEnvSchema = BaseEnvSchema.extend({
   API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   WEB_ORIGIN: z.url(),
+  /** Origin of the separate admin app (T-909). Optional: unset = only WEB_ORIGIN is allowed by CORS. */
+  ADMIN_ORIGIN: optionalUrl,
   MONGO_URL: mongoUrl,
   MONGO_DB_NAME: optionalString,
 

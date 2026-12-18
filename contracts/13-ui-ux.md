@@ -1,6 +1,6 @@
 # 13 — UI/UX convention (web)
 
-Áp dụng cho `source/apps/web`. Màn khách theo đủ mọi quy tắc; `/admin` xem mục 6.
+Áp dụng cho `source/apps/web` (màn khách). Màn khách theo đủ mọi quy tắc; Admin là app riêng `source/apps/admin`, xem mục 6.
 Nguồn tham khảo: ảnh trong `temp/other_atelixx_repo/` (màu, font Atelixx) và `temp/other_platform_style/` (bố cục).
 
 ## 1. Nguyên tắc số 1 — Tối giản, ít chữ
@@ -78,10 +78,11 @@ Khai báo bằng CSS variables trong `globals.css` và map vào Tailwind. **Khô
 `Button` (primary gradient / secondary / ghost) · `Card` · `StepCard` (số + tiêu đề) · `ImageSlot` · `Chip` · `TemplateCard` · `VideoPlayer` · `StatusView` (đang tạo / lỗi / xong) · `Toast`.
 Màn mới phải dùng các component này, không tự style lại.
 
-## 6. Admin `/admin`
+## 6. Admin (`source/apps/admin`, service riêng — T-909)
 
+- Admin là app Next riêng (port/URL riêng, mặc định `http://localhost:3001`; trang `/`, `/templates`, `/agent`, `/files`, `/generations`, `/credit`). Màn khách **không** có link sang admin và ngược lại.
 - Cho phép hiện thông tin kỹ thuật (model, prompt, log, chi phí), vì đây là chỗ anh Thiện làm việc.
-- Dùng cùng token màu/font. Thông tin dày hơn màn khách nhưng vẫn gọn: bảng + panel chi tiết, ẩn bớt vào drawer hoặc tab, không nhồi mọi thứ lên 1 màn.
+- Dùng cùng token màu/font (admin có bản sao `globals.css` + `components/ui` riêng; đổi token thì sửa cả 2 app). Thông tin dày hơn màn khách nhưng vẫn gọn: bảng + panel chi tiết, ẩn bớt vào drawer hoặc tab, không nhồi mọi thứ lên 1 màn.
 - Thông tin kỹ thuật của admin **không được lọt ra màn khách**.
 
 ## 7. Checklist trước khi chuyển `review` (task web)

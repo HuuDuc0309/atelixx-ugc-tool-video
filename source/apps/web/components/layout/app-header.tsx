@@ -1,17 +1,13 @@
-// App header: tool name (left), Admin link + friendly credit (right). Minimal (contracts/13).
+// App header: tool name (left), friendly credit (right). No admin link (admin is a separate service, T-909). Minimal (contracts/13).
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Ticket } from 'lucide-react';
 import { api } from '@/lib/api';
 import { formatCredit } from '@/lib/format';
-import { cn } from '@/lib/cn';
 
 export function AppHeader() {
-  const pathname = usePathname();
-  const isAdmin = pathname.startsWith('/admin');
   const [credit, setCredit] = useState<number | null>(null);
 
   useEffect(() => {
@@ -43,16 +39,6 @@ export function AppHeader() {
               {formatCredit(credit)}
             </span>
           )}
-          <Link
-            href="/admin"
-            aria-current={isAdmin ? 'page' : undefined}
-            className={cn(
-              'flex min-h-9 items-center rounded-full px-3 text-small font-medium transition',
-              isAdmin ? 'bg-primary-soft text-primary' : 'text-muted hover:text-text',
-            )}
-          >
-            Quản trị
-          </Link>
         </div>
       </div>
     </header>

@@ -1,5 +1,5 @@
 // Fastify app factory (contracts/04-rest-api-public.md). Owns:
-// - cors for WEB_ORIGIN, multipart (image uploads), `GET /health`
+// - cors for WEB_ORIGIN + ADMIN_ORIGIN (admin is a separate origin since T-909), multipart (image uploads), `GET /health`
 // - the single error handler: AppError → standard body + status, zod → 400 INVALID_PARAMS,
 //   Fastify's own 4xx → standard body, anything else → 500 INTERNAL without leaking the stack
 // - mounting the route plugins. Route tasks (T-012/013/014/017) add endpoints inside those
@@ -120,6 +120,18 @@ function fastifyStatusCode(err: unknown): number | null {
   return typeof code === 'number' && code >= 400 && code <= 599 ? code : null;
 }
 
+/**
+ * CORS allow-list: the customer web origin plus the optional admin origin (T-909).
+ * Trailing slashes are stripped and duplicates removed; a lone WEB_ORIGIN keeps the old behaviour.
+ */
+export function allowedOrigins(config: { WEB_ORIGIN: string; ADMIN_ORIGIN?: string | undefined }): string[] {
+  const norm = (o: string): string => o.trim().replace(/\/+$/, '');
+  const list = [config.WEB_ORIGIN, config.ADMIN_ORIGIN]
+    .filter((o): o is string => typeof o === 'string' && o.trim() !== '')
+    .map(norm);
+  return [...new Set(list)];
+}
+
 function requestLogFields(req: FastifyRequest): Record<string, unknown> {
   return { reqId: req.id, method: req.method, url: req.url };
 }
@@ -134,7 +146,7 @@ export function createServer(ctx: ApiContext): FastifyInstance {
   });
 
   app.register(cors, {
-    origin: ctx.config.WEB_ORIGIN,
+    origin: allowedOrigins(ctx.config),
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   });
 
