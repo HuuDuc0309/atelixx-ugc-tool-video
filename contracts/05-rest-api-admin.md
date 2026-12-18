@@ -26,7 +26,17 @@
 - 200: `{ path, updatedAt, backupPath }`.
 
 ### `DELETE /api/admin/files?path=<relative>`
-- Chỉ cho skill/rule/cover; có backup trước khi xoá. Không cho xoá `template.json`, `instructions.md`, `config/agent.json`.
+- Tệp: chỉ cho skill/rule/cover; có backup trước khi xoá. Không cho xoá `template.json`, `instructions.md`, `config/agent.json`.
+- Thư mục (T-905): chỉ thư mục **rỗng**, nằm dưới root được phép; không xoá `templates/`, `rules/`, `config/`, `.claude/`, `templates/<slug>`, `.claude/skills/<name>`. 200 `{ path, backupPath: '' }`.
+
+### `POST /api/admin/files/mkdir` (T-905)
+- Body: `{ path: string }` → tạo thư mục (kể cả thư mục cha) dưới `templates/ rules/ config/ .claude/`.
+- 201 `{ path }` · 400 nếu path không an toàn / đã tồn tại.
+
+### `POST /api/admin/files/rename` (T-905)
+- Body: `{ path: string; newPath: string }` → đổi tên tệp **hoặc** thư mục (cùng hoặc khác thư mục cha).
+- Tệp được backup trước khi đổi tên. Không đổi tên `template.json`, `instructions.md`, `config/agent.json`, hay thư mục `templates/<slug>`.
+- 200 `{ path, newPath }` · 400 path không an toàn/đích đã tồn tại/tệp bắt buộc · 404 không có nguồn.
 
 ### `GET /api/admin/files/tree`
 - 200: `{ tree: { path: string; type: 'file' | 'dir' }[] }` (bỏ `.versions/`).

@@ -347,6 +347,44 @@ export type FileVersionDto = z.infer<typeof FileVersionDtoSchema>;
 export const FileHistoryResSchema = z.object({ versions: z.array(FileVersionDtoSchema) });
 export type FileHistoryRes = z.infer<typeof FileHistoryResSchema>;
 
+// --- folder operations (T-905) -------------------------------------------------------
+/**
+ * Lexical safety check for a work_space-relative **folder** path: same rules as
+ * {@link isSafeWorkspacePath} minus the file-extension requirement.
+ */
+export function isSafeWorkspaceDirPath(path: string): boolean {
+  if (!path || path.includes('\0') || path.includes('\\')) return false;
+  if (path.startsWith('/') || /^[a-zA-Z]:/.test(path)) return false;
+  return path.split('/').every((s) => s !== '' && s !== '.' && s !== '..');
+}
+
+export const WorkspaceDirPathSchema = z
+  .string()
+  .min(1)
+  .refine(isSafeWorkspaceDirPath, { message: 'unsafe work_space folder path' });
+
+/**
+ * Query `?path=` for DELETE /api/admin/files (T-905): a file **or** a folder. Lexical only —
+ * the api decides which one exists and applies the matching rule set.
+ */
+export const WorkspaceEntryPathQuerySchema = z.object({ path: WorkspaceDirPathSchema });
+export type WorkspaceEntryPathQuery = z.infer<typeof WorkspaceEntryPathQuerySchema>;
+
+// POST /api/admin/files/mkdir
+export const CreateDirReqSchema = z.object({ path: WorkspaceDirPathSchema });
+export type CreateDirReq = z.infer<typeof CreateDirReqSchema>;
+export const CreateDirResSchema = z.object({ path: z.string() });
+export type CreateDirRes = z.infer<typeof CreateDirResSchema>;
+
+// POST /api/admin/files/rename (file or folder — the api checks which one exists)
+export const RenameFileReqSchema = z.object({
+  path: WorkspaceDirPathSchema,
+  newPath: WorkspaceDirPathSchema,
+});
+export type RenameFileReq = z.infer<typeof RenameFileReqSchema>;
+export const RenameFileResSchema = z.object({ path: z.string(), newPath: z.string() });
+export type RenameFileRes = z.infer<typeof RenameFileResSchema>;
+
 // POST /api/admin/files/restore — response = WriteFileRes (backupPath = backup of the replaced version)
 export const RestoreFileReqSchema = z.object({
   path: WorkspacePathSchema,

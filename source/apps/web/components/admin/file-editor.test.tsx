@@ -22,6 +22,9 @@ beforeEach(() => {
   vi.spyOn(api.admin, 'writeFile').mockImplementation(mock.admin.writeFile);
   vi.spyOn(api.admin, 'fileHistory').mockImplementation(mock.admin.fileHistory);
   vi.spyOn(api.admin, 'restoreFile').mockImplementation(mock.admin.restoreFile);
+  vi.spyOn(api.admin, 'createDir').mockImplementation(mock.admin.createDir);
+  vi.spyOn(api.admin, 'renamePath').mockImplementation(mock.admin.renamePath);
+  vi.spyOn(api.admin, 'deleteFile').mockImplementation(mock.admin.deleteFile);
 });
 
 afterEach(() => {
@@ -37,14 +40,48 @@ function versionDate(): HTMLElement {
 describe('file editor — tree', () => {
   it('lists work_space folders that expand into the template files', async () => {
     renderFiles();
-    expect(await screen.findByText('review-cua-hang')).toBeTruthy();
-    expect(screen.getByText('me-va-be')).toBeTruthy();
-    // Nothing expanded yet.
-    expect(screen.queryByText('template.json')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'review-cua-hang' }));
+    expect(await screen.findByText('templates')).toBeTruthy();
+    expect(screen.getByText('rules')).toBeTruthy();
+    // Nested folders are hidden until their parent is open.
+    expect(screen.queryByText('review-cua-hang')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'templates' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'review-cua-hang' }));
     expect(await screen.findByText('template.json')).toBeTruthy();
     expect(screen.getByText('instructions.md')).toBeTruthy();
-    expect(screen.getByText('skills/video-prompt-writing/SKILL.md')).toBeTruthy();
+  });
+
+  it('opens the context menu and creates a file inside a folder', async () => {
+    renderFiles();
+    fireEvent.click(await screen.findByRole('button', { name: 'templates' }));
+    const folder = await screen.findByRole('button', { name: 'review-cua-hang' });
+    fireEvent.contextMenu(folder);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Tệp mới' }));
+    const input = screen.getByLabelText('Tên tệp mới');
+    fireEvent.change(input, { target: { value: 'notes.md' } });
+    fireEvent.submit(input);
+    await waitFor(() =>
+      expect(api.admin.writeFile).toHaveBeenCalledWith('templates/review-cua-hang/notes.md', ''),
+    );
+    expect(await screen.findByText('Đã tạo tệp.')).toBeTruthy();
+  });
+
+  it('renames and deletes through the context menu', async () => {
+    renderFiles();
+    fireEvent.click(await screen.findByRole('button', { name: 'templates' }));
+    const folder = await screen.findByRole('button', { name: 'review-cua-hang' });
+    fireEvent.contextMenu(folder);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Đổi tên' }));
+    const rename = screen.getByLabelText('Tên mới');
+    fireEvent.change(rename, { target: { value: 'review-moi' } });
+    fireEvent.submit(rename);
+    await waitFor(() =>
+      expect(api.admin.renamePath).toHaveBeenCalledWith('templates/review-cua-hang', 'templates/review-moi'),
+    );
+
+    window.confirm = vi.fn(() => true);
+    fireEvent.contextMenu(await screen.findByRole('button', { name: 'review-moi' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Xoá' }));
+    await waitFor(() => expect(api.admin.deleteFile).toHaveBeenCalledWith('templates/review-moi'));
   });
 
   it('shows a retryable error when the tree cannot load', async () => {
@@ -54,16 +91,17 @@ describe('file editor — tree', () => {
     expect(screen.getByRole('button', { name: 'Thử lại' })).toBeTruthy();
     // Retry hits the mock again and succeeds.
     fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
-    expect(await screen.findByText('review-cua-hang')).toBeTruthy();
+    expect(await screen.findByText('templates')).toBeTruthy();
   });
 });
 
 describe('file editor — read and write', () => {
   it('opens a file, edits and saves it; dirty state clears after save', async () => {
     renderFiles();
+    fireEvent.click(await screen.findByRole('button', { name: 'templates' }));
     fireEvent.click(await screen.findByRole('button', { name: 'review-cua-hang' }));
     fireEvent.click(await screen.findByRole('button', { name: 'template.json' }));
-    const textarea = (await screen.findByLabelText('Nội dung')) as HTMLTextAreaElement;
+    const textarea = (await screen.findByLabelText('Nội dung file')) as HTMLTextAreaElement;
     expect(textarea.value).toContain('"slug": "review-cua-hang"');
     expect(screen.getByRole('button', { name: 'Lưu' })).toBeDisabled();
 
@@ -72,7 +110,7 @@ describe('file editor — read and write', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
     await waitFor(() => expect(api.admin.writeFile).toHaveBeenCalledTimes(1));
     const [path, content] = vi.mocked(api.admin.writeFile).mock.calls[0]!;
-    expect(path).toBe('review-cua-hang/template.json');
+    expect(path).toBe('templates/review-cua-hang/template.json');
     expect(content.endsWith('\n')).toBe(true);
     expect(await screen.findByText('Đã lưu file.')).toBeTruthy();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Lưu' })).toBeDisabled());
@@ -80,7 +118,7 @@ describe('file editor — read and write', () => {
 
   it('deep-links a file via initialPath', async () => {
     renderFiles('rules/abbott-content.md');
-    const textarea = (await screen.findByLabelText('Nội dung')) as HTMLTextAreaElement;
+    const textarea = (await screen.findByLabelText('Nội dung file')) as HTMLTextAreaElement;
     expect(textarea.value).toContain('Hướng dẫn');
     expect(api.admin.readFile).toHaveBeenCalledWith('rules/abbott-content.md');
   });
@@ -89,7 +127,8 @@ describe('file editor — read and write', () => {
 describe('file editor — history', () => {
   it('loads versions and restores the picked one', async () => {
     renderFiles('rules/abbott-content.md');
-    await screen.findByLabelText('Nội dung');
+    await screen.findByLabelText('Nội dung file');
+    fireEvent.click(screen.getByRole('button', { name: 'Lịch sử' }));
     fireEvent.click(screen.getByRole('button', { name: 'Tải lịch sử' }));
     await waitFor(() => expect(api.admin.fileHistory).toHaveBeenCalledWith('rules/abbott-content.md'));
     expect(versionDate()).toBeTruthy();

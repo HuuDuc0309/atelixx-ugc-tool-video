@@ -131,6 +131,45 @@ function buildTemplate(req: CreateTemplateReq): Template {
   };
 }
 
+// --- Mock work_space tree (mutable, so the file explorer can be demoed) --------------------
+
+/** Folders + files seeded from the mock templates; mutated by mkdir/rename/delete. */
+const MOCK_DIRS = new Set<string>();
+const MOCK_FILES = new Set<string>();
+
+function seedTree(): void {
+  MOCK_DIRS.clear();
+  MOCK_FILES.clear();
+  for (const dir of ['templates', 'rules', 'config', '.claude', '.claude/skills', '.claude/skills/video-prompt-writing']) {
+    MOCK_DIRS.add(dir);
+  }
+  for (const t of ADMIN_TEMPLATES) MOCK_DIRS.add(`templates/${t.slug}`);
+  MOCK_FILES.add('rules/abbott-content.md');
+  MOCK_FILES.add('config/agent.json');
+  MOCK_FILES.add('.claude/skills/video-prompt-writing/SKILL.md');
+  for (const t of ADMIN_TEMPLATES) {
+    for (const f of WORKSPACE_FILES.filter((name) => !name.includes('/'))) {
+      MOCK_FILES.add(`templates/${t.slug}/${f}`);
+    }
+  }
+}
+seedTree();
+
+function ancestorsOf(path: string): string[] {
+  const parts = path.split('/');
+  const out: string[] = [];
+  for (let i = 1; i < parts.length; i += 1) out.push(parts.slice(0, i).join('/'));
+  return out;
+}
+
+function mockTree(): FileTreeEntry[] {
+  const entries: FileTreeEntry[] = [
+    ...[...MOCK_DIRS].map((path) => ({ path, type: 'dir' as const })),
+    ...[...MOCK_FILES].map((path) => ({ path, type: 'file' as const })),
+  ];
+  return entries.sort((a, b) => a.path.localeCompare(b.path));
+}
+
 // --- Public ------------------------------------------------------------------------------
 
 function paginate<T>(items: T[], key: (item: T) => string, limit: number, cursor?: string | null): {
@@ -159,6 +198,8 @@ function submitImageMeta(input: SubmitProjectInput) {
 }
 
 export function createMockApi(): ApiClient {
+  // A fresh client is a fresh demo: undo any tree mutations of a previous test/visit.
+  seedTree();
   return {
     async listTemplates() {
       return { templates: mockTemplates.filter(() => true) };
@@ -245,12 +286,41 @@ export function createMockApi(): ApiClient {
       },
 
       async deleteFile(path) {
+        MOCK_FILES.delete(path);
+        MOCK_DIRS.delete(path);
         return { path, backupPath: `.backup/${Date.now()}-${path.replace(/\//g, '_')}` };
       },
 
       async fileTree() {
-        const tree: FileTreeEntry[] = ADMIN_TEMPLATES.map((t) => ({ path: t.slug, type: 'dir' }));
-        return { tree };
+        return { tree: mockTree() };
+      },
+
+      async createDir(path) {
+        if (MOCK_DIRS.has(path) || MOCK_FILES.has(path)) throw new ApiError('INVALID_PARAMS', 'Thư mục này đã có rồi.', 400);
+        const parts = path.split('/');
+        for (let i = 1; i < parts.length; i += 1) MOCK_DIRS.add(parts.slice(0, i).join('/'));
+        MOCK_DIRS.add(path);
+        return { path };
+      },
+
+      async renamePath(path, newPath) {
+        if (!MOCK_FILES.has(path) && !MOCK_DIRS.has(path)) throw notFound('Không tìm thấy tệp này.');
+        if (MOCK_FILES.has(newPath) || MOCK_DIRS.has(newPath)) {
+          throw new ApiError('INVALID_PARAMS', 'Đã có tệp hoặc thư mục cùng tên.', 400);
+        }
+        const files = [...MOCK_FILES].filter((p) => p === path || p.startsWith(`${path}/`));
+        const dirs = [...MOCK_DIRS].filter((p) => p === path || p.startsWith(`${path}/`));
+        const move = (p: string): string => `${newPath}${p.slice(path.length)}`;
+        for (const p of files) {
+          MOCK_FILES.delete(p);
+          MOCK_FILES.add(move(p));
+        }
+        for (const p of dirs) {
+          MOCK_DIRS.delete(p);
+          MOCK_DIRS.add(move(p));
+        }
+        for (const ancestor of ancestorsOf(newPath)) MOCK_DIRS.add(ancestor);
+        return { path, newPath };
       },
 
       async fileHistory(path) {

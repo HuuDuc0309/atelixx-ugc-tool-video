@@ -2,6 +2,7 @@
 import type {
   AdjustCreditReq,
   AdjustCreditRes,
+  CreateDirRes,
   CreateProjectRes,
   CreateTemplateReq,
   CreateTemplateRes,
@@ -19,6 +20,7 @@ import type {
   ListTemplatesRes,
   ListVideoModelsRes,
   ReadFileRes,
+  RenameFileRes,
   RestoreFileRes,
   SubmitProjectRes,
   WriteFileRes,
@@ -72,8 +74,12 @@ export interface AdminApi {
   writeFile(path: string, content: string): Promise<WriteFileRes>;
   /** PUT /api/admin/files?path= multipart `file` (cover images) */
   uploadFile(path: string, file: Blob, fileName?: string): Promise<WriteFileRes>;
-  /** DELETE /api/admin/files?path= */
+  /** DELETE /api/admin/files?path= (file or empty folder) */
   deleteFile(path: string): Promise<DeleteFileRes>;
+  /** POST /api/admin/files/mkdir (T-905) */
+  createDir(path: string): Promise<CreateDirRes>;
+  /** POST /api/admin/files/rename (T-905, file or folder) */
+  renamePath(path: string, newPath: string): Promise<RenameFileRes>;
   /** GET /api/admin/files/tree */
   fileTree(): Promise<FileTreeRes>;
   /** GET /api/admin/files/history?path= */

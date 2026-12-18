@@ -5,12 +5,14 @@
 //   write the new content.
 // Reads/restores resolve through the workspace loader (lexical rules + symlink checks from
 // `workspace/paths.ts`), so nothing here can touch a file outside WORK_SPACE_DIR.
-import { lstat, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import {
   AgentConfigSchema,
   ApiPaths,
   AppError,
+  CreateDirReqSchema,
+  CreateDirResSchema,
   CreateTemplateReqSchema,
   DeleteFileResSchema,
   FileHistoryResSchema,
@@ -24,6 +26,8 @@ import {
   ListTemplateFilesResSchema,
   ListVideoModelsResSchema,
   ReadFileResSchema,
+  RenameFileReqSchema,
+  RenameFileResSchema,
   RestoreFileReqSchema,
   TemplateSchema,
   WriteFileReqSchema,
@@ -32,10 +36,12 @@ import {
   AdjustCreditResSchema,
   CreateTemplateResSchema,
   formatZodIssues,
+  isSafeWorkspaceDirPath,
   isSafeWorkspacePath,
   validateTemplateAgainstModels,
   type AdjustCreditRes,
   type AdminTemplateDto,
+  type CreateDirRes,
   type CreateTemplateRes,
   type DeleteFileRes,
   type FileHistoryRes,
@@ -49,6 +55,7 @@ import {
   type ListTemplateFilesRes,
   type ListVideoModelsRes,
   type ReadFileRes,
+  type RenameFileRes,
   type RestoreFileRes,
   type Template,
   type WriteFileRes,
@@ -112,6 +119,10 @@ export type WorkspaceAdminService = {
   writeTextFile(rel: string, body: unknown): Promise<WriteFileRes>;
   writeImageFile(rel: string, upload: { mime: string; data: Buffer }): Promise<WriteFileRes>;
   deleteFile(rel: string): Promise<DeleteFileRes>;
+  /** T-905: create a folder inside the writable roots (mkdir -p). */
+  createDir(body: unknown): Promise<CreateDirRes>;
+  /** T-905: rename a file or folder in place (same parent is not required). */
+  renamePath(body: unknown): Promise<RenameFileRes>;
   fileTree(): Promise<FileTreeRes>;
   fileHistory(rel: string): Promise<FileHistoryRes>;
   restoreFile(body: unknown): Promise<RestoreFileRes>;
@@ -139,6 +150,17 @@ function imageMime(rel: string): string | null {
 /** `.versions/<ISO stamp>` — Windows forbids `:` in names, so ISO uses `-` (contract 01). */
 export function versionStamp(date: Date): string {
   return date.toISOString().replace(/[:.]/g, '-');
+}
+
+/** Files the admin editor may never rename or delete (contract 05, T-905). */
+export function isProtectedFile(rel: string): boolean {
+  if (TEMPLATE_JSON_RE.test(rel) || AGENT_CONFIG_REL === rel) return true;
+  return /^templates\/[a-z0-9][a-z0-9-]{1,48}\/instructions\.md$/.test(rel);
+}
+
+/** `templates/<slug>` — its name is the template slug referenced by projects (contract 01). */
+export function isTemplateFolder(rel: string): boolean {
+  return /^templates\/[a-z0-9][a-z0-9-]{1,48}$/.test(rel);
 }
 
 /** Only skills, rules and covers may be deleted (contract 05: never template.json, instructions.md, config/agent.json). */
@@ -214,6 +236,40 @@ export function createWorkspaceAdmin(deps: WorkspaceAdminDeps): WorkspaceAdminSe
       if (isEnoent(err) || err instanceof AppError) return false;
       throw err;
     }
+  }
+
+  /**
+   * T-905: absolute path of a folder, with the same containment/symlink guarantees as
+   * `workspace.resolveSafePath` (which cannot be used: it requires a file extension).
+   * Missing trailing components are fine (used by mkdir).
+   */
+  async function resolveSafeDir(rel: string): Promise<string> {
+    if (!isSafeWorkspaceDirPath(rel)) {
+      throw new AppError('INVALID_PARAMS', INVALID_PATH_MESSAGE, { errors: [`unsafe path "${rel}"`] });
+    }
+    const rootAbs = resolve(workspace.root);
+    const abs = resolve(rootAbs, ...rel.split('/'));
+    const check = relative(rootAbs, abs);
+    if (check === '' || check.startsWith('..') || isAbsolute(check)) {
+      throw new AppError('INVALID_PARAMS', INVALID_PATH_MESSAGE, { errors: ['path escapes work_space'] });
+    }
+    // Walk the existing part of the path: a symlinked parent could point outside work_space.
+    let current = rootAbs;
+    for (const part of rel.split('/')) {
+      current = join(current, part);
+      try {
+        const info = await lstat(current);
+        if (info.isSymbolicLink()) {
+          throw new AppError('INVALID_PARAMS', INVALID_PATH_MESSAGE, {
+            errors: [`"${relative(rootAbs, current)}" is a symlink`],
+          });
+        }
+      } catch (err) {
+        if (isEnoent(err)) break; // the rest does not exist yet
+        throw err;
+      }
+    }
+    return abs;
   }
 
   /**
@@ -564,8 +620,46 @@ export function createWorkspaceAdmin(deps: WorkspaceAdminDeps): WorkspaceAdminSe
     return writeAndReport(rel, upload.data, backupPath);
   }
 
+  /**
+   * T-905: folders the admin may delete — a folder below a writable root that is not a
+   * template folder (its name is the slug projects reference, contract 01). The root folders
+   * themselves (`templates`, `rules`, `config`, `.claude`) and `.claude/skills/<name>` (a
+   * skill is a skill only while SKILL.md exists) stay protected.
+   */
+  function isDeletableDir(rel: string): boolean {
+    const segments = rel.split('/');
+    if (segments.length < 2) return false;
+    if (!ROOT_DIRS.includes(segments[0]!)) return false;
+    if (segments[0] === 'config') return false;
+    if (segments[0] === '.claude' && segments[1] === 'skills' && segments.length === 3) return false;
+    if (isTemplateFolder(rel)) return false;
+    return !isProtectedFile(rel);
+  }
+
   async function deleteFile(rawRel: string): Promise<DeleteFileRes> {
     const rel = await normalizePath(rawRel);
+    // A folder has no extension, so the file path guard (which requires one) cannot run.
+    const isDir = await dirExists(rel);
+    if (isDir) {
+      if (!isSafeWorkspaceDirPath(rel)) {
+        throw new AppError('INVALID_PARAMS', INVALID_PATH_MESSAGE, { errors: [`unsafe path "${rel}"`] });
+      }
+      if (!isDeletableDir(rel)) {
+        throw new AppError('INVALID_PARAMS', DELETE_BLOCKED_MESSAGE, {
+          errors: [`"${rel}" is a protected folder`],
+        });
+      }
+      const abs = await resolveSafeDir(rel);
+      const children = await readdir(abs);
+      if (children.length > 0) {
+        throw new AppError('INVALID_PARAMS', 'Thư mục còn tệp bên trong, xoá hết trước đã.', {
+          errors: [`"${rel}" is not empty (${children.length} entries)`],
+        });
+      }
+      await rm(abs, { recursive: true, force: true });
+      return DeleteFileResSchema.parse({ path: rel, backupPath: '' });
+    }
+
     assertWritablePath(rel);
     if (!isDeletablePath(rel)) {
       throw new AppError('INVALID_PARAMS', DELETE_BLOCKED_MESSAGE, {
@@ -582,6 +676,80 @@ export function createWorkspaceAdmin(deps: WorkspaceAdminDeps): WorkspaceAdminSe
     const backupPath = await backupCurrent(rel);
     await rm(abs, { force: true });
     return DeleteFileResSchema.parse({ path: rel, backupPath });
+  }
+
+  // --- folder operations (T-905) ------------------------------------------------------
+
+  async function createDir(body: unknown): Promise<CreateDirRes> {
+    const { path: rawRel } = CreateDirReqSchema.parse(body ?? {});
+    const rel = await normalizePath(rawRel);
+    // Folder names have no extension: run the folder guard, then the writable-root rule.
+    if (!isSafeWorkspaceDirPath(rel) || rel.split('/').includes(VERSIONS_DIR)) {
+      throw new AppError('INVALID_PARAMS', INVALID_PATH_MESSAGE, { errors: [`unsafe path "${rel}"`] });
+    }
+    if (!ROOT_DIRS.includes(rel.split('/')[0]!)) {
+      throw new AppError('INVALID_PARAMS', INVALID_PATH_MESSAGE, {
+        errors: [`"${rel}" must start with ${ROOT_DIRS.join('/')}/`],
+      });
+    }
+    if (await dirExists(rel)) {
+      throw new AppError('INVALID_PARAMS', 'Thư mục này đã có rồi.', { errors: [`"${rel}" exists`] });
+    }
+    const abs = await resolveSafeDir(rel);
+    await mkdir(abs, { recursive: true });
+    return CreateDirResSchema.parse({ path: rel });
+  }
+
+  async function renamePath(body: unknown): Promise<RenameFileRes> {
+    const req = RenameFileReqSchema.parse(body ?? {});
+    const rel = await normalizePath(req.path);
+    const newRel = await normalizePath(req.newPath);
+    const isDir = await dirExists(rel);
+    const existsAsDir = isDir;
+    if (!existsAsDir) {
+      // File branch: both sides must be valid file paths and stay inside the writable roots.
+      assertWritablePath(rel);
+      assertWritablePath(newRel);
+    } else {
+      if (!isSafeWorkspaceDirPath(rel) || !isSafeWorkspaceDirPath(newRel)) {
+        throw new AppError('INVALID_PARAMS', INVALID_PATH_MESSAGE, { errors: ['unsafe path'] });
+      }
+      if (rel.split('/').includes(VERSIONS_DIR) || newRel.split('/').includes(VERSIONS_DIR)) {
+        throw new AppError('INVALID_PARAMS', VERSIONS_WRITE_MESSAGE);
+      }
+      if (!ROOT_DIRS.includes(rel.split('/')[0]!) || !ROOT_DIRS.includes(newRel.split('/')[0]!)) {
+        throw new AppError('INVALID_PARAMS', INVALID_PATH_MESSAGE, {
+          errors: [`paths must start with ${ROOT_DIRS.join('/')}/`],
+        });
+      }
+    }
+
+    if (isProtectedFile(rel) || isProtectedFile(newRel)) {
+      throw new AppError('INVALID_PARAMS', 'Không đổi tên được tệp này.', {
+        errors: [`"${isProtectedFile(rel) ? rel : newRel}" is a required file`],
+      });
+    }
+    if (isTemplateFolder(rel) || isTemplateFolder(newRel)) {
+      throw new AppError('INVALID_PARAMS', 'Không đổi tên được thư mục mẫu.', {
+        errors: ['template folders are referenced by slug'],
+      });
+    }
+    if (!(await dirExists(rel)) && !(await fileExists(rel))) {
+      throw new AppError('NOT_FOUND', 'Không tìm thấy tệp này.');
+    }
+    if ((await dirExists(newRel)) || (await fileExists(newRel))) {
+      throw new AppError('INVALID_PARAMS', 'Đã có tệp hoặc thư mục cùng tên.', {
+        errors: [`"${newRel}" already exists`],
+      });
+    }
+
+    // Back up a file's current content before moving it, so history survives the rename.
+    if (!isDir) await backupCurrent(rel);
+    const abs = isDir ? await resolveSafeDir(rel) : await workspace.resolveSafePath(rel);
+    const newAbs = isDir ? await resolveSafeDir(newRel) : await workspace.resolveSafePath(newRel);
+    await mkdir(dirname(newAbs), { recursive: true });
+    await rename(abs, newAbs);
+    return RenameFileResSchema.parse({ path: rel, newPath: newRel });
   }
 
   async function walk(dirAbs: string, prefix: string, out: FileTreeEntry[]): Promise<void> {
@@ -803,6 +971,8 @@ export function createWorkspaceAdmin(deps: WorkspaceAdminDeps): WorkspaceAdminSe
     writeTextFile,
     writeImageFile,
     deleteFile,
+    createDir,
+    renamePath,
     fileTree,
     fileHistory,
     restoreFile,
