@@ -9,7 +9,7 @@ import {
   validateTemplateAgainstModels,
   type TemplateJsonInput,
 } from './template.js';
-import type { VideoModelInfo } from './provider.js';
+import { defineVideoModelInfo } from './provider.js';
 
 const validTemplate = (): TemplateJsonInput => ({
   slug: 'counter-promo',
@@ -29,7 +29,7 @@ const validTemplate = (): TemplateJsonInput => ({
   video: { provider: 'gemini', model: 'gemini-omni-1.1-flash', params: { durationSec: 8 } },
 });
 
-const geminiModel: VideoModelInfo = {
+const geminiModel = defineVideoModelInfo({
   provider: 'gemini',
   model: 'gemini-omni-1.1-flash',
   label: 'Gemini Omni',
@@ -37,7 +37,7 @@ const geminiModel: VideoModelInfo = {
   aspectRatios: ['9:16', '16:9'],
   maxRefImages: 6,
   minRefImages: 1,
-};
+});
 
 describe('TemplateSchema', () => {
   it('parses a valid template and applies defaults', () => {

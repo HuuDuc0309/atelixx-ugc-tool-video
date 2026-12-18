@@ -88,17 +88,18 @@ describe('GeminiVideoProvider', () => {
   it('models() declares Omni limits and they validate against the zod schema', async () => {
     const { VideoModelInfoSchema } = await import('@ugc/core');
     const models = newProvider(ENV_API_KEY, () => jsonResponse({})).models();
-    expect(models).toEqual([
-      {
-        provider: 'gemini',
-        model: 'gemini-omni-1.1-flash',
-        label: 'Gemini Omni 1.1 Flash',
-        durations: { min: 3, max: 10 },
-        aspectRatios: ['9:16', '16:9'],
-        maxRefImages: 6,
-        minRefImages: 1,
-      },
-    ]);
+    expect(models).toHaveLength(1);
+    expect(models[0]).toMatchObject({
+      provider: 'gemini',
+      model: 'gemini-omni-1.1-flash',
+      label: 'Gemini Omni 1.1 Flash',
+      inputMode: 'reference-to-video',
+      durations: { min: 3, max: 10 },
+      aspectRatios: ['9:16', '16:9'],
+      maxRefImages: 6,
+      minRefImages: 1,
+      available: true,
+    });
     expect(VideoModelInfoSchema.safeParse(models[0]).success).toBe(true);
   });
 

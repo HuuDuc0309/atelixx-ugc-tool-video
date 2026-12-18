@@ -1,17 +1,22 @@
-// Higgsfield Wan 3 reference-to-video adapter (contracts/10-video-provider.md).
-// One call = one video. Wan takes reference images as public URLs (`image_urls`), so the adapter
-// uploads the prepared JPEGs to Higgsfield's own storage first (generate-upload-url + PUT), then
-// submits `POST /<model>` and polls `GET /requests/<id>/status` until completed/failed/nsfw.
-// Endpoints/auth/payload verified against the old worker (apps/worker/src/providers/higgsfield-video.ts)
-// and the @higgsfield/client@0.2.6 v2 SDK it used.
+// Shared Higgsfield reference-to-video adapter for Wan 3 and Happy Wan.
+// Both models use the same Authorization header, image upload, async status and download protocol;
+// descriptors below own model-specific validation and payload fields.
+// Protocol verified against the old worker (apps/worker/src/providers/higgsfield-video.ts), the
+// @higgsfield/client v2 SDK, and the Happy Wan / Wan 3 API reference pages (see catalog.ts).
 //
-// Image-URL decision (no contract change needed): the adapter owns upload. `VideoProvider.generate`
-// keeps taking image Buffers, so api/T-016 passes the MinIO bytes exactly like for Gemini and does
-// NOT presign anything. Uploaded copies are ephemeral on Higgsfield's side; MinIO stays private.
+// Image-URL decision: the adapter owns upload. `VideoProvider.generate` keeps taking image
+// Buffers, so api passes the MinIO bytes exactly like for Gemini and does NOT presign anything.
 import { checkVideoParams } from '@ugc/core';
 import { ProviderError, providerErrorFromHttp } from './errors.js';
 import { probeVideo } from './ffprobe.js';
 import { prepareReferenceImages } from './image-prep.js';
+import {
+  HAPPY_WAN_MODEL,
+  HAPPY_WAN_MODEL_INFO,
+  WAN_MODEL,
+  WAN_MODEL_INFO,
+  cloneModelInfo,
+} from './catalog.js';
 import {
   VIDEO_GENERATE_TIMEOUT_MS,
   type GenerateVideoInput,
@@ -21,25 +26,42 @@ import {
 } from './types.js';
 import { sleep, throwIfAborted } from './util.js';
 
-export const HIGGSFIELD_MODEL = 'alibaba/wan-3.0/reference-to-video';
+export const HIGGSFIELD_MODEL = WAN_MODEL;
+export { HAPPY_WAN_MODEL };
 export const HIGGSFIELD_API_BASE = 'https://api.higgsfield.ai';
 export const HIGGSFIELD_RESOLUTION = '720p';
 export const HIGGSFIELD_POLL_INTERVAL_MS = 5_000;
-/** Wan 3.0 hosts read at most this many prompt characters and truncate the rest silently. */
-export const WAN_PROMPT_MAX_CHARS = 20_000;
-/** Media request timeouts (upload URL, PUT, submit, status poll). */
 const REQUEST_TIMEOUT_MS = 60_000;
 const DOWNLOAD_TIMEOUT_MS = 120_000;
 
-const MODELS: readonly VideoModelInfo[] = [
+type HiggsfieldDescriptor = {
+  info: VideoModelInfo;
+  buildPayload(input: GenerateVideoInput, imageUrls: string[]): Record<string, unknown>;
+};
+
+const DESCRIPTORS: readonly HiggsfieldDescriptor[] = [
   {
-    provider: 'higgsfield',
-    model: HIGGSFIELD_MODEL,
-    label: 'Wan 3 reference-to-video',
-    durations: { min: 2, max: 30 },
-    aspectRatios: ['9:16', '16:9'],
-    maxRefImages: 6,
-    minRefImages: 1,
+    info: WAN_MODEL_INFO,
+    buildPayload: (input, imageUrls) => ({
+      prompt: input.prompt,
+      duration: input.durationSec,
+      resolution: HIGGSFIELD_RESOLUTION,
+      aspect_ratio: input.aspectRatio,
+      generate_audio: false,
+      image_urls: imageUrls,
+    }),
+  },
+  {
+    info: HAPPY_WAN_MODEL_INFO,
+    buildPayload: (input, imageUrls) => ({
+      prompt: input.prompt,
+      duration: input.durationSec,
+      resolution: '1080p',
+      aspect_ratio: input.aspectRatio,
+      generate_audio: false,
+      mode: 'omni_reference',
+      image_urls: imageUrls,
+    }),
   },
 ];
 
@@ -87,12 +109,10 @@ type UploadUrlResponse = {
 type V2Response = {
   status?: string;
   request_id?: string;
+  status_url?: string;
   error?: unknown;
   video?: { url?: string };
 };
-
-// Wan takes no per-image captions: the master prompt itself must name the references in upload
-// order (the agent writes "Image 1: …" lines; see contracts/10 and the old worker).
 
 export class HiggsfieldVideoProvider implements VideoProvider {
   readonly id = 'higgsfield' as const;
@@ -108,7 +128,7 @@ export class HiggsfieldVideoProvider implements VideoProvider {
   }
 
   models(): VideoModelInfo[] {
-    return MODELS.map((m) => ({ ...m }));
+    return DESCRIPTORS.map((descriptor) => cloneModelInfo(descriptor.info));
   }
 
   isConfigured(): boolean {
@@ -118,33 +138,35 @@ export class HiggsfieldVideoProvider implements VideoProvider {
   async generate(input: GenerateVideoInput): Promise<GenerateVideoOutput> {
     const signal = input.signal;
     throwIfAborted(signal);
+    const descriptor = DESCRIPTORS.find((candidate) => candidate.info.model === input.model);
+    if (!descriptor) {
+      throw new ProviderError(`unknown model higgsfield/${input.model}`, 'INVALID_PARAMS', false);
+    }
+
+    // Validate every documented/app boundary before image conversion, upload, or paid submit.
+    const info = descriptor.info;
+    const problems = checkVideoParams(info, {
+      durationSec: input.durationSec,
+      aspectRatio: input.aspectRatio,
+      refImageCount: input.referenceImages.length,
+    });
+    if (input.prompt.trim() === '') problems.push('prompt is empty');
+    if (info.prompt.minChars !== null && input.prompt.length < info.prompt.minChars) {
+      problems.push(`prompt is shorter than ${info.prompt.minChars} characters`);
+    }
+    if (info.prompt.maxChars !== null && input.prompt.length > info.prompt.maxChars) {
+      problems.push(`prompt is longer than ${info.prompt.maxChars} characters`);
+    }
+    if (problems.length > 0) {
+      throw new ProviderError(problems.join('; '), 'INVALID_PARAMS', false);
+    }
+
     const fetchImpl = this.opts.fetch ?? fetch;
     const creds = resolveHiggsfieldCredentials(this.env);
     if (!creds) {
       throw new ProviderError(
         'Higgsfield is not configured: set HIGGSFIELD_API_KEY and HIGGSFIELD_SECRET (KEY_ID:KEY_SECRET)',
         'PROVIDER_ERROR',
-        false,
-      );
-    }
-
-    const model = MODELS.find((m) => m.model === input.model);
-    if (!model) {
-      throw new ProviderError(`unknown model higgsfield/${input.model}`, 'INVALID_PARAMS', false);
-    }
-    const problems = checkVideoParams(model, {
-      durationSec: input.durationSec,
-      aspectRatio: input.aspectRatio,
-      refImageCount: input.referenceImages.length,
-    });
-    if (input.prompt.trim() === '') problems.push('prompt is empty');
-    if (problems.length > 0) {
-      throw new ProviderError(problems.join('; '), 'INVALID_PARAMS', false);
-    }
-    if (input.prompt.length > WAN_PROMPT_MAX_CHARS) {
-      throw new ProviderError(
-        `prompt is ${input.prompt.length} chars, Wan 3 reads at most ${WAN_PROMPT_MAX_CHARS}`,
-        'INVALID_PARAMS',
         false,
       );
     }
@@ -163,18 +185,11 @@ export class HiggsfieldVideoProvider implements VideoProvider {
 
     const submitted = await this.requestJson<V2Response>(
       fetchImpl,
-      `${HIGGSFIELD_API_BASE}/${input.model}`,
+      `${HIGGSFIELD_API_BASE}/${info.model}`,
       {
         method: 'POST',
         headers: { ...headers, 'content-type': 'application/json' },
-        body: JSON.stringify({
-          prompt: input.prompt,
-          duration: input.durationSec,
-          resolution: HIGGSFIELD_RESOLUTION,
-          aspect_ratio: input.aspectRatio,
-          generate_audio: false,
-          image_urls: imageUrls,
-        }),
+        body: JSON.stringify(descriptor.buildPayload(input, imageUrls)),
       },
       deadline,
       signal,
@@ -185,11 +200,7 @@ export class HiggsfieldVideoProvider implements VideoProvider {
     }
 
     let current: V2Response = submitted;
-    while (
-      current.status !== 'completed' &&
-      current.status !== 'failed' &&
-      current.status !== 'nsfw'
-    ) {
+    while (!['completed', 'failed', 'nsfw', 'canceled'].includes(current.status ?? '')) {
       if (Date.now() + pollIntervalMs > deadline) {
         throw new ProviderError(
           `Higgsfield did not return a video in time (still ${current.status ?? 'unknown'})`,
@@ -216,12 +227,11 @@ export class HiggsfieldVideoProvider implements VideoProvider {
           false,
         );
       }
-      // nsfw = content filter (credits usually refunded); failed = render failed. Retrying the same
-      // prompt cannot help, so both are non-retryable.
+      // nsfw = content filter; failed/canceled = terminal. Retrying the same prompt cannot help.
       throw new ProviderError(
         current.status === 'nsfw'
           ? 'Higgsfield blocked the video (nsfw content filter)'
-          : `Higgsfield video generation failed${reason ? `: ${reason.slice(0, 300)}` : ''}`,
+          : `Higgsfield video generation ${current.status ?? 'failed'}${reason ? `: ${reason.slice(0, 300)}` : ''}`,
         'PROVIDER_ERROR',
         false,
       );
@@ -231,23 +241,7 @@ export class HiggsfieldVideoProvider implements VideoProvider {
     if (!url || !/^https:\/\//.test(url)) {
       throw new ProviderError('Higgsfield completed without a video URL', 'PROVIDER_ERROR', true);
     }
-    let response: Response;
-    try {
-      response = await fetchImpl(url, {
-        signal: signal
-          ? AbortSignal.any([signal, AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)])
-          : AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
-      });
-    } catch (cause) {
-      if (signal?.aborted) throw abortError(signal, cause);
-      throw new ProviderError('Could not download the Higgsfield video', 'PROVIDER_ERROR', true, {
-        cause,
-      });
-    }
-    if (!response.ok) {
-      throw providerErrorFromHttp(response.status, `Higgsfield video download ${response.status}`);
-    }
-    const data = Buffer.from(await response.arrayBuffer());
+    const data = await this.download(fetchImpl, url, signal);
 
     const probed = await (this.opts.probe ?? probeVideo)(data);
     if (probed && !probed.hasVideo) {
@@ -268,7 +262,7 @@ export class HiggsfieldVideoProvider implements VideoProvider {
 
   /**
    * Uploads one prepared JPEG and returns its public URL. `POST /files/generate-upload-url`
-   * authenticates with the v1 `hf-api-key` / `hf-secret` headers (not `Authorization: Key …`);
+   * authenticates with the v1 `hf-api-key` / `hf-secret` headers (not `Authorization: Key ...`);
    * the PUT must reuse exactly the `upload_headers` Higgsfield returns (the S3 signature covers
    * them), so we never add our own content-type.
    */
@@ -318,9 +312,7 @@ export class HiggsfieldVideoProvider implements VideoProvider {
         'Could not upload a reference image to Higgsfield',
         'PROVIDER_ERROR',
         true,
-        {
-          cause,
-        },
+        { cause },
       );
     }
     if (!put.ok) {
@@ -331,6 +323,30 @@ export class HiggsfieldVideoProvider implements VideoProvider {
       );
     }
     return upload.public_url;
+  }
+
+  private async download(
+    fetchImpl: typeof fetch,
+    url: string,
+    signal?: AbortSignal,
+  ): Promise<Buffer> {
+    let response: Response;
+    try {
+      response = await fetchImpl(url, {
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)])
+          : AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+      });
+    } catch (cause) {
+      if (signal?.aborted) throw abortError(signal, cause);
+      throw new ProviderError('Could not download the Higgsfield video', 'PROVIDER_ERROR', true, {
+        cause,
+      });
+    }
+    if (!response.ok) {
+      throw providerErrorFromHttp(response.status, `Higgsfield video download ${response.status}`);
+    }
+    return Buffer.from(await response.arrayBuffer());
   }
 
   private async requestJson<T>(

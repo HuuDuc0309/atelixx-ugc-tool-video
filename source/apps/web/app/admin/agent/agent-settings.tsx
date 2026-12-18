@@ -32,6 +32,32 @@ type LlmState = {
   error: string | null;
 };
 
+function countRange(min: number | null, max: number | null): string {
+  if (min === null && max === null) return 'chưa công bố';
+  if (min === max) return String(max);
+  return `${min ?? '?'}–${max ?? '?'}`;
+}
+
+function providerPrice(model: AdminVideoModelDto): string {
+  const pricing = model.pricing.provider;
+  if (pricing.rates?.length) {
+    return pricing.rates
+      .map((rate) => {
+        const resolution =
+          typeof rate.conditions.resolution === 'string' ? ` · ${rate.conditions.resolution}` : '';
+        return `${rate.amount} ${rate.currency}/${rate.unit}${resolution}`;
+      })
+      .join('; ');
+  }
+  return pricing.formula ?? 'Nhà cung cấp chưa công bố';
+}
+
+function promptLimit(model: AdminVideoModelDto): string {
+  const { minChars, maxChars } = model.prompt;
+  if (minChars === null && maxChars === null) return 'chưa công bố';
+  return `${minChars ?? '?'}–${maxChars ?? '?'} ký tự`;
+}
+
 export function AgentSettings() {
   const toast = useToast();
   const [attempt, setAttempt] = useState(0);
@@ -309,33 +335,68 @@ export function AgentSettings() {
               <thead>
                 <tr className="border-b border-border text-left text-muted">
                   <th scope="col" className="py-2 pr-4 font-medium">Model</th>
-                  <th scope="col" className="py-2 pr-4 font-medium">Thời lượng</th>
-                  <th scope="col" className="py-2 pr-4 font-medium">Tỉ lệ</th>
-                  <th scope="col" className="py-2 pr-4 font-medium">Ảnh tham chiếu</th>
-                  <th scope="col" className="py-2 font-medium">Key</th>
+                  <th scope="col" className="py-2 pr-4 font-medium">Giới hạn</th>
+                  <th scope="col" className="py-2 pr-4 font-medium">Input</th>
+                  <th scope="col" className="py-2 pr-4 font-medium">Output</th>
+                  <th scope="col" className="py-2 pr-4 font-medium">Giá</th>
+                  <th scope="col" className="py-2 font-medium">Trạng thái</th>
                 </tr>
               </thead>
               <tbody>
                 {videoModels.map((model) => (
                   <tr key={`${model.provider}/${model.model}`} className="border-b border-border/60 last:border-0">
-                    <td className="py-2 pr-4">
-                      <span className="text-text">{model.label}</span>
-                      <span className="ml-2 font-mono text-muted">
+                    <td className="py-2 pr-4 align-top">
+                      <a
+                        href={model.sourceUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-text underline-offset-2 hover:underline"
+                      >
+                        {model.label}
+                      </a>
+                      <div className="font-mono text-muted">
                         {model.provider}/{model.model}
-                      </span>
+                      </div>
+                      <div className="text-muted">Prompt: {promptLimit(model)}</div>
                     </td>
-                    <td className="py-2 pr-4 text-text">{formatDurations(model.durations)}</td>
-                    <td className="py-2 pr-4 text-text">{model.aspectRatios.join(', ')}</td>
-                    <td className="py-2 pr-4 text-text">
-                      {model.minRefImages === model.maxRefImages
-                        ? model.maxRefImages
-                        : `${model.minRefImages}–${model.maxRefImages}`}
+                    <td className="py-2 pr-4 align-top text-text">
+                      <div>
+                        {formatDurations(model.durations)} · {model.aspectRatios.join(', ')}
+                      </div>
+                      <div className="text-muted">
+                        Env: {model.requiredEnv.map((group) => group.join(' + ')).join(' hoặc ')}
+                      </div>
                     </td>
-                    <td className="py-2">
-                      {model.configured ? (
+                    <td className="py-2 pr-4 align-top text-text">
+                      <div>Ảnh {countRange(model.inputs.images.minCount, model.inputs.images.maxCount)}</div>
+                      <div>
+                        Video {countRange(model.inputs.videos.minCount, model.inputs.videos.maxCount)} ·
+                        Audio {countRange(model.inputs.audio.minCount, model.inputs.audio.maxCount)}
+                      </div>
+                    </td>
+                    <td className="py-2 pr-4 align-top text-text">
+                      <div>{model.output.resolutions?.join(', ') ?? 'độ phân giải chưa công bố'}</div>
+                      <div>
+                        {model.output.fps?.join(', ') ?? '?'} fps · audio{' '}
+                        {model.output.audio === null ? '?' : model.output.audio ? 'có' : 'không'}
+                      </div>
+                    </td>
+                    <td className="py-2 pr-4 align-top text-text">
+                      <div>{providerPrice(model)}</div>
+                      <div className="text-muted">
+                        Nội bộ: {model.pricing.internal.perSec ?? '?'} credit/giây
+                      </div>
+                    </td>
+                    <td className="py-2 align-top">
+                      {!model.available ? (
+                        <Chip tone="danger">Chưa khả dụng</Chip>
+                      ) : model.configured ? (
                         <Chip tone="success">Đã có key</Chip>
                       ) : (
                         <Chip tone="danger">Thiếu key</Chip>
+                      )}
+                      {!model.available && model.unavailableReason && (
+                        <p className="mt-1 max-w-64 text-muted">{model.unavailableReason}</p>
                       )}
                     </td>
                   </tr>

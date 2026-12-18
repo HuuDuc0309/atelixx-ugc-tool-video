@@ -21,7 +21,7 @@ export type GenerateVideoOutput = CoreGenerateVideoOutput<Buffer>;
 export type VideoProvider = CoreVideoProvider<Buffer>;
 export type ReferenceImage = GenerateVideoInput['referenceImages'][number];
 
-/** Item returned by listVideoModels(): model info + whether its adapter has env keys. */
+/** Item returned by listVideoModels(): metadata + key status + resolved internal credit rate. */
 export type VideoModelListItem = VideoModelInfo & { configured: boolean };
 
 /** Max wall time for one provider call (contract 10). Adapters use it for their poll loop. */

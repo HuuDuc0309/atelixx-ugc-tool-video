@@ -709,7 +709,7 @@ export function TemplateEditor({ slug }: { slug: string }) {
                   placeholder="Chọn model"
                   options={videoModels.map((m) => ({
                     value: `${m.provider}|${m.model}`,
-                    label: `${m.label}${m.configured ? '' : ' (chưa cấu hình key)'}`,
+                    label: `${m.label}${m.available ? (m.configured ? '' : ' (chưa cấu hình key)') : ' (chưa khả dụng)'}`,
                   }))}
                   onChange={(value) => {
                     const [provider, model] = value.split('|');

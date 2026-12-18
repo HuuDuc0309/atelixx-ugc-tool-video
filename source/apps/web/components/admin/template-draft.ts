@@ -12,6 +12,7 @@ import {
   type ImageSlot,
   type Template,
   type TextField,
+  VideoProviderId as VIDEO_PROVIDER_IDS,
   type VideoProviderId,
 } from '@ugc/core';
 
@@ -19,7 +20,7 @@ export type TemplateIssue = { path: string; message: string };
 /** path → Vietnamese message (first issue wins). */
 export type TemplateIssueMap = Record<string, string>;
 
-const PROVIDERS: readonly VideoProviderId[] = ['gemini', 'higgsfield'];
+const PROVIDERS: readonly VideoProviderId[] = VIDEO_PROVIDER_IDS;
 const ASPECTS: readonly AspectRatio[] = ['9:16', '16:9'];
 const MAX_TEXT_FIELDS = 10;
 const MAX_IMAGE_SLOTS = 6;
@@ -271,7 +272,12 @@ export function validateTemplateDraft(
   if (!model) {
     push(issues, 'video.model', 'Model video không có trong danh sách.');
   } else {
+    if (!model.available) {
+      push(issues, 'video.model', 'Model video này chưa khả dụng.');
+    }
     for (const problem of checkVideoParams(model, draft.video.params)) {
+      // Already reported above as 'Model video này chưa khả dụng.'.
+      if (problem.includes(' is not available')) continue;
       if (problem.startsWith('durationSec')) {
         push(
           issues,

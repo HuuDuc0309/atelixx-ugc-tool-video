@@ -17,7 +17,7 @@
 ## Enums
 
 ```ts
-export const CONTRACT_VERSION = 1;
+export const CONTRACT_VERSION = 2;
 
 export const ProjectStatus    = ['draft', 'running', 'completed', 'failed'] as const;
 export const RunTrigger       = ['create'] as const;
@@ -25,7 +25,7 @@ export const RunStatus        = ['queued', 'running', 'completed', 'failed'] as 
 export const GenerationStatus = ['queued', 'running', 'succeeded', 'failed'] as const;
 export const MessageRole      = ['user', 'assistant', 'system'] as const;
 export const LedgerType       = ['reserve', 'deduct', 'refund'] as const;
-export const VideoProviderId  = ['gemini', 'higgsfield'] as const;
+export const VideoProviderId  = ['gemini', 'higgsfield', 'sandbase'] as const;
 export const AspectRatio      = ['9:16', '16:9'] as const;
 export const StatusStep       = ['agent', 'prompt', 'video'] as const;
 export const StatusState      = ['running', 'done', 'error'] as const;

@@ -12,10 +12,12 @@ import {
   type VideoProviderId,
 } from './enums.js';
 
-export const DurationRangeSchema = z.object({
-  min: z.number().int().min(1),
-  max: z.number().int().min(1),
-});
+export const DurationRangeSchema = z
+  .object({
+    min: z.number().int().min(1),
+    max: z.number().int().min(1),
+  })
+  .refine((range) => range.min <= range.max, { message: 'min must be <= max' });
 export type DurationRange = z.infer<typeof DurationRangeSchema>;
 
 /** Allowed durations: explicit list of integer seconds, or an inclusive integer range. */
@@ -25,16 +27,147 @@ export const VideoDurationsSchema = z.union([
 ]);
 export type VideoDurations = z.infer<typeof VideoDurationsSchema>;
 
+const NullableNonNegativeIntSchema = z.number().int().nonnegative().nullable();
+const NullablePositiveNumberSchema = z.number().positive().nullable();
+
+/** Provider-documented limits for one input media kind. null means not documented. */
+export const VideoMediaCapabilitySchema = z.object({
+  minCount: NullableNonNegativeIntSchema,
+  maxCount: NullableNonNegativeIntSchema,
+  formats: z.array(z.string().min(1)).nullable(),
+  mimeTypes: z.array(z.string().min(1)).nullable(),
+  maxSizeMb: NullablePositiveNumberSchema,
+  minDurationSec: NullablePositiveNumberSchema,
+  maxDurationSec: NullablePositiveNumberSchema,
+  totalMaxDurationSec: NullablePositiveNumberSchema,
+  resolutions: z.array(z.string().min(1)).nullable(),
+  notes: z.array(z.string()),
+});
+export type VideoMediaCapability = z.infer<typeof VideoMediaCapabilitySchema>;
+
+export const VideoPromptCapabilitySchema = z.object({
+  required: z.boolean(),
+  minChars: NullableNonNegativeIntSchema,
+  maxChars: NullableNonNegativeIntSchema,
+});
+export type VideoPromptCapability = z.infer<typeof VideoPromptCapabilitySchema>;
+
+/** Provider output capability as documented (may be wider than what the app exposes). */
+export const VideoOutputCapabilitySchema = z.object({
+  durations: VideoDurationsSchema.nullable(),
+  aspectRatios: z.array(z.string().min(1)).nullable(),
+  resolutions: z.array(z.string().min(1)).nullable(),
+  fps: z.array(z.number().positive()).nullable(),
+  audio: z.boolean().nullable(),
+  maxOutputs: z.number().int().positive().nullable(),
+  notes: z.array(z.string()),
+});
+export type VideoOutputCapability = z.infer<typeof VideoOutputCapabilitySchema>;
+
+export const ProviderPriceRateSchema = z.object({
+  amount: z.number().nonnegative(),
+  currency: z.string().min(1),
+  unit: z.string().min(1),
+  conditions: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
+});
+export type ProviderPriceRate = z.infer<typeof ProviderPriceRateSchema>;
+
+/** Public provider price is separate from the app's internal VIDEO_PRICING credit formula. */
+export const VideoPricingMetadataSchema = z.object({
+  provider: z.object({
+    formula: z.string().nullable(),
+    rates: z.array(ProviderPriceRateSchema).nullable(),
+    notes: z.array(z.string()),
+  }),
+  internal: z.object({
+    unit: z.literal('credit'),
+    formula: z.literal('perSec * durationSec'),
+    perSec: z.number().nonnegative().nullable(),
+    env: z.literal('VIDEO_PRICING'),
+  }),
+});
+export type VideoPricingMetadata = z.infer<typeof VideoPricingMetadataSchema>;
+
 export const VideoModelInfoSchema = z.object({
   provider: VideoProviderIdSchema,
   model: z.string().min(1),
-  label: z.string(),
+  label: z.string().min(1),
+  inputMode: z.literal('reference-to-video'),
+
+  // App-supported selector/generation limits. Kept for backwards compatibility with templates.
   durations: VideoDurationsSchema,
-  aspectRatios: z.array(AspectRatioSchema),
+  aspectRatios: z.array(AspectRatioSchema).min(1),
   maxRefImages: z.number().int().min(0),
   minRefImages: z.number().int().min(0),
+
+  prompt: VideoPromptCapabilitySchema,
+  inputs: z.object({
+    images: VideoMediaCapabilitySchema,
+    videos: VideoMediaCapabilitySchema,
+    audio: VideoMediaCapabilitySchema,
+  }),
+  output: VideoOutputCapabilitySchema,
+  pricing: VideoPricingMetadataSchema,
+  /** Every inner array is one complete env alternative; at least one alternative must be met. */
+  requiredEnv: z.array(z.array(z.string().min(1)).min(1)).min(1),
+  sourceUrl: z.string().url(),
+  notes: z.array(z.string()),
+  /** false means catalog-only: registry must reject before making a paid request. */
+  available: z.boolean(),
+  unavailableReason: z.string().nullable(),
 });
 export type VideoModelInfo = z.infer<typeof VideoModelInfoSchema>;
+
+/** Build complete metadata for tests/custom adapters while making unknown fields explicit. */
+export function defineVideoModelInfo(
+  base: Pick<
+    VideoModelInfo,
+    'provider' | 'model' | 'label' | 'durations' | 'aspectRatios' | 'maxRefImages' | 'minRefImages'
+  > &
+    Partial<VideoModelInfo>,
+): VideoModelInfo {
+  const unknownMedia: VideoMediaCapability = {
+    minCount: null,
+    maxCount: null,
+    formats: null,
+    mimeTypes: null,
+    maxSizeMb: null,
+    minDurationSec: null,
+    maxDurationSec: null,
+    totalMaxDurationSec: null,
+    resolutions: null,
+    notes: ['not documented'],
+  };
+  return VideoModelInfoSchema.parse({
+    inputMode: 'reference-to-video',
+    prompt: { required: true, minChars: null, maxChars: null },
+    inputs: { images: unknownMedia, videos: unknownMedia, audio: unknownMedia },
+    output: {
+      durations: base.durations,
+      aspectRatios: base.aspectRatios,
+      resolutions: null,
+      fps: null,
+      audio: null,
+      maxOutputs: null,
+      notes: ['not documented'],
+    },
+    pricing: {
+      provider: { formula: null, rates: null, notes: ['not documented'] },
+      internal: {
+        unit: 'credit',
+        formula: 'perSec * durationSec',
+        perSec: null,
+        env: 'VIDEO_PRICING',
+      },
+    },
+    requiredEnv: [['NOT_DOCUMENTED']],
+    sourceUrl: 'https://example.invalid/not-documented',
+    notes: ['not documented'],
+    available: true,
+    unavailableReason: null,
+    ...base,
+  });
+}
 
 export type GenerateVideoInput<TData extends Uint8Array = Uint8Array> = {
   model: string;
@@ -56,7 +189,7 @@ export type GenerateVideoOutput<TData extends Uint8Array = Uint8Array> = {
 export interface VideoProvider<TData extends Uint8Array = Uint8Array> {
   id: VideoProviderId;
   models(): VideoModelInfo[];
-  /** True when the required env keys are present. */
+  /** True when the adapter is available and all required env keys are present. */
   isConfigured(): boolean;
   generate(input: GenerateVideoInput<TData>): Promise<GenerateVideoOutput<TData>>;
 }
@@ -83,7 +216,7 @@ export function isDurationAllowed(durations: VideoDurations, durationSec: number
 }
 
 /**
- * Check generation params against a model's limits. Returns a list of problems (empty = OK).
+ * Check generation params against a model's app-supported limits. Returns a list of problems.
  * `refImageCount` is optional (template-level checks don't know it yet).
  */
 export function checkVideoParams(
@@ -91,6 +224,11 @@ export function checkVideoParams(
   params: { durationSec: number; aspectRatio: AspectRatio; refImageCount?: number },
 ): string[] {
   const problems: string[] = [];
+  if (!model.available) {
+    problems.push(
+      `${model.provider}/${model.model} is not available${model.unavailableReason ? `: ${model.unavailableReason}` : ''}`,
+    );
+  }
   if (!isDurationAllowed(model.durations, params.durationSec)) {
     const allowed = Array.isArray(model.durations)
       ? model.durations.join(', ')

@@ -9,10 +9,10 @@ import {
 import { GenerationSchema, ProjectSchema, eventCounterId } from './models.js';
 import {
   checkVideoParams,
+  defineVideoModelInfo,
   isDurationAllowed,
   pricingKey,
   VideoPricingSchema,
-  type VideoModelInfo,
 } from './provider.js';
 
 const UUID = '3b241101-e2bb-4255-8caf-4136c566a962';
@@ -124,7 +124,7 @@ describe('models', () => {
 });
 
 describe('provider helpers', () => {
-  const model: VideoModelInfo = {
+  const model = defineVideoModelInfo({
     provider: 'higgsfield',
     model: 'wan3',
     label: 'Wan 3',
@@ -132,7 +132,7 @@ describe('provider helpers', () => {
     aspectRatios: ['9:16'],
     maxRefImages: 6,
     minRefImages: 1,
-  };
+  });
   it('isDurationAllowed handles list and range', () => {
     expect(isDurationAllowed([5, 10], 5)).toBe(true);
     expect(isDurationAllowed([5, 10], 6)).toBe(false);

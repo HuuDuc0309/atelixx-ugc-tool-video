@@ -26,7 +26,7 @@ export const LedgerType = ['reserve', 'deduct', 'refund'] as const;
 export type LedgerType = (typeof LedgerType)[number];
 export const LedgerTypeSchema = z.enum(LedgerType);
 
-export const VideoProviderId = ['gemini', 'higgsfield'] as const;
+export const VideoProviderId = ['gemini', 'higgsfield', 'sandbase'] as const;
 export type VideoProviderId = (typeof VideoProviderId)[number];
 export const VideoProviderIdSchema = z.enum(VideoProviderId);
 

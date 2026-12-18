@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import * as core from './index.js';
 
 describe('@ugc/core entry', () => {
-  it('exposes CONTRACT_VERSION = 1 and package name', () => {
-    expect(core.CONTRACT_VERSION).toBe(1);
+  it('exposes CONTRACT_VERSION = 2 and package name', () => {
+    expect(core.CONTRACT_VERSION).toBe(2);
     expect(core.PACKAGE_NAME).toBe('@ugc/core');
   });
 
@@ -15,7 +15,7 @@ describe('@ugc/core entry', () => {
   it('exposes enums matching contract 00', () => {
     expect(core.ProjectStatus).toEqual(['draft', 'running', 'completed', 'failed']);
     expect(core.GenerationStatus).toEqual(['queued', 'running', 'succeeded', 'failed']);
-    expect(core.VideoProviderId).toEqual(['gemini', 'higgsfield']);
+    expect(core.VideoProviderId).toEqual(['gemini', 'higgsfield', 'sandbase']);
     expect(core.AspectRatio).toEqual(['9:16', '16:9']);
     expect(core.ProjectStatusSchema.safeParse('draft').success).toBe(true);
     expect(core.ProjectStatusSchema.safeParse('done').success).toBe(false);

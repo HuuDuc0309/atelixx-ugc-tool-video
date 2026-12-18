@@ -8,4 +8,5 @@ export * from './image-prep.js';
 export * from './ffprobe.js';
 export * from './util.js';
 export * from './fake.js';
+export * from './catalog.js';
 export * from './registry.js';

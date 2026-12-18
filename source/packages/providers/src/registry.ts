@@ -8,10 +8,12 @@ import { VideoProviderId as VIDEO_PROVIDER_IDS } from '@ugc/core';
 import { BUILTIN_ADAPTERS } from './adapters.js';
 import { ProviderError } from './errors.js';
 import { DEFAULT_FAKE_MODELS, FakeVideoProvider } from './fake.js';
+import { getPricePerSec, loadVideoPricing } from './pricing.js';
 import type {
   GenerateVideoOutput,
   VideoModelInfo,
   VideoModelListItem,
+  VideoPricing,
   VideoProvider,
   VideoProviderId,
 } from './types.js';
@@ -102,12 +104,28 @@ export function getVideoProvider(id: VideoProviderId): VideoProvider {
   return isVideoFakeEnabled() ? fakeProvider(id) : realProvider(id);
 }
 
-/** All models of all providers, with `configured` (adapter has env keys; always true when fake). */
-export function listVideoModels(): VideoModelListItem[] {
+/**
+ * All models with runtime status: `configured` = adapter available + env keys present (always
+ * true when fake, except catalog-only models), and the current internal credit rate.
+ */
+export function listVideoModels(
+  pricing: VideoPricing | string | undefined = process.env.VIDEO_PRICING,
+): VideoModelListItem[] {
+  const internalPricing = typeof pricing === 'object' ? pricing : loadVideoPricing(pricing);
   return VIDEO_PROVIDER_IDS.flatMap((id) => {
     const p = getVideoProvider(id);
     const configured = p.isConfigured();
-    return p.models().map((m) => ({ ...m, configured }));
+    return p.models().map((m) => ({
+      ...m,
+      pricing: {
+        ...m.pricing,
+        internal: {
+          ...m.pricing.internal,
+          perSec: getPricePerSec(m.provider, m.model, internalPricing),
+        },
+      },
+      configured: configured && m.available,
+    }));
   });
 }
 

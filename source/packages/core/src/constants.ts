@@ -2,7 +2,7 @@
 // Values are defaults; apps may override some via env (see contracts/11) — env may only
 // tighten limits, core schemas use these defaults as the hard upper bound.
 
-export const CONTRACT_VERSION = 1;
+export const CONTRACT_VERSION = 2;
 
 // --- Limits (00-glossary) ---
 export const MAX_PROMPT_CHARS = 4000;

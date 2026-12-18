@@ -1,4 +1,4 @@
-# Contracts — M1 (CONTRACT_VERSION = 1)
+# Contracts — M1 (CONTRACT_VERSION = 2)
 
 Bộ hợp đồng để nhiều agent code **song song** không lệch nhau. Code thật của các schema/type ở đây sẽ nằm trong `source/packages/core` (task **T-002**), và phải khớp 1-1 với tài liệu này.
 
@@ -36,3 +36,4 @@ Bộ hợp đồng để nhiều agent code **song song** không lệch nhau. Co
 | 1 | 17/12/2026 | Khởi tạo bộ contract M1 (template-first, MongoDB, 9router, 1-shot video) |
 | 1 | 17/12/2026 | Thêm `13-ui-ux.md` (convention UI, không đổi schema) |
 | 1 | 17/12/2026 | T-902: model id Gemini `gemini-omni-1.1-flash-preview` (không tồn tại) → `gemini-omni-1.1-flash`; không đổi schema |
+| 2 | 18/12/2026 | T-906: mở rộng capability/pricing/source metadata; thêm Happy Wan; thêm provider `sandbase` + MAGI-2 catalog-only do `model_unavailable` |

@@ -5,8 +5,10 @@
 import type { VideoProvider, VideoProviderId } from './types.js';
 import { GeminiVideoProvider } from './gemini.js';
 import { HiggsfieldVideoProvider } from './higgsfield.js';
+import { SandbaseVideoProvider } from './sandbase.js';
 
 export const BUILTIN_ADAPTERS: Partial<Record<VideoProviderId, () => VideoProvider>> = {
   gemini: () => new GeminiVideoProvider(),
   higgsfield: () => new HiggsfieldVideoProvider(),
+  sandbase: () => new SandbaseVideoProvider(),
 };

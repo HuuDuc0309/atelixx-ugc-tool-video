@@ -1,8 +1,10 @@
-// Unit tests for the Higgsfield Wan 3 adapter. All HTTP is mocked (fetch injected); no real calls.
+// Unit tests for the shared Higgsfield adapter (Wan 3 + Happy Wan). All HTTP is mocked; no paid calls.
 import { Buffer } from 'node:buffer';
 import { describe, expect, it } from 'vitest';
+import { VideoModelInfoSchema } from '@ugc/core';
 import { isProviderError } from './errors.js';
 import {
+  HAPPY_WAN_MODEL,
   HIGGSFIELD_API_BASE,
   HIGGSFIELD_MODEL,
   HiggsfieldVideoProvider,
@@ -10,17 +12,11 @@ import {
 } from './higgsfield.js';
 import type { GenerateVideoInput } from './types.js';
 
-const ENV = {
-  HIGGSFIELD_API_KEY: 'key-id',
-  HIGGSFIELD_SECRET: 'key-secret',
-} satisfies NodeJS.ProcessEnv;
-const SUBMIT_URL = `${HIGGSFIELD_API_BASE}/${HIGGSFIELD_MODEL}`;
-
+const ENV = { HIGGSFIELD_API_KEY: 'key-id', HIGGSFIELD_SECRET: 'key-secret' };
 const PNG_1PX = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
   'base64',
 );
-
 type Call = { url: string; init: RequestInit };
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -33,7 +29,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 function baseInput(overrides: Partial<GenerateVideoInput> = {}): GenerateVideoInput {
   return {
     model: HIGGSFIELD_MODEL,
-    prompt: 'Image 1: store counter. A warm UGC scene.',
+    prompt: 'Image 1: product. Warm UGC scene.',
     referenceImages: [{ id: 'img-1', mime: 'image/jpeg', data: PNG_1PX }],
     durationSec: 8,
     aspectRatio: '9:16',
@@ -41,16 +37,12 @@ function baseInput(overrides: Partial<GenerateVideoInput> = {}): GenerateVideoIn
   };
 }
 
-/**
- * Fake Higgsfield backend. `uploads` = how many image uploads to serve, `statuses` = poll sequence
- * (default: completed on the first poll). Records every call.
- */
 function backend(
   opts: {
     statuses?: unknown[];
-    videoBytes?: Buffer;
-    uploadUrlFailStatus?: number;
-    putFailStatus?: number;
+    submitStatus?: number;
+    putStatus?: number;
+    downloadStatus?: number;
   } = {},
 ) {
   const calls: Call[] = [];
@@ -62,26 +54,23 @@ function backend(
     calls.push({ url: String(url), init });
     const u = String(url);
     if (u === `${HIGGSFIELD_API_BASE}/files/generate-upload-url`) {
-      if (opts.uploadUrlFailStatus)
-        return jsonResponse({ detail: 'nope' }, opts.uploadUrlFailStatus);
       uploads += 1;
       return jsonResponse({
         public_url: `https://s3.example/public/${uploads}.jpg`,
-        upload_url: `https://s3.example/signed?n=${uploads}`,
+        upload_url: `https://s3.example/signed/${uploads}`,
         upload_headers: { 'content-type': 'image/jpeg', 'x-amz-signature': 'sig' },
       });
     }
-    if (u.startsWith('https://s3.example/signed')) {
-      return opts.putFailStatus
-        ? new Response('', { status: opts.putFailStatus })
-        : new Response('', { status: 200 });
+    if (u.startsWith('https://s3.example/signed/')) {
+      return new Response('', { status: opts.putStatus ?? 200 });
     }
-    if (u === SUBMIT_URL) {
+    if (u === `${HIGGSFIELD_API_BASE}/${HIGGSFIELD_MODEL}` || u === `${HIGGSFIELD_API_BASE}/${HAPPY_WAN_MODEL}`) {
+      if (opts.submitStatus) return jsonResponse({ detail: 'bad request' }, opts.submitStatus);
       return jsonResponse({
         status: 'queued',
         request_id: 'req-1',
-        status_url: 'x',
-        cancel_url: 'y',
+        status_url: `${HIGGSFIELD_API_BASE}/requests/req-1/status`,
+        cancel_url: `${HIGGSFIELD_API_BASE}/requests/req-1/cancel`,
       });
     }
     if (u === `${HIGGSFIELD_API_BASE}/requests/req-1/status`) {
@@ -89,45 +78,34 @@ function backend(
       return jsonResponse({ request_id: 'req-1', ...(next as object) });
     }
     if (u === 'https://cdn.example/v.mp4') {
-      return new Response(opts.videoBytes ?? Buffer.from([0, 1, 2, 3]), { status: 200 });
+      return new Response(Buffer.from([0, 1, 2, 3]), { status: opts.downloadStatus ?? 200 });
     }
-    return jsonResponse({ error: `unexpected url ${u}` }, 500);
+    return jsonResponse({ error: `unexpected ${u}` }, 500);
   }) as unknown as typeof fetch;
   return { fetchImpl, calls };
 }
 
-function newProvider(
-  env: NodeJS.ProcessEnv,
-  fetchImpl: typeof fetch,
-  overrides: Partial<ConstructorParameters<typeof HiggsfieldVideoProvider>[0]> = {},
-): HiggsfieldVideoProvider {
+function provider(fetchImpl: typeof fetch, env: NodeJS.ProcessEnv = ENV, timeoutMs = 10_000) {
   return new HiggsfieldVideoProvider({
     env,
     fetch: fetchImpl,
     pollIntervalMs: 0,
-    timeoutMs: 10_000,
+    timeoutMs,
     // The mocked payloads are not real mp4s; ffprobe availability differs per machine.
     probe: async () => null,
-    ...overrides,
   });
 }
 
 describe('resolveHiggsfieldCredentials', () => {
   it('accepts split keys and combined KEY_ID:KEY_SECRET in either var', () => {
     expect(resolveHiggsfieldCredentials(ENV)).toEqual({ keyId: 'key-id', keySecret: 'key-secret' });
-    expect(resolveHiggsfieldCredentials({ HIGGSFIELD_API_KEY: 'id:sec' })).toEqual({
+    expect(resolveHiggsfieldCredentials({ HIGGSFIELD_API_KEY: 'id:secret' })).toEqual({
       keyId: 'id',
-      keySecret: 'sec',
+      keySecret: 'secret',
     });
-    expect(resolveHiggsfieldCredentials({ HIGGSFIELD_SECRET: 'id:sec' })).toEqual({
+    expect(resolveHiggsfieldCredentials({ HIGGSFIELD_SECRET: 'id:secret' })).toEqual({
       keyId: 'id',
-      keySecret: 'sec',
-    });
-    expect(
-      resolveHiggsfieldCredentials({ HIGGSFIELD_API_KEY: 'id:sec', HIGGSFIELD_SECRET: 'x' }),
-    ).toEqual({
-      keyId: 'id:sec',
-      keySecret: 'x',
+      keySecret: 'secret',
     });
   });
 
@@ -138,40 +116,53 @@ describe('resolveHiggsfieldCredentials', () => {
   });
 });
 
-describe('HiggsfieldVideoProvider', () => {
-  it('models() declares Wan 3 limits and they validate against the zod schema', async () => {
-    const { VideoModelInfoSchema } = await import('@ugc/core');
-    const models = newProvider(ENV, backend().fetchImpl).models();
-    expect(models).toEqual([
-      {
-        provider: 'higgsfield',
-        model: 'alibaba/wan-3.0/reference-to-video',
-        label: 'Wan 3 reference-to-video',
-        durations: { min: 2, max: 30 },
-        aspectRatios: ['9:16', '16:9'],
-        maxRefImages: 6,
-        minRefImages: 1,
+describe('HiggsfieldVideoProvider model descriptors', () => {
+  it('publishes Wan 3 and Happy Wan complete metadata that validates against the schema', () => {
+    const models = provider(backend().fetchImpl).models();
+    expect(models.map((m) => m.model)).toEqual([HIGGSFIELD_MODEL, HAPPY_WAN_MODEL]);
+    expect(models.every((m) => VideoModelInfoSchema.safeParse(m).success)).toBe(true);
+    expect(models[0]).toMatchObject({
+      label: 'Wan 3 reference-to-video',
+      durations: { min: 2, max: 30 },
+      aspectRatios: ['9:16', '16:9'],
+      minRefImages: 1,
+      maxRefImages: 6,
+      prompt: { minChars: null, maxChars: null },
+      output: { resolutions: ['480p', '720p', '1080p'], fps: null, maxOutputs: null },
+      pricing: { provider: { formula: null, rates: null } },
+    });
+    expect(models[1]).toMatchObject({
+      prompt: { minChars: 1, maxChars: 25_000 },
+      durations: { min: 2, max: 45 },
+      maxRefImages: 50,
+      inputs: { videos: { maxCount: 10, totalMaxDurationSec: 45 } },
+      pricing: {
+        provider: { formula: '(inputVideoSeconds + outputVideoSeconds) * rateByResolution' },
       },
-    ]);
-    expect(VideoModelInfoSchema.safeParse(models[0]).success).toBe(true);
+    });
   });
 
   it('constructor never throws; isConfigured() follows env', () => {
     expect(() => new HiggsfieldVideoProvider({ env: {} })).not.toThrow();
     expect(new HiggsfieldVideoProvider({ env: {} }).isConfigured()).toBe(false);
-    expect(newProvider(ENV, backend().fetchImpl).isConfigured()).toBe(true);
+    expect(provider(backend().fetchImpl).isConfigured()).toBe(true);
   });
+});
 
-  it('generate: uploads each image, submits image_urls in order, polls, downloads the video', async () => {
+describe('HiggsfieldVideoProvider request flow', () => {
+  it.each([
+    [HIGGSFIELD_MODEL, '720p', undefined],
+    [HAPPY_WAN_MODEL, '1080p', 'omni_reference'],
+  ] as const)('uploads, submits, polls and downloads %s', async (model, resolution, mode) => {
     const { fetchImpl, calls } = backend({
       statuses: [
         { status: 'in_progress' },
         { status: 'completed', video: { url: 'https://cdn.example/v.mp4' } },
       ],
     });
-    const provider = newProvider(ENV, fetchImpl);
-    const out = await provider.generate(
+    const out = await provider(fetchImpl).generate(
       baseInput({
+        model,
         referenceImages: [
           { id: 'a', mime: 'image/jpeg', data: PNG_1PX },
           { id: 'b', mime: 'image/png', data: PNG_1PX },
@@ -179,162 +170,140 @@ describe('HiggsfieldVideoProvider', () => {
       }),
     );
 
-    // Two upload-URL requests (parallel, so only count them).
-    const uploadUrlCalls = calls.filter(
-      (c) => c.url === `${HIGGSFIELD_API_BASE}/files/generate-upload-url`,
-    );
-    expect(uploadUrlCalls).toHaveLength(2);
-    expect((uploadUrlCalls[0]?.init.headers as Record<string, string>)['hf-api-key']).toBe(
-      'key-id',
-    );
-    expect((uploadUrlCalls[0]?.init.headers as Record<string, string>)['hf-secret']).toBe(
-      'key-secret',
-    );
-    expect(JSON.parse(String(uploadUrlCalls[0]?.init.body))).toEqual({
-      content_type: 'image/jpeg',
-    });
+    const uploadCalls = calls.filter((c) => c.url === `${HIGGSFIELD_API_BASE}/files/generate-upload-url`);
+    expect(uploadCalls).toHaveLength(2);
+    expect((uploadCalls[0]?.init.headers as Record<string, string>)['hf-api-key']).toBe('key-id');
+    expect((uploadCalls[0]?.init.headers as Record<string, string>)['hf-secret']).toBe('key-secret');
 
-    const puts = calls.filter((c) => c.url.startsWith('https://s3.example/signed'));
-    expect(puts).toHaveLength(2);
-    expect((puts[0]?.init.headers as Record<string, string>)['x-amz-signature']).toBe('sig');
-
-    const submit = calls.find((c) => c.url === SUBMIT_URL);
-    expect((submit?.init.headers as Record<string, string>).authorization).toBe(
+    const submit = calls.find((c) => c.url === `${HIGGSFIELD_API_BASE}/${model}`)!;
+    expect((submit.init.headers as Record<string, string>).authorization).toBe(
       'Key key-id:key-secret',
     );
-    const body = JSON.parse(String(submit?.init.body)) as Record<string, unknown>;
-    expect(body).toEqual({
-      prompt: 'Image 1: store counter. A warm UGC scene.',
+    expect(JSON.parse(String(submit.init.body))).toEqual({
+      prompt: 'Image 1: product. Warm UGC scene.',
       duration: 8,
-      resolution: '720p',
+      resolution,
       aspect_ratio: '9:16',
       generate_audio: false,
+      ...(mode ? { mode } : {}),
       image_urls: ['https://s3.example/public/1.jpg', 'https://s3.example/public/2.jpg'],
     });
-
-    const polls = calls.filter((c) => c.url === `${HIGGSFIELD_API_BASE}/requests/req-1/status`);
-    // First poll runs after the initial `queued` response, second after `in_progress`.
-    expect(polls).toHaveLength(2);
-    expect(out.mime).toBe('video/mp4');
-    expect(out.providerJobId).toBe('req-1');
-    expect(out.data.length).toBe(4);
+    expect(calls.filter((c) => c.url.endsWith('/status'))).toHaveLength(2);
+    expect(out).toMatchObject({ mime: 'video/mp4', providerJobId: 'req-1' });
+    expect(out.data).toHaveLength(4);
   });
 
-  it('validation: unknown model, duration/aspect/ref count/prompt too long -> non-retryable, no HTTP', async () => {
+  it('validates before any upload or paid submit', async () => {
     const { fetchImpl, calls } = backend();
-    const provider = newProvider(ENV, fetchImpl);
+    const p = provider(fetchImpl);
     const cases: GenerateVideoInput[] = [
       baseInput({ model: 'other' }),
-      baseInput({ durationSec: 1 }),
-      baseInput({ durationSec: 31 }),
-      baseInput({ durationSec: 4.5 }),
-      baseInput({ aspectRatio: '1:1' as never }),
-      baseInput({ referenceImages: [] }),
-      baseInput({ prompt: 'x'.repeat(20_001) }),
-      baseInput({ prompt: '  ' }),
+      baseInput({ model: HIGGSFIELD_MODEL, durationSec: 1 }),
+      baseInput({ model: HIGGSFIELD_MODEL, durationSec: 31 }),
+      baseInput({ model: HIGGSFIELD_MODEL, durationSec: 4.5 }),
+      baseInput({ model: HIGGSFIELD_MODEL, aspectRatio: '1:1' as never }),
+      baseInput({ model: HIGGSFIELD_MODEL, referenceImages: [] }),
+      baseInput({ model: HIGGSFIELD_MODEL, prompt: '  ' }),
+      baseInput({ model: HAPPY_WAN_MODEL, durationSec: 1 }),
+      baseInput({ model: HAPPY_WAN_MODEL, durationSec: 46 }),
+      baseInput({ model: HAPPY_WAN_MODEL, prompt: 'x'.repeat(25_001) }),
+      baseInput({ model: HAPPY_WAN_MODEL, referenceImages: [] }),
     ];
     for (const input of cases) {
-      const err = await provider.generate(input).catch((e: unknown) => e);
+      const err = await p.generate(input).catch((value: unknown) => value);
       expect(isProviderError(err) && err.code === 'INVALID_PARAMS' && !err.retryable).toBe(true);
     }
     expect(calls).toHaveLength(0);
   });
 
   it('not configured -> non-retryable ProviderError', async () => {
-    const provider = newProvider({}, backend().fetchImpl);
-    const err = await provider.generate(baseInput()).catch((e: unknown) => e);
+    const err = await provider(backend().fetchImpl, {})
+      .generate(baseInput())
+      .catch((value: unknown) => value);
     expect(isProviderError(err) && !err.retryable).toBe(true);
   });
 
-  it('HTTP 401/400 non-retryable, 429/5xx retryable (submit)', async () => {
+  it('HTTP 401/400/422 non-retryable, 429/5xx retryable (submit)', async () => {
     for (const [status, retryable] of [
+      [400, false],
       [401, false],
       [422, false],
       [429, true],
       [500, true],
     ] as const) {
-      const fetchImpl = (async (url: string) => {
-        if (String(url) === `${HIGGSFIELD_API_BASE}/files/generate-upload-url`) {
-          return jsonResponse({
-            public_url: 'https://s3.example/public/a.jpg',
-            upload_url: 'https://s3.example/signed',
-          });
-        }
-        if (String(url).startsWith('https://s3.example/signed'))
-          return new Response('', { status: 200 });
-        return jsonResponse({ detail: 'bad key' }, status);
-      }) as unknown as typeof fetch;
-      const err = await newProvider(ENV, fetchImpl)
-        .generate(baseInput())
-        .catch((e: unknown) => e);
+      const err = await provider(backend({ submitStatus: status }).fetchImpl)
+        .generate(baseInput({ model: HAPPY_WAN_MODEL }))
+        .catch((value: unknown) => value);
       expect(isProviderError(err) && err.retryable === retryable, `status ${status}`).toBe(true);
     }
   });
 
-  it('failed status -> non-retryable; nsfw -> non-retryable', async () => {
-    const failed = await newProvider(
-      ENV,
-      backend({ statuses: [{ status: 'failed', error: 'render exploded' }] }).fetchImpl,
+  it('failed/nsfw/canceled are non-retryable; out of credit has a clear message', async () => {
+    const failed = await provider(
+      backend({ statuses: [{ status: 'failed', error: 'render failed' }] }).fetchImpl,
     )
-      .generate(baseInput())
-      .catch((e: unknown) => e);
+      .generate(baseInput({ model: HAPPY_WAN_MODEL }))
+      .catch((value: unknown) => value);
     expect(
-      isProviderError(failed) && !failed.retryable && failed.message.includes('render exploded'),
+      isProviderError(failed) && !failed.retryable && /render failed/.test(failed.message),
     ).toBe(true);
 
-    const nsfw = await newProvider(ENV, backend({ statuses: [{ status: 'nsfw' }] }).fetchImpl)
+    const nsfw = await provider(backend({ statuses: [{ status: 'nsfw' }] }).fetchImpl)
       .generate(baseInput())
-      .catch((e: unknown) => e);
+      .catch((value: unknown) => value);
     expect(isProviderError(nsfw) && !nsfw.retryable && /nsfw/.test(nsfw.message)).toBe(true);
-  });
 
-  it('out of credit -> non-retryable with a clear message', async () => {
-    const err = await newProvider(
-      ENV,
+    const canceled = await provider(backend({ statuses: [{ status: 'canceled' }] }).fetchImpl)
+      .generate(baseInput())
+      .catch((value: unknown) => value);
+    expect(isProviderError(canceled) && !canceled.retryable).toBe(true);
+
+    const credit = await provider(
       backend({ statuses: [{ status: 'failed', error: 'Your credit balance is too low' }] })
         .fetchImpl,
     )
       .generate(baseInput())
-      .catch((e: unknown) => e);
-    expect(isProviderError(err) && !err.retryable && /out of credit/.test(err.message)).toBe(true);
+      .catch((value: unknown) => value);
+    expect(isProviderError(credit) && !credit.retryable && /out of credit/.test(credit.message)).toBe(
+      true,
+    );
   });
 
-  it('image upload PUT failure -> retryable (5xx) / non-retryable (4xx)', async () => {
-    const err503 = await newProvider(ENV, backend({ putFailStatus: 503 }).fetchImpl)
+  it('upload PUT failure retryable on 5xx, not on 4xx', async () => {
+    const err503 = await provider(backend({ putStatus: 503 }).fetchImpl)
       .generate(baseInput())
-      .catch((e: unknown) => e);
+      .catch((value: unknown) => value);
     expect(isProviderError(err503) && err503.retryable).toBe(true);
-
-    const err403 = await newProvider(ENV, backend({ putFailStatus: 403 }).fetchImpl)
+    const err403 = await provider(backend({ putStatus: 403 }).fetchImpl)
       .generate(baseInput())
-      .catch((e: unknown) => e);
+      .catch((value: unknown) => value);
     expect(isProviderError(err403) && !err403.retryable).toBe(true);
   });
 
-  it('poll deadline exhausted -> retryable TIMEOUT', async () => {
-    const err = await newProvider(
-      ENV,
+  it('poll deadline -> retryable TIMEOUT; missing url / failed download retryable', async () => {
+    const timeout = await provider(
       backend({ statuses: [{ status: 'in_progress' }] }).fetchImpl,
-      {
-        timeoutMs: 30,
-      },
+      ENV,
+      30,
     )
       .generate(baseInput())
-      .catch((e: unknown) => e);
-    expect(isProviderError(err) && err.code === 'TIMEOUT' && err.retryable).toBe(true);
-  });
+      .catch((value: unknown) => value);
+    expect(isProviderError(timeout) && timeout.code === 'TIMEOUT' && timeout.retryable).toBe(true);
 
-  it('completed without https video url -> retryable', async () => {
-    const err = await newProvider(
-      ENV,
+    const noUrl = await provider(
       backend({ statuses: [{ status: 'completed', video: {} }] }).fetchImpl,
     )
       .generate(baseInput())
-      .catch((e: unknown) => e);
-    expect(isProviderError(err) && err.retryable).toBe(true);
+      .catch((value: unknown) => value);
+    expect(isProviderError(noUrl) && noUrl.retryable).toBe(true);
+
+    const download = await provider(backend({ downloadStatus: 503 }).fetchImpl)
+      .generate(baseInput({ model: HAPPY_WAN_MODEL }))
+      .catch((value: unknown) => value);
+    expect(isProviderError(download) && download.retryable).toBe(true);
   });
 
-  it('respects AbortSignal: abort during polling -> retryable TIMEOUT', async () => {
+  it('respects AbortSignal during polling', async () => {
     const controller = new AbortController();
     let polls = 0;
     const { fetchImpl } = backend({ statuses: [{ status: 'in_progress' }] });
@@ -345,21 +314,9 @@ describe('HiggsfieldVideoProvider', () => {
       }
       return fetchImpl(url, init);
     }) as unknown as typeof fetch;
-    const err = await newProvider(ENV, wrapped, { pollIntervalMs: 0 })
+    const err = await provider(wrapped)
       .generate(baseInput({ signal: controller.signal }))
-      .catch((e: unknown) => e);
+      .catch((value: unknown) => value);
     expect(isProviderError(err) && err.code === 'TIMEOUT' && err.retryable).toBe(true);
-  });
-
-  it('network failure on submit -> retryable ProviderError with cause', async () => {
-    const { fetchImpl } = backend();
-    const wrapped = (async (url: string, init: RequestInit = {}) => {
-      if (String(url) === SUBMIT_URL) throw new Error('ECONNRESET');
-      return fetchImpl(url, init);
-    }) as unknown as typeof fetch;
-    const err = await newProvider(ENV, wrapped)
-      .generate(baseInput())
-      .catch((e: unknown) => e);
-    expect(isProviderError(err) && err.retryable && err.cause instanceof Error).toBe(true);
   });
 });

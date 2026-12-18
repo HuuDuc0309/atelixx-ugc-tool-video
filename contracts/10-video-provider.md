@@ -2,71 +2,120 @@
 
 Chỉ **api** dùng (`@ugc/providers`). Key model video chỉ có trong env của api.
 
-## Interface
+## Interface (CONTRACT_VERSION = 2)
+
+`VideoModelInfo` giữ các field selector cũ (`durations`, `aspectRatios`, `minRefImages`,
+`maxRefImages`) để template hiện tại không vỡ, đồng thời thêm catalog metadata:
 
 ```ts
-export type VideoModelInfo = {
-  provider: 'gemini' | 'higgsfield';
+type NullableMediaLimit = {
+  minCount: number | null;
+  maxCount: number | null;
+  formats: string[] | null;
+  mimeTypes: string[] | null;
+  maxSizeMb: number | null;
+  minDurationSec: number | null;
+  maxDurationSec: number | null;
+  totalMaxDurationSec: number | null;
+  resolutions: string[] | null;
+  notes: string[];
+};
+
+type VideoModelInfo = {
+  provider: 'gemini' | 'higgsfield' | 'sandbase';
   model: string;
   label: string;
-  durations: number[] | { min: number; max: number };   // giây, số nguyên
+  inputMode: 'reference-to-video';
+
+  // Giới hạn app thực sự hỗ trợ, dùng bởi template/model selector.
+  durations: number[] | { min: number; max: number };
   aspectRatios: ('9:16' | '16:9')[];
-  maxRefImages: number;
   minRefImages: number;
+  maxRefImages: number;
+
+  prompt: { required: boolean; minChars: number | null; maxChars: number | null };
+  inputs: {
+    images: NullableMediaLimit;
+    videos: NullableMediaLimit;
+    audio: NullableMediaLimit;
+  };
+  output: {
+    durations: number[] | { min: number; max: number } | null;
+    aspectRatios: string[] | null;
+    resolutions: string[] | null;
+    fps: number[] | null;
+    audio: boolean | null;
+    maxOutputs: number | null;
+    notes: string[];
+  };
+  pricing: {
+    provider: {
+      formula: string | null;
+      rates: { amount: number; currency: string; unit: string; conditions: Record<string, string | number | boolean> }[] | null;
+      notes: string[];
+    };
+    internal: {
+      unit: 'credit'; formula: 'perSec * durationSec'; perSec: number | null; env: 'VIDEO_PRICING';
+    };
+  };
+  requiredEnv: string[][];       // mỗi inner array là 1 phương án env đầy đủ
+  sourceUrl: string;
+  notes: string[];
+  available: boolean;            // false = catalog-only, không được gọi paid API
+  unavailableReason: string | null;
 };
-
-export type GenerateVideoInput = {
-  model: string;
-  prompt: string;
-  referenceImages: { id: string; mime: string; data: Buffer }[];
-  durationSec: number;
-  aspectRatio: '9:16' | '16:9';
-  signal?: AbortSignal;
-};
-
-export type GenerateVideoOutput = {
-  data: Buffer;
-  mime: 'video/mp4';
-  durationSec: number | null;     // đo bằng ffprobe nếu có
-  providerJobId: string | null;
-};
-
-export interface VideoProvider {
-  id: 'gemini' | 'higgsfield';
-  models(): VideoModelInfo[];
-  isConfigured(): boolean;        // đủ env key
-  generate(input: GenerateVideoInput): Promise<GenerateVideoOutput>;
-}
-
-export class ProviderError extends Error {
-  constructor(message: string, public code: 'PROVIDER_ERROR' | 'TIMEOUT' | 'INVALID_PARAMS', public retryable: boolean) { super(message); }
-}
-
-export function getVideoProvider(id: 'gemini' | 'higgsfield'): VideoProvider;
-export function listVideoModels(): (VideoModelInfo & { configured: boolean })[];
-export function estimateCost(provider: string, model: string, durationSec: number): number;  // từ env VIDEO_PRICING
 ```
 
-## Adapters M1
+- `null` nghĩa là **not documented/unknown**, không dùng `0` để giả dữ liệu.
+- `AdminVideoModelDto = VideoModelInfo & { configured: boolean }`.
+- `configured = available && adapter có đủ env`; không trả giá trị secret.
+- `pricing.provider` là giá công khai của nhà cung cấp. `pricing.internal` là credit app, lấy
+  `VIDEO_PRICING`; tuyệt đối không trộn hai lớp.
 
-| Provider | Model | Kiểu | Duration | Aspect | Ảnh tham chiếu | Tham khảo repo cũ |
-|---|---|---|---|---|---|---|
-| `gemini` | `gemini-omni-1.1-flash` | reference-to-video (Vertex AI / Gemini API) | 3–10s nguyên | 9:16, 16:9 | 1–6 (≥1 bắt buộc) | `apps/worker/src/providers/vertex-agent-video.ts` |
-| `higgsfield` | Wan 3 `…/reference-to-video` | reference-to-video (ảnh qua `image_urls`) | 2–30s nguyên | 9:16, 16:9 | 1–6 | `apps/worker/src/providers/higgsfield-video.ts` |
+Các type generate/interface/error giữ nguyên contract v1. `listVideoModels()` trả metadata +
+`configured`; `estimateCost()` vẫn là `perSec × durationSec` credit nội bộ.
 
-- Con số giới hạn ở trên lấy từ code cũ — adapter phải đọc lại tài liệu provider khi implement và cập nhật `models()` nếu khác.
-- Ảnh gửi đi: resize cạnh dài ≤ 2048px, JPEG (nền trắng nếu PNG trong suốt).
-- Timeout 1 lần gọi: 15 phút. Poll trạng thái provider nếu là job async.
-- Lỗi mạng/5xx/timeout → `retryable: true`; lỗi 4xx/nội dung bị chặn → `retryable: false`.
+## Catalog đã xác minh
 
-## Pricing (env `VIDEO_PRICING`, JSON)
+| Provider/model | Prompt | Input docs | Output docs | Giá provider | Trạng thái app |
+|---|---|---|---|---|---|
+| `higgsfield:alibaba/wan-3.0/reference-to-video` | bắt buộc; min/max `null` | ảnh count/format/size `null`; video ≤5, 1–30s, tổng ≤30s; audio ≤5 WAV/MP3, tổng ≤30s | 2–30s; 480p/720p/1080p; 16:9,4:3,1:1,3:4,9:16,adaptive; fps/output count `null`; audio có | `null` — docs không công bố | adapter chạy; app 1–6 ảnh, 720p, 9:16/16:9, audio off |
+| `higgsfield:alibaba/happy-wan/reference-to-video` | 1–25.000 ký tự | ảnh 1–50; video 1–10 tổng ≤45s; audio 1–10; MIME/size/resolution `null`; ít nhất một media array | 2–45s; 480p/720p/1080p; auto,21:9,16:9,4:3,1:1,3:4,9:16; audio có; fps/output count `null` | `(input video sec + output sec) × rate`: $0.05/$0.10/$0.20 theo 480p/720p/1080p | adapter chạy; app gửi ảnh, 1080p, 9:16/16:9, audio off |
+| `sandbase:sandai/magi-2/reference-to-video` | 1–15.000 ký tự | ảnh ≤10; video ≤5 MP4/MOV, 2–30s, tổng ≤30s, ≤200MB; audio ≤5 WAV/MP3, 2–30s, tổng ≤30s, ≤15MB; ảnh size `null` vì docs mâu thuẫn 20MiB/30MB | 4–30s, 1080p, 25fps, audio native, 21:9/16:9/4:3/1:1/3:4/9:16; output count `null` | $0.08/output-second; audio gồm trong giá | **catalog-only**: request hợp lệ vẫn 403 `model_unavailable`, không có request_id/charge |
+
+Nguồn canonical:
+- `https://open.higgsfield.ai/models/alibaba/wan-3.0/reference-to-video/api-reference`
+- `https://open.higgsfield.ai/models/alibaba/happy-wan/reference-to-video/api-reference`
+- `https://www.sandbase.ai/models/sandai/magi-2/reference-to-video`
+
+### MAGI-2 blocker
+
+- SandBase public docs công bố `POST /v1/run`, `GET /v1/run/:id`, Bearer key và model
+  `sandai/magi-2/reference-to-video`.
+- Higgsfield docs/network công bố path `sand/magi-2/reference-to-video`.
+- Probe cùng key: Wan control trả `400 prompt is required` (auth hợp lệ); MAGI-2 request hợp lệ 5s
+  với ảnh upload thành công trả `403 {"detail":"model_unavailable"}` trước khi tạo `request_id`.
+- Vì account chưa có entitlement, registry không gọi paid request; Admin vẫn thấy capability + blocker.
+
+## Higgsfield protocol chung
+
+- Auth submit/poll: `Authorization: Key KEY_ID:KEY_SECRET`.
+- Upload ảnh: `POST /files/generate-upload-url` với `hf-api-key`/`hf-secret`, sau đó PUT đúng
+  `upload_headers` được trả về.
+- Submit `POST /<model-path>`, poll `GET /requests/<request_id>/status`, terminal:
+  `completed`, `failed`, `nsfw`, `canceled`; success download `video.url`.
+- Validate model/prompt/duration/aspect/image count **trước** resize/upload/submit.
+- Timeout 15 phút. Mạng/5xx/429/timeout retryable; 4xx/content filter/config không retryable.
+
+## Pricing nội bộ
 
 ```json
-{ "gemini:gemini-omni-1.1-flash": { "perSec": 100 },
-  "higgsfield:<model-id>": { "perSec": 80 } }
+{
+  "gemini:gemini-omni-1.1-flash": { "perSec": 100 },
+  "higgsfield:alibaba/wan-3.0/reference-to-video": { "perSec": 80 },
+  "higgsfield:alibaba/happy-wan/reference-to-video": { "perSec": 200 }
+}
 ```
-`estimateCost = perSec × durationSec` (credit nội bộ, không phải USD). Model không có giá → không cho gen (`400 INVALID_PARAMS`).
 
-## Thêm model mới (sau M1)
-
-1 file adapter mới + đăng ký trong `getVideoProvider` + thêm `VideoProviderId` (contract-change) + giá trong `VIDEO_PRICING`. Không sửa api/agent.
+Model không có internal pricing → không cho gen (`400 INVALID_PARAMS`). MAGI-2 không thêm pricing
+nội bộ khi còn catalog-only.

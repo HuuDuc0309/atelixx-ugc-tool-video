@@ -68,7 +68,7 @@ const TemplateSchema = z.object({
 
 **Refine khi lưu (api trả `422 TEMPLATE_INVALID`):**
 - `key` không trùng trong cùng template; tổng `imageSlots[].max` ≤ `MAX_REF_IMAGES`.
-- `video.provider/model` có trong danh sách adapter; `durationSec`, `aspectRatio` nằm trong giới hạn model (`10-video-provider.md`).
+- `video.provider/model` có trong catalog, `available=true`; `durationSec`, `aspectRatio` nằm trong giới hạn app của model (`10-video-provider.md`). Model catalog-only vẫn hiện Admin nhưng không lưu được vào template chạy thật.
 - `instructionsFile` tồn tại; mọi `skills`/`rules` tồn tại.
 
 ## Phần khách thấy vs phần nội bộ

@@ -18,7 +18,8 @@ export function createAdminRoutes(ctx: ApiContext): FastifyPluginAsync {
   const admin = createWorkspaceAdmin({
     workspace: ctx.workspace,
     repos: ctx.repos,
-    listVideoModels,
+    // Internal credit rates come from the parsed api config (env VIDEO_PRICING).
+    listVideoModels: () => listVideoModels(ctx.config.VIDEO_PRICING),
     router: {
       baseUrl: ctx.config.ROUTER_INTERNAL_URL,
       apiKey: ctx.config.ROUTER_API_KEY,

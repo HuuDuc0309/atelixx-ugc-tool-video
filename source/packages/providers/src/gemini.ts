@@ -20,8 +20,9 @@ import {
   type VideoProvider,
 } from './types.js';
 import { sleep, throwIfAborted } from './util.js';
+import { cloneModelInfo, GEMINI_MODEL, GEMINI_MODEL_INFO } from './catalog.js';
 
-export const GEMINI_MODEL = 'gemini-omni-1.1-flash';
+export { GEMINI_MODEL };
 export const GEMINI_RESOLUTION = '720p';
 export const GEMINI_POLL_INTERVAL_MS = 5_000;
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
@@ -31,17 +32,7 @@ const REQUEST_TIMEOUT_MS = 60_000;
 /** Video download timeout when the interaction returns a uri instead of inline base64. */
 const DOWNLOAD_TIMEOUT_MS = 120_000;
 
-const MODELS: readonly VideoModelInfo[] = [
-  {
-    provider: 'gemini',
-    model: GEMINI_MODEL,
-    label: 'Gemini Omni 1.1 Flash',
-    durations: { min: 3, max: 10 },
-    aspectRatios: ['9:16', '16:9'],
-    maxRefImages: 6,
-    minRefImages: 1,
-  },
-];
+const MODELS: readonly VideoModelInfo[] = [GEMINI_MODEL_INFO];
 
 export type GeminiAuth =
   | { kind: 'api-key'; apiKey: string; baseUrl: string }
@@ -131,7 +122,7 @@ export class GeminiVideoProvider implements VideoProvider {
   }
 
   models(): VideoModelInfo[] {
-    return MODELS.map((m) => ({ ...m }));
+    return MODELS.map(cloneModelInfo);
   }
 
   isConfigured(): boolean {

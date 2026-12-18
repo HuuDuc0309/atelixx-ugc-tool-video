@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   CreateTemplateResSchema,
+  defineVideoModelInfo,
   FileHistoryResSchema,
   GenerationDetailDtoSchema,
   GenerationSchema,
@@ -51,13 +52,15 @@ const PNG_BYTES = Buffer.from('fake-png');
 
 const VIDEO_MODELS = [
   {
-    provider: 'gemini' as const,
-    model: 'gemini-omni-1.1-flash',
-    label: 'Gemini Omni',
-    durations: { min: 3, max: 10 },
-    aspectRatios: ['9:16', '16:9'] as ('9:16' | '16:9')[],
-    maxRefImages: 6,
-    minRefImages: 1,
+    ...defineVideoModelInfo({
+      provider: 'gemini',
+      model: 'gemini-omni-1.1-flash',
+      label: 'Gemini Omni',
+      durations: { min: 3, max: 10 },
+      aspectRatios: ['9:16', '16:9'],
+      maxRefImages: 6,
+      minRefImages: 1,
+    }),
     configured: true,
   },
 ];
@@ -656,6 +659,16 @@ describe('models, generations, credit', () => {
     // Adapters without env keys still list their models, flagged `configured: false`.
     expect(models.length).toBeGreaterThan(0);
     expect(models[0]).toMatchObject({ provider: expect.any(String), configured: expect.any(Boolean) });
+    // Catalog metadata is exposed: Happy Wan limits/pricing and MAGI-2 as unavailable.
+    const happy = models.find((m) => m.model === 'alibaba/happy-wan/reference-to-video');
+    expect(happy).toMatchObject({
+      prompt: { maxChars: 25_000 },
+      pricing: { provider: { rates: expect.any(Array) } },
+    });
+    expect(models.find((m) => m.provider === 'sandbase')).toMatchObject({
+      available: false,
+      configured: false,
+    });
   });
 
   it('lists generations with resolved reference slots and returns the detail', async () => {

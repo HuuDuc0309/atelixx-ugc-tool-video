@@ -13,6 +13,13 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { checkVideoParams, type VideoProviderId } from '@ugc/core';
 import { ProviderError } from './errors.js';
+import {
+  GEMINI_MODEL_INFO,
+  HAPPY_WAN_MODEL_INFO,
+  MAGI2_MODEL_INFO,
+  WAN_MODEL_INFO,
+  cloneModelInfo,
+} from './catalog.js';
 import type {
   GenerateVideoInput,
   GenerateVideoOutput,
@@ -29,30 +36,14 @@ export const FAKE_SAMPLE_PATH = fileURLToPath(new URL('../assets/sample.mp4', im
 /** Real duration of assets/sample.mp4 (2s, 180x320, H.264, no audio). */
 export const FAKE_SAMPLE_DURATION_SEC = 2;
 
-/** Default model list per provider when no real adapter is registered (mirrors contract 10). */
+/** Default model list per provider when no real adapter is registered (mirrors the catalog). */
 export const DEFAULT_FAKE_MODELS: Readonly<Record<VideoProviderId, VideoModelInfo[]>> = {
-  gemini: [
-    {
-      provider: 'gemini',
-      model: 'gemini-omni-1.1-flash',
-      label: 'Gemini Omni 1.1 Flash (fake)',
-      durations: { min: 3, max: 10 },
-      aspectRatios: ['9:16', '16:9'],
-      maxRefImages: 6,
-      minRefImages: 1,
-    },
-  ],
+  gemini: [{ ...cloneModelInfo(GEMINI_MODEL_INFO), label: 'Gemini Omni 1.1 Flash (fake)' }],
   higgsfield: [
-    {
-      provider: 'higgsfield',
-      model: 'alibaba/wan-3.0/reference-to-video',
-      label: 'Wan 3 reference-to-video (fake)',
-      durations: { min: 2, max: 30 },
-      aspectRatios: ['9:16', '16:9'],
-      maxRefImages: 6,
-      minRefImages: 1,
-    },
+    { ...cloneModelInfo(WAN_MODEL_INFO), label: 'Wan 3 reference-to-video (fake)' },
+    { ...cloneModelInfo(HAPPY_WAN_MODEL_INFO), label: 'Happy Wan reference-to-video (fake)' },
   ],
+  sandbase: [{ ...cloneModelInfo(MAGI2_MODEL_INFO), label: 'MAGI-2 reference-to-video (fake)' }],
 };
 
 export type FakeVideoProviderOptions = {
@@ -92,12 +83,12 @@ export class FakeVideoProvider implements VideoProvider {
 
   constructor(opts: FakeVideoProviderOptions = {}) {
     this.id = opts.id ?? 'gemini';
-    this.modelList = (opts.models ?? DEFAULT_FAKE_MODELS[this.id]).map((m) => ({ ...m }));
+    this.modelList = (opts.models ?? DEFAULT_FAKE_MODELS[this.id]).map(cloneModelInfo);
     this.opts = opts;
   }
 
   models(): VideoModelInfo[] {
-    return this.modelList.map((m) => ({ ...m }));
+    return this.modelList.map(cloneModelInfo);
   }
 
   isConfigured(): boolean {
@@ -114,11 +105,16 @@ export class FakeVideoProvider implements VideoProvider {
     if (!model) {
       throw new ProviderError(`unknown model ${this.id}/${input.model}`, 'INVALID_PARAMS', false);
     }
-    const problems = checkVideoParams(model, {
-      durationSec: input.durationSec,
-      aspectRatio: input.aspectRatio,
-      refImageCount: input.referenceImages.length,
-    });
+    // Catalog-only models stay unavailable in fake mode too (listVideoModels reports
+    // configured=false), so the api rejects them before this point; only validate params here.
+    const problems = checkVideoParams(
+      { ...model, available: true, unavailableReason: null },
+      {
+        durationSec: input.durationSec,
+        aspectRatio: input.aspectRatio,
+        refImageCount: input.referenceImages.length,
+      },
+    );
     if (input.prompt.trim() === '') problems.push('prompt is empty');
     if (problems.length > 0) {
       throw new ProviderError(problems.join('; '), 'INVALID_PARAMS', false);

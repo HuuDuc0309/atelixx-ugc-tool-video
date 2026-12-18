@@ -1,5 +1,6 @@
 // Mock fixtures for NEXT_PUBLIC_USE_MOCK=1. Shapes follow @ugc/core DTOs exactly.
 // Hex colors below only live inside generated placeholder images (not UI styling).
+import { defineVideoModelInfo } from '@ugc/core';
 import type {
   AdminTemplateDto,
   AdminVideoModelDto,
@@ -130,23 +131,27 @@ export const mockLlmModels: LlmModelDto[] = [
 
 export const mockVideoModels: AdminVideoModelDto[] = [
   {
-    provider: 'gemini',
-    model: 'veo-omni',
-    label: 'Gemini Omni',
-    durations: [4, 6, 8],
-    aspectRatios: ['9:16', '16:9'],
-    maxRefImages: 3,
-    minRefImages: 1,
+    ...defineVideoModelInfo({
+      provider: 'gemini',
+      model: 'veo-omni',
+      label: 'Gemini Omni',
+      durations: [4, 6, 8],
+      aspectRatios: ['9:16', '16:9'],
+      maxRefImages: 3,
+      minRefImages: 1,
+    }),
     configured: true,
   },
   {
-    provider: 'higgsfield',
-    model: 'wan-3',
-    label: 'Higgsfield Wan 3',
-    durations: { min: 3, max: 10 },
-    aspectRatios: ['9:16', '16:9'],
-    maxRefImages: 4,
-    minRefImages: 1,
+    ...defineVideoModelInfo({
+      provider: 'higgsfield',
+      model: 'wan-3',
+      label: 'Higgsfield Wan 3',
+      durations: { min: 3, max: 10 },
+      aspectRatios: ['9:16', '16:9'],
+      maxRefImages: 4,
+      minRefImages: 1,
+    }),
     configured: false,
   },
 ];
