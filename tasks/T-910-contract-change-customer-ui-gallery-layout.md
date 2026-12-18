@@ -4,11 +4,12 @@ title: "Contract-change: refactor bố cục UI khách — sidebar dọc, lướ
 phase: P1
 track: web
 type: contract-change
-status: todo
-assignee:
+status: in_progress
+assignee: subagent (opus)
 depends_on: [T-909]
 contracts: [01-template, 05-rest-api-admin, 13-ui-ux]
 estimate: 8h
+started: 2026-12-18
 ---
 
 ## Mục tiêu
