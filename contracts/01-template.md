@@ -8,7 +8,8 @@ source/apps/agent-service/work_space/
 ├─ templates/<slug>/
 │  ├─ template.json                  # bắt buộc
 │  ├─ instructions.md                # bắt buộc — hướng dẫn agent viết master prompt
-│  └─ cover.jpg|png|webp             # tuỳ chọn
+│  ├─ cover.jpg|png|webp             # tuỳ chọn — poster trên card (v4: giữ nguyên)
+│  └─ preview.mp4|webm               # tuỳ chọn (v4) — video mẫu phát khi hover/mở modal
 ├─ .claude/skills/<name>/SKILL.md    # skill agent nạp (settingSources: ['project'])
 ├─ rules/*.md                        # rule chung (nhãn, điều cấm…)
 └─ .versions/<ISO-ts>/<path>         # backup tự tạo khi Admin lưu (không commit)
@@ -16,7 +17,7 @@ source/apps/agent-service/work_space/
 
 - `slug`: `^[a-z0-9][a-z0-9-]{1,48}$`, trùng tên thư mục.
 - Quyền: **api** đọc/ghi (Admin), **agent-service** chỉ đọc (mount `:ro`).
-- Mọi path Admin gửi lên phải nằm trong `work_space/` (chặn `..`, path tuyệt đối, symlink) và chỉ cho đuôi `.json`, `.md`, `.jpg`, `.png`, `.webp`.
+- Mọi path Admin gửi lên phải nằm trong `work_space/` (chặn `..`, path tuyệt đối, symlink) và chỉ cho đuôi `.json`, `.md`, `.jpg`, `.png`, `.webp`, `.mp4`, `.webm` (v4: 2 đuôi video cho `preview`).
 
 ## `template.json` (zod: `TemplateSchema`)
 
@@ -43,6 +44,7 @@ const TemplateSchema = z.object({
   name: z.string().min(1).max(80),
   description: z.string().max(300).default(''),
   cover: z.string().optional(),               // tên file trong thư mục template
+  preview: z.string().optional(),             // v4: tên file video (.mp4/.webm) trong thư mục template; thiếu = card chỉ hiện cover
   enabled: z.boolean().default(true),         // false → ẩn khỏi màn khách
   order: z.number().int().default(0),         // sắp xếp hiển thị
   inputSchema: z.object({
@@ -77,13 +79,15 @@ const TemplateSchema = z.object({
 
 | Phần | Field | Trả ra màn khách? |
 |---|---|---|
-| Hiển thị | `slug`, `name`, `description`, `cover`, `inputSchema` | ✅ (`PublicTemplateDto`) |
+| Hiển thị | `slug`, `name`, `description`, `cover`, `preview`, `inputSchema` | ✅ (`PublicTemplateDto`) |
 | Nội bộ | `video`, `agent`, `instructionsFile`, `skills`, `rules`, `enabled`, `order` | ❌ chỉ Admin + agent |
 
 ```ts
 type PublicTemplateDto = {
   slug: string; name: string; description: string;
   coverUrl: string | null;                    // /api/templates/:slug/cover
+  previewUrl: string | null;                  // v4: /api/templates/:slug/preview (HTTP Range) — null nếu không có preview
+  previewDurationSec: number | null;          // v4: = video.params.durationSec, chỉ có khi có preview (badge "0:08" trên card)
   inputSchema: Template['inputSchema'];
 };
 ```

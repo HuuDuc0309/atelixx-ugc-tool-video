@@ -36,6 +36,12 @@ export function createPublicRoutes(ctx: ApiContext): FastifyPluginAsync {
       return sendWorkspaceFile(reply, file);
     });
 
+    // Preview video: HTTP Range so the browser can start playing / seek without the whole file.
+    app.get('/templates/:slug/preview', async (req, reply) => {
+      const file = await projects.getTemplatePreview(pathParam(req, 'slug'));
+      return sendWorkspaceFile(reply, file, req.headers.range);
+    });
+
     app.post('/projects', async (req, reply) => {
       const result = await projects.createProject(req.body);
       return reply.status(201).send(result);

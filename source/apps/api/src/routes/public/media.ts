@@ -1,6 +1,6 @@
 // Binary responses for the public API (contracts/03-storage.md, 04-rest-api-public.md):
-// template cover (file from work_space), reference image and video (streamed from MinIO).
-// Video supports a single `Range: bytes=…` → 206 so the browser <video> can seek.
+// template cover + preview video (files from work_space), reference image and video (streamed
+// from MinIO). Videos (project video, template preview) support a single `Range: bytes=…` → 206 so the browser <video> can seek.
 import { createReadStream } from 'node:fs';
 import { AppError, buildErrorBody } from '@ugc/core';
 import type { Storage } from '@ugc/shared';
@@ -83,17 +83,39 @@ export async function sendStorageObject(
   return reply.status(206).send(await storage.getRange(object.key, range.start, range.end));
 }
 
-/** Stream a file from work_space (template cover). */
+/**
+ * Stream a file from work_space (template cover / preview video). With `rangeHeader` a single
+ * `bytes=` range is served as 206 so a <video> can seek (T-910); without it → 200 full file.
+ */
 export async function sendWorkspaceFile(
   reply: FastifyReply,
   file: { path: string; mime: string; size: number },
+  rangeHeader?: string,
 ): Promise<FastifyReply> {
-  return reply
+  let range: ByteRange | null;
+  try {
+    range = parseRange(rangeHeader, file.size);
+  } catch (err) {
+    if (err instanceof RangeUnsatisfiable) return sendRangeUnsatisfiable(reply, file.size);
+    throw err;
+  }
+
+  reply
     .header('content-type', file.mime)
-    .header('content-length', String(file.size))
-    .header('cache-control', 'public, max-age=300')
-    .status(200)
-    .send(createReadStream(file.path));
+    .header('accept-ranges', 'bytes')
+    .header('cache-control', 'public, max-age=300');
+
+  if (!range) {
+    return reply
+      .header('content-length', String(file.size))
+      .status(200)
+      .send(createReadStream(file.path));
+  }
+  return reply
+    .header('content-range', `bytes ${range.start}-${range.end}/${file.size}`)
+    .header('content-length', String(range.end - range.start + 1))
+    .status(206)
+    .send(createReadStream(file.path, { start: range.start, end: range.end }));
 }
 
 /** Path params that must be UUIDs are validated by the repositories (missing → NOT_FOUND). */

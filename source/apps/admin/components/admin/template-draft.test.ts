@@ -60,6 +60,7 @@ describe('template-draft — serialization', () => {
       max: 2,
     });
     expect('cover' in parsed).toBe(false);
+    expect('preview' in parsed).toBe(false);
     expect(toTemplateJson(draft())).toBe(json);
   });
 

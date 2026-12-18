@@ -1,81 +1,35 @@
 'use client';
 
-// Project screen (T-042): draft form → submit → SSE status → video / error.
+// Project screen: status / result only (T-910). The input form lives in the template modal on
+// the home screen; a project that was never submitted (old draft) is sent back there.
 // The snapshot from GET /api/projects/:id seeds the screen (reload mid-run keeps the progress
 // and the submitted input); the stream resumes with ?after=<lastEventSeq>.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { ChevronLeft } from 'lucide-react';
 import type { GetProjectRes } from '@ugc/core';
 import { StatusView } from '@/components/ui/status-view';
-import { ProjectForm } from '@/components/project/project-form';
-import {
-  emptyProjectInput,
-  inputFromSnapshot,
-  sanitizeInput,
-  type ProjectInput,
-} from '@/components/project/project-input';
+import { inputFromSnapshot } from '@/components/project/project-input';
 import { ProjectCompleted, ProjectFailed, ProjectRunning } from '@/components/project/project-status';
 import { api, mediaUrl } from '@/lib/api';
-import { errorMessage, isApiError } from '@/lib/api-error';
+import { errorMessage } from '@/lib/api-error';
 import { useProjectEvents } from '@/lib/use-project-events';
-
-/** Blob URLs for picked files, revoked when the page unmounts. */
-function usePickedImageUrls() {
-  const urls = useRef<Set<string>>(new Set());
-  useEffect(
-    () => () => {
-      for (const url of urls.current) URL.revokeObjectURL(url);
-      urls.current.clear();
-    },
-    [],
-  );
-  return (file: File) => {
-    const url = URL.createObjectURL(file);
-    urls.current.add(url);
-    return url;
-  };
-}
 
 function ProjectScreen({ snapshot }: { snapshot: GetProjectRes }) {
   const router = useRouter();
-  const { state, loading, loadError, reload, markSubmitted } = useProjectEvents(
-    snapshot.project.id,
-    snapshot,
-  );
-  const imageUrl = usePickedImageUrls();
-
-  const [input, setInput] = useState<ProjectInput>(() =>
-    snapshot.project.status === 'draft' ? emptyProjectInput : inputFromSnapshot(snapshot),
-  );
-  const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const { state, loading, loadError, reload } = useProjectEvents(snapshot.project.id, snapshot);
+  // What the customer submitted, shown back above the status (images come from the server).
+  const input = useMemo(() => inputFromSnapshot(snapshot), [snapshot]);
 
   const newProject = () => router.push('/');
+  const isDraft = !loading && !loadError && !state.locked && state.phase === 'idle';
+  const templateSlug = snapshot.project.templateSlug;
 
-  async function submit() {
-    const clean = sanitizeInput(input, snapshot);
-    setSubmitting(true);
-    setSubmitError(null);
-    try {
-      const { runId } = await api.submitProject(snapshot.project.id, {
-        inputValues: clean.inputValues,
-        note: clean.note,
-        images: clean.images.flatMap((image) =>
-          image.file ? [{ slot: image.slot, file: image.file }] : [],
-        ),
-      });
-      setInput(clean);
-      markSubmitted(runId);
-    } catch (err) {
-      setSubmitError(errorMessage(err));
-      // 409: another tab already submitted → pick up the real state instead of retrying.
-      if (isApiError(err) && err.code === 'PROJECT_LOCKED') reload();
-    } finally {
-      setSubmitting(false);
-    }
-  }
+  // Never submitted → open the template modal on the home screen instead of a form here.
+  useEffect(() => {
+    if (isDraft) router.replace(`/?mau=${encodeURIComponent(templateSlug)}`);
+  }, [isDraft, router, templateSlug]);
 
   if (loadError) {
     return (
@@ -89,9 +43,9 @@ function ProjectScreen({ snapshot }: { snapshot: GetProjectRes }) {
       />
     );
   }
-  if (loading) return <StatusView tone="running" title="Đang mở…" />;
+  if (loading || isDraft) return <StatusView tone="running" title="Đang mở…" />;
 
-  const { phase, locked, video, error, assistantMessages } = state;
+  const { phase, video, error, assistantMessages } = state;
   const videoUrl = mediaUrl(video?.videoUrl);
 
   if (phase === 'video' && videoUrl) {
@@ -106,23 +60,7 @@ function ProjectScreen({ snapshot }: { snapshot: GetProjectRes }) {
   if (phase === 'error') {
     return <ProjectFailed message={error?.message ?? 'Chưa tạo được video. Thử lại sau.'} onNewProject={newProject} />;
   }
-  if (locked || phase === 'running') {
-    // `input` holds the submitted content: initialized from the snapshot on reload, replaced
-    // by the cleaned values right after a successful submit.
-    return <ProjectRunning state={state} input={input} />;
-  }
-
-  return (
-    <ProjectForm
-      snapshot={snapshot}
-      input={input}
-      onChange={setInput}
-      onSubmit={() => void submit()}
-      busy={submitting}
-      error={submitError}
-      imageUrl={imageUrl}
-    />
-  );
+  return <ProjectRunning state={state} input={input} />;
 }
 
 export default function ProjectPage() {

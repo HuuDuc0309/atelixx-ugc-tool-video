@@ -475,6 +475,47 @@ describe('files read/write/delete/history/restore', () => {
     expect(versions).toEqual([]);
   });
 
+  it('uploads a template preview video (mp4), streams it with Range, and rejects a mismatched mime', async () => {
+    const { app } = makeApp();
+    const boundary = '----ugc-admin-boundary';
+    const VIDEO_BYTES = Buffer.from('0123456789abcdefghij');
+    const body = (mime: string) =>
+      Buffer.concat([
+        Buffer.from(
+          `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="preview.mp4"\r\nContent-Type: ${mime}\r\n\r\n`,
+        ),
+        VIDEO_BYTES,
+        Buffer.from(`\r\n--${boundary}--\r\n`),
+      ]);
+    const headers = { 'content-type': `multipart/form-data; boundary=${boundary}` };
+    const url = `/api/admin/files?path=${encodeURIComponent('templates/empty/preview.mp4')}`;
+
+    const ok = await app.inject({ method: 'PUT', url, payload: body('video/mp4'), headers });
+    expect(ok.statusCode).toBe(200);
+    expect((await readFile(join(root, 'templates', 'empty', 'preview.mp4'))).equals(VIDEO_BYTES)).toBe(true);
+
+    const ranged = await app.inject({ method: 'GET', url, headers: { range: 'bytes=0-4' } });
+    expect(ranged.statusCode).toBe(206);
+    expect(ranged.headers['content-type']).toBe('video/mp4');
+    expect(ranged.rawPayload.toString()).toBe('01234');
+
+    // image mime on a video name, and a video mime on an image name, are both refused
+    const mismatch = await app.inject({ method: 'PUT', url, payload: body('image/png'), headers });
+    expect(mismatch.statusCode).toBe(400);
+    const wrongName = await app.inject({
+      method: 'PUT',
+      url: `/api/admin/files?path=${encodeURIComponent('templates/empty/cover.png')}`,
+      payload: body('video/mp4'),
+      headers,
+    });
+    expect(wrongName.statusCode).toBe(400);
+
+    // the preview is deletable (after a backup), like a cover
+    const del = await app.inject({ method: 'DELETE', url });
+    expect(del.statusCode).toBe(200);
+    expect(del.json().backupPath).not.toBe('');
+  });
+
   it('deletes only skills, rules and covers, always after a backup', async () => {
     const { app, versions } = makeApp();
     for (const path of ['templates/counter-promo/template.json', 'templates/counter-promo/instructions.md', 'config/agent.json']) {

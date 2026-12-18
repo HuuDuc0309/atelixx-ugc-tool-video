@@ -249,6 +249,26 @@ describe('template editor — input schema', () => {
   });
 });
 
+describe('template editor — preview video', () => {
+  it('uploads preview.mp4 and includes it in template.json after save', async () => {
+    await openEditor();
+    await openInstructions();
+    const input = screen.getByLabelText('Chọn video xem trước') as HTMLInputElement;
+    Object.defineProperty(input, 'files', {
+      value: [new File([new Uint8Array(10)], 'demo.MP4', { type: 'video/mp4' })],
+    });
+    fireEvent.change(input);
+    await waitFor(() => expect(api.admin.uploadFile).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.admin.uploadFile).mock.calls[0]![0]).toBe('review-cua-hang/preview.mp4');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Nội dung' }));
+    change('Tên mẫu', 'Review mới');
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
+    await waitFor(() => expect(api.admin.writeFile).toHaveBeenCalled());
+    expect(savedJson()).toMatchObject({ preview: 'preview.mp4' });
+  });
+});
+
 describe('template editor — cover', () => {
   it('uploads a cover and includes it in template.json after save', async () => {
     await openEditor();

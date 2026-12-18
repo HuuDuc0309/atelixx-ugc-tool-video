@@ -29,14 +29,14 @@ describe('sanitizeInput', () => {
       note: 'n'.repeat(1000),
       images: [],
     };
-    const clean = sanitizeInput(raw, counterPromoSnapshot);
+    const clean = sanitizeInput(raw, counterPromoSnapshot.template);
     expect(Object.keys(clean.inputValues)).toEqual(['storeName', 'deal']);
     expect(clean.inputValues.storeName).toHaveLength(60);
     expect(clean.note).toHaveLength(MAX_NOTE_CHARS);
   });
 
   it('empty input stays empty', () => {
-    expect(sanitizeInput(emptyProjectInput, counterPromoSnapshot)).toEqual({
+    expect(sanitizeInput(emptyProjectInput, counterPromoSnapshot.template)).toEqual({
       inputValues: { storeName: '', deal: '' },
       note: '',
       images: [],
@@ -52,6 +52,6 @@ describe('sanitizeInput', () => {
         { id: '2', slot: 'character', file: null, url: 'blob:2' },
       ],
     };
-    expect(submissionIssues(counterPromoSnapshot, raw)).toEqual([]);
+    expect(submissionIssues(counterPromoSnapshot.template, raw)).toEqual([]);
   });
 });

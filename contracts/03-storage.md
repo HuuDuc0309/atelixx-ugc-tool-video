@@ -19,6 +19,7 @@
 - Video: `GET /api/projects/:id/video` — api stream từ MinIO, hỗ trợ header `Range` (206) để `<video>` tua được; hoặc trả `302` tới presigned URL (chọn 1, mặc định: stream).
 - Ảnh tham chiếu: `GET /api/projects/:id/images/:imageId` — stream.
 - Cover template: `GET /api/templates/:slug/cover` — đọc từ `work_space`.
+- Preview template (v4): `GET /api/templates/:slug/preview` — đọc từ `work_space`, hỗ trợ `Range` (206).
 
 ## Ảnh gửi cho model video
 

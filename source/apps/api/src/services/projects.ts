@@ -64,6 +64,8 @@ export type ProjectsServiceDeps = {
 export type ProjectsService = {
   listTemplates(): Promise<ListTemplatesRes>;
   getTemplateCover(slug: string): Promise<{ path: string; mime: string; size: number }>;
+  /** T-910: preview video file of a template (404 when it has none). */
+  getTemplatePreview(slug: string): Promise<{ path: string; mime: string; size: number }>;
   createProject(body: unknown): Promise<CreateProjectRes>;
   listProjects(query: unknown): Promise<ListProjectsRes>;
   getProject(id: string): Promise<GetProjectRes>;
@@ -80,7 +82,13 @@ const IMAGE_EXT_MIME: Readonly<Record<string, string>> = {
   webp: 'image/webp',
 };
 
+const PREVIEW_EXT_MIME: Readonly<Record<string, string>> = {
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+};
+
 const COVER_NOT_FOUND = 'Mẫu video chưa có ảnh bìa.';
+const PREVIEW_NOT_FOUND = 'Mẫu video chưa có video xem trước.';
 
 /** Fields written by submit (validated with the core model before hitting Mongo). */
 const SubmitWriteSchema = ProjectSchema.pick({
@@ -150,9 +158,16 @@ function parseCursor(cursor: string): Date {
   return date;
 }
 
+function fileExt(fileName: string): string {
+  return fileName.slice(fileName.lastIndexOf('.') + 1).toLowerCase();
+}
+
 function coverMime(fileName: string): string | null {
-  const ext = fileName.slice(fileName.lastIndexOf('.') + 1).toLowerCase();
-  return IMAGE_EXT_MIME[ext] ?? null;
+  return IMAGE_EXT_MIME[fileExt(fileName)] ?? null;
+}
+
+function previewMime(fileName: string): string | null {
+  return PREVIEW_EXT_MIME[fileExt(fileName)] ?? null;
 }
 
 export function createProjectsService(deps: ProjectsServiceDeps): ProjectsService {
@@ -181,6 +196,25 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
         throw new AppError('NOT_FOUND', COVER_NOT_FOUND);
+      }
+      throw err;
+    }
+  }
+
+  async function getTemplatePreview(
+    slug: string,
+  ): Promise<{ path: string; mime: string; size: number }> {
+    const template = await workspace.getTemplate(slug);
+    if (!template.preview) throw new AppError('NOT_FOUND', PREVIEW_NOT_FOUND);
+    const mime = previewMime(template.preview);
+    if (!mime) throw new AppError('NOT_FOUND', PREVIEW_NOT_FOUND);
+    const rel = `templates/${template.slug}/${template.preview}`;
+    try {
+      const file = await workspace.statFile(rel);
+      return { path: file.path, mime, size: file.size };
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw new AppError('NOT_FOUND', PREVIEW_NOT_FOUND);
       }
       throw err;
     }
@@ -424,6 +458,7 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
   return {
     listTemplates,
     getTemplateCover,
+    getTemplatePreview,
     createProject,
     listProjects,
     getProject,

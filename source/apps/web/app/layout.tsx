@@ -1,8 +1,8 @@
-// Root layout: Be Vietnam Pro (vietnamese subset), tokens, header, toast provider.
+// Root layout: Be Vietnam Pro (vietnamese subset), tokens, left rail / bottom bar, toast provider.
 import type { Metadata, Viewport } from 'next';
 import { Be_Vietnam_Pro } from 'next/font/google';
 import type { ReactNode } from 'react';
-import { AppHeader } from '@/components/layout/app-header';
+import { AppRail } from '@/components/layout/app-rail';
 import { ToastProvider } from '@/components/ui/toast';
 import './globals.css';
 
@@ -29,8 +29,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="vi" className={beVietnamPro.variable}>
       <body className="min-h-dvh bg-bg text-text antialiased">
         <ToastProvider>
-          <AppHeader />
-          <main className="mx-auto w-full max-w-app px-4 pb-16 pt-6">{children}</main>
+          <AppRail />
+          <main className="min-h-dvh pb-24 pl-0 md:pb-10 md:pl-20">
+            <div className="mx-auto w-full max-w-app px-4 pt-6 md:px-8 md:pt-8">{children}</div>
+          </main>
         </ToastProvider>
       </body>
     </html>

@@ -1,8 +1,8 @@
-// Project form validation against the two sample templates (work_space/templates/*/template.json).
+// Template-modal form validation against the two sample templates (work_space/templates/*/template.json).
 // jsdom + @testing-library/react, no EventSource / network involved.
 // (No jest-dom in this workspace: assertions use plain DOM checks + manual cleanup.)
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import type { GetProjectRes } from '@ugc/core';
+import type { PublicTemplateDto } from '@ugc/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProjectForm, submissionIssues } from './project-form';
 import { emptyProjectInput, type ProjectInput } from './project-input';
@@ -10,11 +10,13 @@ import { emptyProjectInput, type ProjectInput } from './project-input';
 afterEach(cleanup);
 
 // Same inputSchema as work_space/templates/{counter-promo,simple-showcase}/template.json.
-const counterPromo: GetProjectRes['template'] = {
+const counterPromo: PublicTemplateDto = {
   slug: 'counter-promo',
   name: 'Video giới thiệu tại quầy',
   description: '',
   coverUrl: null,
+  previewUrl: null,
+  previewDurationSec: null,
   inputSchema: {
     textFields: [
       {
@@ -42,11 +44,13 @@ const counterPromo: GetProjectRes['template'] = {
   },
 };
 
-const simpleShowcase: GetProjectRes['template'] = {
+const simpleShowcase: PublicTemplateDto = {
   slug: 'simple-showcase',
   name: 'Video cận cảnh sản phẩm',
   description: '',
   coverUrl: null,
+  previewUrl: null,
+  previewDurationSec: null,
   inputSchema: {
     textFields: [
       {
@@ -66,34 +70,12 @@ function png(name: string, size = 1000): File {
   return new File([new Uint8Array(size)], name, { type: 'image/png' });
 }
 
-function snapshotOf(template: GetProjectRes['template']): GetProjectRes {
-  return {
-    project: {
-      id: 'p1',
-      title: template.name,
-      templateSlug: template.slug,
-      status: 'draft',
-      inputValues: {},
-      note: '',
-      referenceImages: [],
-      createdAt: '2026-12-17T09:00:00.000Z',
-      updatedAt: '2026-12-17T09:00:00.000Z',
-      completedAt: null,
-    },
-    template,
-    messages: [],
-    run: null,
-    result: null,
-    lastEventSeq: 0,
-  };
-}
-
-function renderForm(template: GetProjectRes['template'], input?: Partial<ProjectInput>, busy = false) {
+function renderForm(template: PublicTemplateDto, input?: Partial<ProjectInput>, busy = false) {
   const value: ProjectInput = { ...emptyProjectInput, ...input };
   const onChange = vi.fn();
   render(
     <ProjectForm
-      snapshot={snapshotOf(template)}
+      template={template}
       input={value}
       onChange={onChange}
       onSubmit={() => {}}
@@ -109,7 +91,7 @@ function renderForm(template: GetProjectRes['template'], input?: Partial<Project
 
 describe('submissionIssues (validateSubmission wrapper)', () => {
   it('counter-promo: missing storeName and both required slots → 3 issues', () => {
-    const issues = submissionIssues(snapshotOf(counterPromo), emptyProjectInput);
+    const issues = submissionIssues(counterPromo, emptyProjectInput);
     expect(issues.map((i) => i.field).sort()).toEqual([
       'images.character',
       'images.product',
@@ -126,7 +108,7 @@ describe('submissionIssues (validateSubmission wrapper)', () => {
         { id: '2', slot: 'character', file: png('b.png'), url: 'blob:2' },
       ],
     };
-    expect(submissionIssues(snapshotOf(counterPromo), input).map((i) => i.field)).toEqual([
+    expect(submissionIssues(counterPromo, input).map((i) => i.field)).toEqual([
       'inputValues.storeName',
     ]);
   });
@@ -140,11 +122,11 @@ describe('submissionIssues (validateSubmission wrapper)', () => {
         { id: '2', slot: 'character', file: png('b.png'), url: 'blob:2' },
       ],
     };
-    expect(submissionIssues(snapshotOf(counterPromo), input)).toHaveLength(1);
+    expect(submissionIssues(counterPromo, input)).toHaveLength(1);
   });
 
   it('simple-showcase: no text required — only the product image blocks submit', () => {
-    const issues = submissionIssues(snapshotOf(simpleShowcase), emptyProjectInput);
+    const issues = submissionIssues(simpleShowcase, emptyProjectInput);
     expect(issues.map((i) => i.field)).toEqual(['images.product']);
   });
 
@@ -154,7 +136,7 @@ describe('submissionIssues (validateSubmission wrapper)', () => {
       note: '',
       images: [{ id: '1', slot: 'product', file: png('a.png'), url: 'blob:1' }],
     };
-    const issues = submissionIssues(snapshotOf(simpleShowcase), input);
+    const issues = submissionIssues(simpleShowcase, input);
     expect(issues.map((i) => i.field)).toEqual(['inputValues.highlight']);
   });
 
@@ -170,7 +152,7 @@ describe('submissionIssues (validateSubmission wrapper)', () => {
         { id: '5', slot: 'character', file: png('5.png'), url: 'blob:5' },
       ],
     };
-    const issues = submissionIssues(snapshotOf(counterPromo), input);
+    const issues = submissionIssues(counterPromo, input);
     expect(issues.some((i) => i.field === 'images.product')).toBe(true);
   });
 
@@ -183,14 +165,14 @@ describe('submissionIssues (validateSubmission wrapper)', () => {
         { id: '2', slot: 'character', file: png('b.png'), url: 'blob:2' },
       ],
     };
-    expect(submissionIssues(snapshotOf(counterPromo), counterInput)).toHaveLength(0);
+    expect(submissionIssues(counterPromo, counterInput)).toHaveLength(0);
 
     const showcaseInput: ProjectInput = {
       inputValues: { highlight: 'hộp mới' },
       note: '',
       images: [{ id: '1', slot: 'product', file: png('a.png'), url: 'blob:1' }],
     };
-    expect(submissionIssues(snapshotOf(simpleShowcase), showcaseInput)).toHaveLength(0);
+    expect(submissionIssues(simpleShowcase, showcaseInput)).toHaveLength(0);
   });
 });
 
@@ -207,7 +189,7 @@ describe('ProjectForm', () => {
     expect(screen.getByLabelText('Ưu đãi muốn nói trong video')).toBeTruthy();
     expect(screen.getByPlaceholderText('Mô tả thêm (không bắt buộc)')).toBeTruthy();
 
-    const submit = screen.getByRole('button', { name: 'Gửi' }) as HTMLButtonElement;
+    const submit = screen.getByRole('button', { name: 'Tạo video' }) as HTMLButtonElement;
     expect(submit.disabled).toBe(true);
     expect(screen.getByText(/Còn thiếu/).textContent).toContain('Tên cửa hàng');
 
@@ -239,7 +221,7 @@ describe('ProjectForm', () => {
     expect(screen.queryByLabelText('Tên cửa hàng *')).toBeNull();
     // Slot label (group) + the "missing" message both mention the slot.
     expect(screen.getAllByText(/Ảnh sản phẩm/).length).toBeGreaterThan(0);
-    expect((screen.getByRole('button', { name: 'Gửi' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Tạo video' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('busy disables the main button and every field', () => {
@@ -248,7 +230,7 @@ describe('ProjectForm', () => {
       { images: [{ id: '1', slot: 'product', file: png('a.png'), url: 'blob:1' }] },
       true,
     );
-    expect((screen.getByRole('button', { name: 'Gửi' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Tạo video' }) as HTMLButtonElement).disabled).toBe(true);
     // Disabled via the <fieldset disabled> wrapper.
     expect(screen.getByLabelText('Điểm muốn làm nổi bật').matches(':disabled')).toBe(true);
   });
@@ -257,7 +239,7 @@ describe('ProjectForm', () => {
     const onSubmit = vi.fn();
     render(
       <ProjectForm
-        snapshot={snapshotOf(simpleShowcase)}
+        template={simpleShowcase}
         input={{ inputValues: {}, note: '', images: [{ id: '1', slot: 'product', file: png('a.png'), url: 'blob:1' }] }}
         onChange={() => {}}
         onSubmit={onSubmit}
@@ -266,7 +248,7 @@ describe('ProjectForm', () => {
         imageUrl={() => 'blob:x'}
       />,
     );
-    const submit = screen.getByRole('button', { name: 'Gửi' }) as HTMLButtonElement;
+    const submit = screen.getByRole('button', { name: 'Tạo video' }) as HTMLButtonElement;
     expect(submit.disabled).toBe(false);
     fireEvent.submit(submit.closest('form')!);
     expect(onSubmit).toHaveBeenCalledTimes(1);

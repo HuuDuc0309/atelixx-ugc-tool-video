@@ -35,6 +35,13 @@ export function formatCredit(balance: number): string {
   return `Còn ${n} lượt`;
 }
 
+/** "0:08" clock text for the sample-video badge / player time (no technical wording). */
+export function formatClock(seconds: number | null | undefined): string | null {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds < 0) return null;
+  const total = Math.round(seconds);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
+
 /** "8 giây" for template video duration badges. */
 export function formatDuration(seconds: number | null | undefined): string | null {
   if (!seconds || seconds <= 0) return null;

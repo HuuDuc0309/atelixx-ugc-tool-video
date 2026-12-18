@@ -41,6 +41,10 @@ type ProjectSummaryDto = Pick<ProjectDto, 'id' | 'title' | 'templateSlug' | 'sta
 ### `GET /api/templates/:slug/cover`
 - 200: file ảnh · 404 nếu không có.
 
+### `GET /api/templates/:slug/preview` (v4)
+- Video mẫu (`template.preview`, `video/mp4` | `video/webm`) đọc từ `work_space`. Hỗ trợ **một** `Range: bytes=…` → 206 + `Content-Range`; luôn có `Accept-Ranges: bytes`. Range không hợp lệ → 416.
+- 404 nếu template không có `preview`, file không còn, hoặc template không tồn tại. Web chỉ gọi khi `previewUrl != null`, và tải **lười** (khi hover / mở modal).
+
 ### `POST /api/projects`
 - Body: `{ templateSlug: string }`
 - 201: `{ project: ProjectDto }` (status `draft`) · 404 `NOT_FOUND` nếu template không tồn tại/disabled.

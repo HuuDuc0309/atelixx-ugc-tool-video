@@ -1,6 +1,11 @@
 // work_space file endpoints (contracts/05): tree, read (text or image), write (text or
 // multipart image), delete (skills/rules/covers only), history, restore.
-import { AppError, WorkspaceEntryPathQuerySchema, WorkspacePathQuerySchema } from '@ugc/core';
+import {
+  AppError,
+  MAX_PREVIEW_BYTES,
+  WorkspaceEntryPathQuerySchema,
+  WorkspacePathQuerySchema,
+} from '@ugc/core';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { WorkspaceAdminService } from '../../services/workspace-admin.js';
 import { sendWorkspaceFile } from '../public/media.js';
@@ -14,14 +19,18 @@ function entryPathQuery(req: FastifyRequest): string {
   return WorkspaceEntryPathQuerySchema.parse(req.query ?? {}).path;
 }
 
-/** Multipart `file` part of a cover upload (contract 05 PUT with an image). */
+/**
+ * Multipart `file` part of a cover / preview upload (contract 05 PUT with a binary file).
+ * The app-wide multipart cap is the 10 MB image limit; this route lifts it to the preview-video
+ * cap and the service re-checks the per-type limit (images stay ≤ MAX_IMAGE_BYTES).
+ */
 async function readImageUpload(req: FastifyRequest): Promise<{ mime: string; data: Buffer }> {
   if (!req.isMultipart()) {
     throw new AppError('INVALID_PARAMS', 'Dữ liệu gửi lên chưa đúng định dạng.', {
       errors: ['expected JSON { content } or multipart/form-data with a "file" part'],
     });
   }
-  for await (const part of req.parts()) {
+  for await (const part of req.parts({ limits: { fileSize: MAX_PREVIEW_BYTES } })) {
     if (part.type === 'file') {
       if (part.fieldname !== 'file') {
         await part.toBuffer(); // drain, an unread stream stalls the parser
@@ -49,7 +58,11 @@ export function registerFileRoutes(app: FastifyInstance, admin: WorkspaceAdminSe
         .status(200)
         .send({ path: file.path, content: file.content, updatedAt: file.updatedAt });
     }
-    return sendWorkspaceFile(reply, { path: file.file, mime: file.mime, size: file.size });
+    return sendWorkspaceFile(
+      reply,
+      { path: file.file, mime: file.mime, size: file.size },
+      req.headers.range,
+    );
   });
 
   app.put('/files', async (req) => {

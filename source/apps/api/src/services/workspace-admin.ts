@@ -12,6 +12,8 @@ import {
   ApiPaths,
   AppError,
   CreateDirReqSchema,
+  MAX_IMAGE_BYTES,
+  MAX_PREVIEW_BYTES,
   CreateDirResSchema,
   CreateTemplateReqSchema,
   DeleteFileResSchema,
@@ -73,16 +75,21 @@ const TEMPLATE_FILE = 'template.json';
 const INSTRUCTIONS_FILE = 'instructions.md';
 const SKILL_FILE_RE = /^\.claude\/skills\/[^/]+\/SKILL\.md$/;
 
-const IMAGE_MIME: Readonly<Record<string, string>> = {
+const BINARY_MIME: Readonly<Record<string, string>> = {
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
   png: 'image/png',
   webp: 'image/webp',
+  // T-910: template preview video (hover-play on the customer screen).
+  mp4: 'video/mp4',
+  webm: 'video/webm',
 };
 const EXT_FOR_MIME: Readonly<Record<string, string>> = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
   'image/webp': 'webp',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
 };
 
 const INVALID_PATH_MESSAGE = 'Đường dẫn tệp không hợp lệ.';
@@ -106,10 +113,10 @@ export type WorkspaceAdminDeps = {
   fetchImpl?: typeof fetch;
 };
 
-/** Text file body, or the absolute path of an image for the route to stream. */
+/** Text file body, or the absolute path of a binary (image / preview video) for the route to stream. */
 export type AdminFileRead =
   | ({ kind: 'text' } & ReadFileRes)
-  | { kind: 'image'; path: string; mime: string; size: number; updatedAt: string; file: string };
+  | { kind: 'binary'; path: string; mime: string; size: number; updatedAt: string; file: string };
 
 export type WorkspaceAdminService = {
   listTemplates(): Promise<ListAdminTemplatesRes>;
@@ -143,8 +150,8 @@ function extension(rel: string): string {
   return dot < 0 ? '' : name.slice(dot + 1).toLowerCase();
 }
 
-function imageMime(rel: string): string | null {
-  return IMAGE_MIME[extension(rel)] ?? null;
+function binaryMime(rel: string): string | null {
+  return BINARY_MIME[extension(rel)] ?? null;
 }
 
 /** `.versions/<ISO stamp>` — Windows forbids `:` in names, so ISO uses `-` (contract 01). */
@@ -163,12 +170,12 @@ export function isTemplateFolder(rel: string): boolean {
   return /^templates\/[a-z0-9][a-z0-9-]{1,48}$/.test(rel);
 }
 
-/** Only skills, rules and covers may be deleted (contract 05: never template.json, instructions.md, config/agent.json). */
+/** Only skills, rules, covers and preview videos may be deleted (contract 05: never template.json, instructions.md, config/agent.json). */
 export function isDeletablePath(rel: string): boolean {
   if (SKILL_FILE_RE.test(rel)) return true;
   if (/^rules\/[^/]+\.md$/.test(rel)) return true;
-  // Template cover images (any image name inside a template folder).
-  if (/^templates\/[a-z0-9][a-z0-9-]{1,48}\/[^/]+\.(jpg|jpeg|png|webp)$/.test(rel)) return true;
+  // Template cover images + preview video (any image/video name inside a template folder).
+  if (/^templates\/[a-z0-9][a-z0-9-]{1,48}\/[^/]+\.(jpg|jpeg|png|webp|mp4|webm)$/.test(rel)) return true;
   return false;
 }
 
@@ -566,10 +573,10 @@ export function createWorkspaceAdmin(deps: WorkspaceAdminDeps): WorkspaceAdminSe
     }
     if (!info.isFile()) throw new AppError('NOT_FOUND', 'Không tìm thấy tệp này.');
 
-    const mime = imageMime(rel);
+    const mime = binaryMime(rel);
     if (mime) {
       return {
-        kind: 'image',
+        kind: 'binary',
         path: rel,
         mime,
         size: info.size,
@@ -590,9 +597,9 @@ export function createWorkspaceAdmin(deps: WorkspaceAdminDeps): WorkspaceAdminSe
   async function writeTextFile(rawRel: string, body: unknown): Promise<WriteFileRes> {
     const rel = await normalizePath(rawRel);
     assertWritablePath(rel);
-    if (imageMime(rel)) {
-      throw new AppError('INVALID_PARAMS', 'Ảnh phải gửi dạng tệp (multipart).', {
-        errors: [`"${rel}" is an image path`],
+    if (binaryMime(rel)) {
+      throw new AppError('INVALID_PARAMS', 'Ảnh và video phải gửi dạng tệp (multipart).', {
+        errors: [`"${rel}" is a binary (image/video) path`],
       });
     }
     const { content } = WriteFileReqSchema.parse(body ?? {});
@@ -604,16 +611,23 @@ export function createWorkspaceAdmin(deps: WorkspaceAdminDeps): WorkspaceAdminSe
   async function writeImageFile(rawRel: string, upload: { mime: string; data: Buffer }): Promise<WriteFileRes> {
     const rel = await normalizePath(rawRel);
     assertWritablePath(rel);
-    const extMime = imageMime(rel);
+    const extMime = binaryMime(rel);
     if (!extMime) {
-      throw new AppError('INVALID_PARAMS', 'Chỉ nhận ảnh JPG, PNG hoặc WEBP.', {
-        errors: [`"${rel}" must end with .jpg/.png/.webp`],
+      throw new AppError('INVALID_PARAMS', 'Chỉ nhận ảnh JPG, PNG, WEBP hoặc video MP4, WEBM.', {
+        errors: [`"${rel}" must end with .jpg/.png/.webp/.mp4/.webm`],
       });
     }
     const expectedExt = EXT_FOR_MIME[upload.mime];
     if (!expectedExt || (expectedExt === 'jpg' ? !['jpg', 'jpeg'].includes(extension(rel)) : extension(rel) !== expectedExt)) {
-      throw new AppError('INVALID_PARAMS', 'Định dạng ảnh không khớp tên tệp.', {
+      throw new AppError('INVALID_PARAMS', 'Định dạng tệp không khớp tên tệp.', {
         errors: [`content-type ${upload.mime} does not match "${rel}"`],
+      });
+    }
+    // The route lifts the multipart cap to MAX_PREVIEW_BYTES for videos; images keep the 10 MB cap.
+    const isVideo = upload.mime.startsWith('video/');
+    if (upload.data.length > (isVideo ? MAX_PREVIEW_BYTES : MAX_IMAGE_BYTES)) {
+      throw new AppError('INVALID_PARAMS', 'Tệp quá lớn.', {
+        errors: [`"${rel}" is ${upload.data.length} bytes`],
       });
     }
     const backupPath = await backupCurrent(rel);

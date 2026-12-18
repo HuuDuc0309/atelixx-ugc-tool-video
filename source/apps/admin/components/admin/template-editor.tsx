@@ -111,6 +111,8 @@ export function TemplateEditor({ slug }: { slug: string }) {
   const [saved, setSaved] = useState<Saved | null>(null);
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
   const [coverUploading, setCoverUploading] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewUploading, setPreviewUploading] = useState(false);
   const [videoModels, setVideoModels] = useState<AdminVideoModelDto[]>([]);
   const [llmModels, setLlmModels] = useState<LlmModelDto[]>([]);
 
@@ -155,10 +157,12 @@ export function TemplateEditor({ slug }: { slug: string }) {
         if (!active) return;
         const instructionsText = instructionsRes?.content ?? '';
         const hasCover = filesRes?.files.some((f) => f.path === nextDraft.cover) ?? false;
+        const hasPreview = filesRes?.files.some((f) => f.path === nextDraft.preview) ?? false;
         setDraft(nextDraft);
         setInstructions(instructionsText);
         setSaved({ templateJson: toTemplateJson(nextDraft), instructions: instructionsText });
         setCoverUrl(nextDraft.cover && hasCover ? adminFileUrl(`${slug}/${nextDraft.cover}`) : null);
+        setPreviewUrl(nextDraft.preview && hasPreview ? adminFileUrl(`${slug}/${nextDraft.preview}`) : null);
         setVideoModels(video.models);
         setLlmModels(llm.models);
         setSkillsText(nextDraft.skills.join(', '));
@@ -261,6 +265,26 @@ export function TemplateEditor({ slug }: { slug: string }) {
       setSaveError(errorMessage(err));
     } finally {
       setCoverUploading(false);
+    }
+  }
+
+  /** Sample video shown on the customer gallery (hover + modal). Same upload endpoint as the cover. */
+  async function uploadPreview(file: File) {
+    if (!draft) return;
+    const ext = /\.(mp4|webm)$/i.exec(file.name)?.[0]?.toLowerCase() ?? (file.type === 'video/webm' ? '.webm' : '.mp4');
+    const name = `preview${ext}`;
+    setPreviewUploading(true);
+    setSaveError(null);
+    try {
+      await api.admin.uploadFile(`${slug}/${name}`, file, name);
+      // cache-bust: same file name, new bytes
+      setPreviewUrl(`${adminFileUrl(`${slug}/${name}`)}&t=${Date.now()}`);
+      update({ preview: name });
+      toast.show('Đã tải video xem trước. Bấm Lưu để áp dụng.', 'success');
+    } catch (err) {
+      setSaveError(errorMessage(err));
+    } finally {
+      setPreviewUploading(false);
     }
   }
 
@@ -895,6 +919,51 @@ export function TemplateEditor({ slug }: { slug: string }) {
                   }}
                 />
               </label>
+            </div>
+          </Card>
+
+          <Card>
+            <AdminSectionHeader
+              title="Video xem trước"
+              hint="Phát khi khách rê chuột vào mẫu (MP4 hoặc WEBM, tối đa 50 MB)"
+            />
+            <div className="flex items-center gap-4">
+              <div className="h-32 w-20 overflow-hidden rounded-field border border-border bg-surface-2">
+                {previewUrl ? (
+                  <video src={previewUrl} muted loop playsInline controls className="size-full object-cover" />
+                ) : (
+                  <div className="flex size-full items-center justify-center text-small text-muted">
+                    Chưa có
+                  </div>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex min-h-11 cursor-pointer items-center rounded-full border border-border bg-surface-2 px-5 text-body font-semibold text-text transition hover:bg-border/60">
+                  {previewUploading ? 'Đang tải…' : 'Chọn video'}
+                  <input
+                    type="file"
+                    accept="video/mp4,video/webm"
+                    className="sr-only"
+                    disabled={previewUploading}
+                    aria-label="Chọn video xem trước"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = '';
+                      if (file) void uploadPreview(file);
+                    }}
+                  />
+                </label>
+                {draft.preview && (
+                  <Button
+                    onClick={() => {
+                      update({ preview: undefined });
+                      setPreviewUrl(null);
+                    }}
+                  >
+                    Bỏ video
+                  </Button>
+                )}
+              </div>
             </div>
           </Card>
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AgentConfigSchema,
   ImageSlotSchema,
+  PublicTemplateDtoSchema,
   TemplateSchema,
   TextFieldSchema,
   resolveAgentModel,
@@ -141,6 +142,8 @@ describe('template helpers', () => {
       'description',
       'inputSchema',
       'name',
+      'previewDurationSec',
+      'previewUrl',
       'slug',
     ]);
     expect(dto.coverUrl).toBe('/api/templates/counter-promo/cover');
@@ -148,6 +151,23 @@ describe('template helpers', () => {
       TemplateSchema.parse({ ...validTemplate(), cover: undefined }),
     );
     expect(noCover.coverUrl).toBeNull();
+    // no preview file → no preview fields (card falls back to the cover)
+    expect(dto.previewUrl).toBeNull();
+    expect(dto.previewDurationSec).toBeNull();
+    const withPreview = toPublicTemplateDto(
+      TemplateSchema.parse({ ...validTemplate(), preview: 'preview.mp4' }),
+    );
+    expect(withPreview.previewUrl).toBe('/api/templates/counter-promo/preview');
+    expect(withPreview.previewDurationSec).toBe(validTemplate().video.params.durationSec);
+  });
+
+  it('PublicTemplateDtoSchema tolerates an older api without preview fields', () => {
+    const { previewUrl: _u, previewDurationSec: _d, ...legacy } = toPublicTemplateDto(
+      TemplateSchema.parse(validTemplate()),
+    );
+    const parsed = PublicTemplateDtoSchema.parse(legacy);
+    expect(parsed.previewUrl).toBeNull();
+    expect(parsed.previewDurationSec).toBeNull();
   });
 
   it('AgentConfigSchema applies defaults', () => {

@@ -8,6 +8,8 @@ const BASE_TEMPLATE: GetProjectRes['template'] = {
   name: 'Video giới thiệu tại quầy',
   description: '',
   coverUrl: null,
+  previewUrl: null,
+  previewDurationSec: null,
   inputSchema: {
     textFields: [
       { key: 'storeName', label: 'Tên cửa hàng', required: true, maxLength: 60, multiline: false },

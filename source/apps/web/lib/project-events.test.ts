@@ -55,6 +55,8 @@ const RUNNING_SNAPSHOT: GetProjectRes = {
     name: 'Review tại cửa hàng',
     description: '',
     coverUrl: null,
+    previewUrl: null,
+    previewDurationSec: null,
     inputSchema: {
       textFields: [{ key: 'storeName', label: 'Tên cửa hàng', required: true, maxLength: 60, multiline: false }],
       imageSlots: [{ key: 'product', label: 'Hộp sữa', min: 1, max: 2 }],

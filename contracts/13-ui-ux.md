@@ -1,7 +1,7 @@
 # 13 — UI/UX convention (web)
 
 Áp dụng cho `source/apps/web` (màn khách). Màn khách theo đủ mọi quy tắc; Admin là app riêng `source/apps/admin`, xem mục 6.
-Nguồn tham khảo: ảnh trong `temp/other_atelixx_repo/` (màu, font Atelixx) và `temp/other_platform_style/` (bố cục).
+Nguồn tham khảo: ảnh trong `temp/other_atelixx_repo/` (màu, font Atelixx) và `temp/other_platform_style/` (chỉ lấy bố cục: rail trái, lưới card, modal video + panel; không lấy nền sáng/màu/chữ của họ).
 
 ## 1. Nguyên tắc số 1 — Tối giản, ít chữ
 
@@ -17,7 +17,7 @@ Người dùng là chủ cửa hàng sữa, **không rành công nghệ**. Mỗi
 - Tên model video/LLM, provider, master prompt, slug, version template, ID, job id.
 - Các bước nội bộ của agent (tool call, log, "đang đọc template…").
 - Mã lỗi kỹ thuật, stack trace, JSON.
-- Thông số kỹ thuật: độ phân giải, fps, tỉ lệ khung, số giây, chất lượng. Template đã quyết định hết các thông số này.
+- Thông số kỹ thuật: độ phân giải, fps, tỉ lệ khung, số giây, chất lượng. Template đã quyết định hết các thông số này. (Ngoại lệ duy nhất: badge thời lượng `0:08` của video mẫu trên card/modal, mục 2.)
 - Thống kê kiểu dashboard (số dự án, số đang chạy…).
 
 ### Quy tắc viết chữ
@@ -26,22 +26,34 @@ Người dùng là chủ cửa hàng sữa, **không rành công nghệ**. Mỗi
 - Gợi ý nhập chỉ đặt trong `placeholder` hoặc `hint` ngắn (≤ 1 dòng), không thêm đoạn mô tả.
 - Lỗi: 1 câu dễ hiểu + 1 hành động. Ví dụ: "Chưa tạo được video. **Thử lại**". Không đổ lỗi cho khách.
 
-## 2. Luồng & bố cục màn khách
+## 2. Luồng & bố cục màn khách (v4, T-910)
 
-**Trang chủ `/`**
-- Lời chào ngắn + câu hỏi lớn ("Hôm nay tạo video gì?").
-- Lưới **card mẫu** dọc 9:16: cover/preview, tối đa 1 tag, tên mẫu. Có badge thời lượng nếu template có video mẫu.
-- Không hiện mô tả dài trên card. Không hiện slug hay độ phân giải (đây là lỗi của màn Thư viện Atelixx Studio, không lặp lại).
-- Chỉ thêm chip lọc khi có > 6 mẫu.
-- Lịch sử video: hàng thumbnail nhỏ bên dưới, không phải bảng.
+Bố cục kiểu thư viện mẫu video (tham khảo `temp/other_platform_style/`): chỉ lấy **bố cục**, giữ dark theme + token mục 3.
 
-**Trang project `/project/[id]`**: các bước đánh số, mỗi bước 1 card.
-1. **Ảnh**: ô vuông theo `imageSlots` (icon + label ngắn). Ô có ảnh thì hiện ảnh + tick xanh. Ô bắt buộc chưa có ảnh thì viền nét đứt màu primary.
-2. **Thông tin**: chỉ các `textFields` của template. Hiện field bắt buộc trước.
-3. **Ghi chú** (không bắt buộc): 1 textarea, có bộ đếm ký tự.
-- Nút **"Tạo video"** dính đáy màn, gradient primary. Dòng phụ nhỏ ghi số lượt còn lại. Nút disable cho tới khi đủ input bắt buộc.
+**Khung chung**
+- **Rail dọc bên trái** (desktop, ~80px, cố định): logo nhỏ, "Mẫu" (`/`), "Video của tôi" (`/videos`), dưới đáy là số lượt còn lại (chỉ số + chữ "lượt", ẩn nếu chưa lấy được). Icon + nhãn 1–2 từ, mục đang mở tô màu primary. **Không có header ngang.**
+- **Mobile (< 768px)**: rail thành **thanh dưới đáy** cùng các mục; nội dung chừa chỗ phía dưới.
+
+**Trang chủ `/` — lưới mẫu**
+- 1 tiêu đề ngắn ("Hôm nay tạo video gì?") + lưới **card dọc 9:16** (2 cột mobile → 3 → 4 → 5 theo bề rộng).
+- Mỗi card: poster (`coverUrl`; không có thì nền gradient + icon phim) + **tên mẫu** ngắn bên dưới + badge thời lượng video mẫu dạng `0:08` nếu có `previewUrl` (đây là thông tin thời lượng duy nhất được hiện; không ghi "giây"). Không mô tả, không slug, không độ phân giải, không tag nội bộ.
+- **Hover chuột → phát `previewUrl`** (muted, loop, trên poster); rời chuột → dừng và về poster. Chỉ **1 card phát một lúc**; video chỉ tải khi hover (có trễ ~150ms, không preload cả lưới, gỡ `<video>` khi dừng). Thiết bị cảm ứng/bút: không autoplay, tap = mở modal. `prefers-reduced-motion: reduce` → không autoplay khi hover.
+- Chip lọc chỉ thêm khi có > 6 mẫu (hiện chưa có tag trong schema nên chưa làm).
+
+**Modal chọn mẫu (click card)** — bố cục 2 cột: trái video mẫu, phải form
+- **Trái**: player video mẫu (play/pause, tắt/bật tiếng, thanh tiến độ, thời gian). Không có `previewUrl` → hiện poster (hoặc nền gradient). Mobile: xếp dọc, video thu nhỏ phía trên.
+- **Phải** (khác ảnh mẫu: **không** mô tả/ngành/use case): tên mẫu + **chỉ các thứ khách cần nhập do Admin cấu hình**: `imageSlots` (ô vuông, icon + label ngắn; ô bắt buộc chưa có ảnh viền nét đứt primary; có ảnh thì tick xanh), `textFields` (bắt buộc trước), ghi chú tuỳ chọn có bộ đếm ký tự.
+- Nút chính **"Tạo video"** dính đáy panel, gradient primary, **disable** tới khi đủ input bắt buộc (cùng luật `validateSubmission` với api); dòng "Còn thiếu: …" ngắn ngay trên nút.
+- Đóng bằng nút X, phím **Esc** hoặc bấm nền tối; mũi tên **← →** (nút bên cạnh + phím) chuyển mẫu trước/sau. Đang gửi thì không đóng được.
+- Bấm "Tạo video" → tạo project (chỉ lúc này, không tạo project khi mới mở modal) → upload ảnh + submit → chuyển sang `/project/[id]`. Lỗi: 1 câu tiếng Việt ngay trên nút + bấm lại để thử (dùng lại project vừa tạo, không tạo trùng).
+
+**Trang `/videos` — Video của tôi**: danh sách thumbnail nhỏ (không phải bảng), tên + ngày + trạng thái thân thiện, "Xem thêm" khi còn trang. Không hiện project `draft`.
+
+**Trang project `/project/[id]`**: **chỉ còn trạng thái/kết quả**, nằm trong khung có rail (không còn form nhập).
 - **Đang tạo:** chỉ hiện 1 trạng thái gồm animation, "Đang tạo video…" và thời gian ước tính. Không log, không %.
-- **Xong:** video to ở giữa, 2 nút "Tải về" + "Làm video mới". Form khoá, ẩn đi hoặc thu gọn.
+- **Xong:** video to ở giữa, 2 nút "Tải về" + "Làm video mới".
+- **Lỗi:** 1 câu + "Làm video mới".
+- Project cũ còn `draft` (chưa submit): chuyển thẳng về `/?mau=<slug>` → trang chủ tự mở modal của mẫu đó (không mất gì vì draft chưa có ảnh/nội dung).
 
 ## 3. Màu (dark theme, theo Atelixx)
 
@@ -71,11 +83,11 @@ Khai báo bằng CSS variables trong `globals.css` và map vào Tailwind. **Khô
 - Bo góc: card 16px · ô ảnh/input 12px · nút và chip dạng pill (`rounded-full`).
 - Vùng bấm ≥ 44px. Khoảng cách theo bội số 4 (Tailwind mặc định).
 - Icon: `lucide-react`, nét 1.75–2, size 20–24.
-- Layout desktop-first, container ≤ 1200px. Màn project ≤ 640px, căn giữa. Không vỡ layout ở 375px.
+- Layout desktop-first, container ≤ 1200px (cạnh rail trái 80px). Màn project ≤ 640px, căn giữa. Modal ≤ 960px. Không vỡ layout ở 375px.
 
 ## 5. Component dùng lại (đặt ở `components/ui/`)
 
-`Button` (primary gradient / secondary / ghost) · `Card` · `StepCard` (số + tiêu đề) · `ImageSlot` · `Chip` · `TemplateCard` · `VideoPlayer` · `StatusView` (đang tạo / lỗi / xong) · `Toast`.
+`Button` (primary gradient / secondary / ghost) · `Card` · `StepCard` · `ImageSlot` · `Chip` · `TemplateCard` (poster + hover-preview) · `PreviewPlayer` (player video mẫu trong modal) · `VideoPlayer` (video kết quả) · `StatusView` (đang tạo / lỗi / xong) · `Toast`. Khung: `AppRail` (rail trái / thanh dưới) và `TemplateModal`.
 Màn mới phải dùng các component này, không tự style lại.
 
 ## 6. Admin (`source/apps/admin`, service riêng — T-909)

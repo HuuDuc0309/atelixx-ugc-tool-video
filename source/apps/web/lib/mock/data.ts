@@ -18,6 +18,8 @@ export const mockTemplates: PublicTemplateDto[] = [
     name: 'Review tại cửa hàng',
     description: 'Chủ cửa hàng giới thiệu sữa Grow ngay tại quầy.',
     coverUrl: placeholderImage('Review', '#ff8f29', '#50301f'),
+    previewUrl: MOCK_VIDEO_URL,
+    previewDurationSec: 8,
     inputSchema: {
       textFields: [
         {
@@ -48,6 +50,8 @@ export const mockTemplates: PublicTemplateDto[] = [
     name: 'Mẹ và bé',
     description: 'Khoảnh khắc mẹ pha sữa Grow cho bé.',
     coverUrl: placeholderImage('Mẹ & bé', '#ff572e', '#1f222c'),
+    previewUrl: MOCK_VIDEO_URL,
+    previewDurationSec: 10,
     inputSchema: {
       textFields: [
         {
@@ -67,6 +71,8 @@ export const mockTemplates: PublicTemplateDto[] = [
     name: 'Mở hộp sản phẩm',
     description: 'Cận cảnh mở hộp và giới thiệu sản phẩm.',
     coverUrl: null,
+    previewUrl: null,
+    previewDurationSec: null,
     inputSchema: {
       textFields: [],
       imageSlots: [

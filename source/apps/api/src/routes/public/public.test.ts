@@ -30,6 +30,7 @@ function templateJson(overrides: Record<string, unknown> = {}): Record<string, u
     name: 'Video giới thiệu tại quầy',
     description: 'Nhân viên giới thiệu sản phẩm tại quầy.',
     cover: 'cover.jpg',
+    preview: 'preview.mp4',
     enabled: true,
     order: 1,
     inputSchema: {
@@ -48,6 +49,7 @@ function templateJson(overrides: Record<string, unknown> = {}): Record<string, u
 }
 
 const COVER_BYTES = Buffer.from('fake-jpeg-cover');
+const PREVIEW_BYTES = Buffer.from('0123456789abcdefghij'); // 20 bytes, easy to range over
 
 let workSpaceRoot: string;
 
@@ -62,9 +64,12 @@ beforeAll(async () => {
     JSON.stringify(templateJson()),
   );
   await writeFile(join(templates, 'counter-promo', 'cover.jpg'), COVER_BYTES);
+  await writeFile(join(templates, 'counter-promo', 'preview.mp4'), PREVIEW_BYTES);
   await writeFile(
     join(templates, 'no-cover', 'template.json'),
-    JSON.stringify(templateJson({ slug: 'no-cover', name: 'Mẫu không bìa', cover: undefined, order: 2 })),
+    JSON.stringify(
+      templateJson({ slug: 'no-cover', name: 'Mẫu không bìa', cover: undefined, preview: undefined, order: 2 }),
+    ),
   );
   await writeFile(
     join(templates, 'hidden', 'template.json'),
@@ -391,7 +396,10 @@ describe('GET /api/templates', () => {
       slug: 'counter-promo',
       name: 'Video giới thiệu tại quầy',
       coverUrl: '/api/templates/counter-promo/cover',
+      previewUrl: '/api/templates/counter-promo/preview',
+      previewDurationSec: 8,
     });
+    expect(body.templates[1]).toMatchObject({ previewUrl: null, previewDurationSec: null });
     // Disabled templates never reach the customer screen.
     expect(body.templates.some((t: { slug: string }) => t.slug === 'hidden')).toBe(false);
   });
@@ -409,6 +417,42 @@ describe('GET /api/templates/:slug/cover', () => {
   it('404 when the template has no cover or does not exist', async () => {
     const app = makeApp(createFakeRepos());
     for (const url of ['/api/templates/no-cover/cover', '/api/templates/missing/cover']) {
+      const res = await app.inject({ method: 'GET', url });
+      expect(res.statusCode).toBe(404);
+      expect(res.json().error.code).toBe('NOT_FOUND');
+    }
+  });
+});
+
+describe('GET /api/templates/:slug/preview', () => {
+  it('streams the whole preview video with Accept-Ranges', async () => {
+    const app = makeApp(createFakeRepos());
+    const res = await app.inject({ method: 'GET', url: '/api/templates/counter-promo/preview' });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toBe('video/mp4');
+    expect(res.headers['accept-ranges']).toBe('bytes');
+    expect(res.rawPayload.equals(PREVIEW_BYTES)).toBe(true);
+  });
+
+  it('serves a single byte range as 206 and rejects an unsatisfiable one with 416', async () => {
+    const app = makeApp(createFakeRepos());
+    const url = '/api/templates/counter-promo/preview';
+    const partial = await app.inject({ method: 'GET', url, headers: { range: 'bytes=5-9' } });
+    expect(partial.statusCode).toBe(206);
+    expect(partial.headers['content-range']).toBe('bytes 5-9/20');
+    expect(partial.headers['content-length']).toBe('5');
+    expect(partial.rawPayload.toString()).toBe('56789');
+    const tail = await app.inject({ method: 'GET', url, headers: { range: 'bytes=15-' } });
+    expect(tail.statusCode).toBe(206);
+    expect(tail.rawPayload.toString()).toBe('fghij');
+    const bad = await app.inject({ method: 'GET', url, headers: { range: 'bytes=99-120' } });
+    expect(bad.statusCode).toBe(416);
+    expect(bad.headers['content-range']).toBe('bytes */20');
+  });
+
+  it('404 when the template has no preview or does not exist', async () => {
+    const app = makeApp(createFakeRepos());
+    for (const url of ['/api/templates/no-cover/preview', '/api/templates/missing/preview']) {
       const res = await app.inject({ method: 'GET', url });
       expect(res.statusCode).toBe(404);
       expect(res.json().error.code).toBe('NOT_FOUND');

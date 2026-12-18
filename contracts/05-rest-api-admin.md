@@ -17,16 +17,16 @@
 
 ### `GET /api/admin/files?path=<relative>`
 - Đọc 1 file bất kỳ trong `work_space/` (template, skill, rule, config).
-- 200: `{ path, content: string, updatedAt }` (text) · ảnh trả binary.
+- 200: `{ path, content: string, updatedAt }` (text) · ảnh/video trả binary (v4: video hỗ trợ `Range`).
 
 ### `PUT /api/admin/files?path=<relative>`
-- Body: `{ content: string }` (text) — hoặc multipart `file` cho ảnh cover.
+- Body: `{ content: string }` (text) — hoặc multipart `file` cho ảnh cover **và video preview** (v4: `templates/<slug>/preview.mp4|webm`, mime `video/mp4` | `video/webm` phải khớp đuôi, ≤ 50 MB; ảnh vẫn ≤ 10 MB). Sau khi tải lên, Admin lưu `template.json` với `preview: "preview.mp4"`.
 - Nếu path là `templates/*/template.json` → validate `TemplateSchema` + refine → lỗi `422 TEMPLATE_INVALID` với `errors[]`, **không ghi**.
 - Nếu path là `config/agent.json` → validate `AgentConfigSchema`.
 - 200: `{ path, updatedAt, backupPath }`.
 
 ### `DELETE /api/admin/files?path=<relative>`
-- Tệp: chỉ cho skill/rule/cover; có backup trước khi xoá. Không cho xoá `template.json`, `instructions.md`, `config/agent.json`.
+- Tệp: chỉ cho skill/rule/cover/preview; có backup trước khi xoá. Không cho xoá `template.json`, `instructions.md`, `config/agent.json`.
 - Thư mục (T-905): chỉ thư mục **rỗng**, nằm dưới root được phép; không xoá `templates/`, `rules/`, `config/`, `.claude/`, `templates/<slug>`, `.claude/skills/<name>`. 200 `{ path, backupPath: '' }`.
 
 ### `POST /api/admin/files/mkdir` (T-905)

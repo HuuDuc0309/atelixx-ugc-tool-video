@@ -122,6 +122,9 @@ describe('admin request schemas', () => {
     expect(isSafeWorkspacePath('C:/x.json')).toBe(false);
     expect(isSafeWorkspacePath('templates\\x.json')).toBe(false);
     expect(isSafeWorkspacePath('run.sh')).toBe(false);
+    expect(isSafeWorkspacePath('templates/counter-promo/preview.mp4')).toBe(true);
+    expect(isSafeWorkspacePath('templates/counter-promo/preview.webm')).toBe(true);
+    expect(isSafeWorkspacePath('templates/counter-promo/preview.mov')).toBe(false);
     expect(WorkspacePathQuerySchema.safeParse({ path: 'config/agent.json' }).success).toBe(true);
   });
 

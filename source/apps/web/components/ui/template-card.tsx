@@ -1,81 +1,108 @@
-// TemplateCard: 9:16 cover + name (+ optional one tag / duration badge). Home grid (contracts/13 §2).
-import Link from 'next/link';
+// TemplateCard: 9:16 poster + name (+ sample-video duration badge). Home gallery (contracts/13 §2).
+// Hover (mouse only) plays the preview video on top of the poster. The parent owns "who is
+// playing" so only one card plays at a time; the <video> exists only while playing, so nothing
+// is downloaded for cards nobody hovers.
+'use client';
+
+import { useEffect, useState, type PointerEvent } from 'react';
 import { Film } from 'lucide-react';
+import type { PublicTemplateDto } from '@ugc/core';
 import { cn } from '@/lib/cn';
 import { mediaUrl } from '@/lib/api';
-import type { PublicTemplateDto } from '@ugc/core';
-import { Chip } from './chip';
+import { formatClock } from '@/lib/format';
 
 export type TemplateCardProps = {
   template: PublicTemplateDto;
-  /** Max one tag, e.g. "Bán chạy". */
-  tag?: string;
-  /** Duration badge, e.g. "8 giây" (from admin config; optional). */
-  durationLabel?: string | null;
-  /** Click creates a project; screens usually pass a link href instead. */
-  href?: string;
-  /** Client-side handler (create project then navigate). Overrides href. */
-  onSelect?: () => void;
+  /** True while this card is the one playing its preview (parent decides). */
+  playing?: boolean;
+  /** Mouse hover started / ended (touch and pen never call these). */
+  onHoverStart?: () => void;
+  onHoverEnd?: () => void;
+  /** Click / tap / Enter opens the template modal. */
+  onSelect: () => void;
   disabled?: boolean;
   className?: string;
 };
 
+/** Touch and pen taps must open the modal, never autoplay: only real mouse hover counts. */
+function isMouse(event: PointerEvent): boolean {
+  return event.pointerType !== 'touch' && event.pointerType !== 'pen';
+}
+
 export function TemplateCard({
   template,
-  tag,
-  durationLabel,
-  href,
+  playing = false,
+  onHoverStart,
+  onHoverEnd,
   onSelect,
   disabled = false,
   className,
 }: TemplateCardProps) {
   const cover = mediaUrl(template.coverUrl);
+  const preview = mediaUrl(template.previewUrl);
+  const clock = preview ? formatClock(template.previewDurationSec) : null;
+  const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const showVideo = playing && !!preview && !failed;
 
-  const inner = (
-    <>
+  // Back to the poster whenever playback stops, so the next hover fades in cleanly.
+  useEffect(() => {
+    if (!playing) setReady(false);
+  }, [playing]);
+
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      aria-label={template.name}
+      disabled={disabled}
+      onPointerEnter={(event) => isMouse(event) && onHoverStart?.()}
+      onPointerLeave={(event) => isMouse(event) && onHoverEnd?.()}
+      className={cn(
+        'group block w-full rounded-card text-left outline-none transition focus-visible:ring-2 focus-visible:ring-primary',
+        disabled && 'pointer-events-none opacity-60',
+        className,
+      )}
+    >
       <div className="relative aspect-[9/16] overflow-hidden rounded-card bg-surface-2">
         {cover ? (
           <img
             src={cover}
             alt=""
-            className="size-full object-cover transition duration-300 group-hover:scale-[1.03]"
+            className="size-full object-cover"
             draggable={false}
+            loading="lazy"
           />
         ) : (
           <div className="flex size-full items-center justify-center bg-gradient-to-br from-primary-soft to-surface-2 text-primary">
             <Film className="size-8" aria-hidden />
           </div>
         )}
-        {durationLabel && (
-          <span className="absolute bottom-2 right-2 rounded-full bg-bg/80 px-2 py-0.5 text-small font-medium text-text backdrop-blur">
-            {durationLabel}
+        {showVideo && (
+          <video
+            src={preview}
+            muted
+            loop
+            autoPlay
+            playsInline
+            preload="auto"
+            aria-hidden
+            tabIndex={-1}
+            onPlaying={() => setReady(true)}
+            onError={() => setFailed(true)}
+            className={cn(
+              'absolute inset-0 size-full object-cover transition-opacity duration-200',
+              ready ? 'opacity-100' : 'opacity-0',
+            )}
+          />
+        )}
+        {clock && (
+          <span className="absolute bottom-2 left-2 rounded-full bg-bg/80 px-2 py-0.5 text-small font-medium text-text backdrop-blur">
+            {clock}
           </span>
         )}
       </div>
-      <div className="mt-3 flex items-center justify-between gap-2">
-        <h3 className="text-body font-semibold text-text">{template.name}</h3>
-        {tag && <Chip tone="primary">{tag}</Chip>}
-      </div>
-    </>
-  );
-
-  const classes = cn(
-    'group block rounded-card outline-none transition focus-visible:ring-2 focus-visible:ring-primary',
-    disabled ? 'pointer-events-none opacity-60' : 'hover:-translate-y-0.5',
-    className,
-  );
-
-  if (onSelect) {
-    return (
-      <button type="button" onClick={onSelect} disabled={disabled} className={cn(classes, 'text-left')}>
-        {inner}
-      </button>
-    );
-  }
-
-  return (
-    <Link href={href ?? '#'} className={classes} aria-disabled={disabled}>
-      {inner}
-    </Link>
+      <h3 className="mt-3 line-clamp-2 text-body font-semibold text-text">{template.name}</h3>
+    </button>
   );
 }

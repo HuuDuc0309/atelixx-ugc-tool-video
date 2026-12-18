@@ -77,6 +77,7 @@ export function normalizeTemplateDraft(raw: unknown, fallbackSlug: string): Temp
     name: str(r.name),
     description: str(r.description),
     cover: str(r.cover) || undefined,
+    preview: str(r.preview) || undefined,
     enabled: bool(r.enabled, true),
     order: int(r.order, 0),
     inputSchema: {
@@ -147,6 +148,7 @@ export function toTemplateJson(draft: Template): string {
     name: draft.name,
     description: draft.description,
     ...(draft.cover ? { cover: draft.cover } : {}),
+    ...(draft.preview ? { preview: draft.preview } : {}),
     enabled: draft.enabled,
     order: draft.order,
     inputSchema: { textFields, imageSlots },

@@ -1,31 +1,70 @@
-// Template grid for the home screen (contracts/13 §2): 9:16 cards, cover + name, one click = new
-// project. There is no other way to start a project — the card is the only entry point.
+// Template gallery for the home screen (contracts/13 §2): 9:16 cards, one click = open the modal.
+// Owns the hover-preview rule: at most ONE card plays at a time, playback starts after a short
+// hover delay (a mouse sweeping across the grid downloads nothing), and users who prefer reduced
+// motion never get autoplay.
 'use client';
 
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PublicTemplateDto } from '@ugc/core';
 import { TemplateCard } from '@/components/ui/template-card';
+import { usePrefersReducedMotion } from '@/lib/use-reduced-motion';
+
+/** Hover must rest this long before the preview video is requested. */
+export const HOVER_PLAY_DELAY_MS = 150;
 
 export type TemplateGridProps = {
   templates: PublicTemplateDto[];
-  /** Slug of the template whose project is being created (all cards disabled meanwhile). */
-  pendingSlug?: string | null;
   onSelect(slug: string): void;
 };
 
-export function TemplateGrid({ templates, pendingSlug = null, onSelect }: TemplateGridProps) {
+const GRID_CLASS = 'grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 sm:gap-x-4 lg:grid-cols-4 xl:grid-cols-5';
+
+export function TemplateGrid({ templates, onSelect }: TemplateGridProps) {
+  const reducedMotion = usePrefersReducedMotion();
+  const [playingSlug, setPlayingSlug] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearTimer = useCallback(() => {
+    if (timer.current !== null) {
+      clearTimeout(timer.current);
+      timer.current = null;
+    }
+  }, []);
+
+  const hoverStart = useCallback(
+    (slug: string) => {
+      clearTimer();
+      if (reducedMotion) return;
+      timer.current = setTimeout(() => setPlayingSlug(slug), HOVER_PLAY_DELAY_MS);
+    },
+    [clearTimer, reducedMotion],
+  );
+
+  const hoverEnd = useCallback(
+    (slug: string) => {
+      clearTimer();
+      setPlayingSlug((current) => (current === slug ? null : current));
+    },
+    [clearTimer],
+  );
+
+  useEffect(() => clearTimer, [clearTimer]);
+
   return (
-    <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+    <ul className={GRID_CLASS}>
       {templates.map((template) => (
-        <li key={template.slug}>
+        <li key={template.slug} className="min-w-0">
           <TemplateCard
             template={template}
-            disabled={pendingSlug !== null}
-            onSelect={() => onSelect(template.slug)}
-            className="w-full [&_h3]:text-card-title [&_h3]:font-bold"
+            playing={playingSlug === template.slug}
+            onHoverStart={() => hoverStart(template.slug)}
+            onHoverEnd={() => hoverEnd(template.slug)}
+            onSelect={() => {
+              clearTimer();
+              setPlayingSlug(null);
+              onSelect(template.slug);
+            }}
           />
-          {template.description && (
-            <p className="mt-1 truncate text-small text-muted">{template.description}</p>
-          )}
         </li>
       ))}
     </ul>
@@ -33,9 +72,9 @@ export function TemplateGrid({ templates, pendingSlug = null, onSelect }: Templa
 }
 
 /** Placeholder cards while `GET /api/templates` is in flight — no text, just the grid shape. */
-export function TemplateGridSkeleton({ count = 4 }: { count?: number }) {
+export function TemplateGridSkeleton({ count = 5 }: { count?: number }) {
   return (
-    <div aria-hidden className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+    <div aria-hidden className={GRID_CLASS}>
       {Array.from({ length: count }, (_, i) => (
         <div key={i} className="animate-pulse">
           <div className="aspect-[9/16] rounded-card bg-surface" />

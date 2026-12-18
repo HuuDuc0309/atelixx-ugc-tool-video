@@ -74,6 +74,8 @@ export const TemplateBaseSchema = z.object({
   description: z.string().max(300).default(''),
   /** File name inside the template folder. */
   cover: z.string().optional(),
+  /** Preview video file name inside the template folder (.mp4/.webm), played on hover (T-910). */
+  preview: z.string().optional(),
   /** false → hidden from the customer screen. */
   enabled: z.boolean().default(true),
   order: z.number().int().default(0),
@@ -149,6 +151,10 @@ export const PublicTemplateDtoSchema = z.object({
   description: z.string(),
   /** `/api/templates/:slug/cover` or null. */
   coverUrl: z.string().nullable(),
+  /** `/api/templates/:slug/preview` (HTTP Range) or null when the template has no preview video. */
+  previewUrl: z.string().nullable().default(null),
+  /** Length of the sample video (= `video.params.durationSec`); only set together with `previewUrl`. */
+  previewDurationSec: z.number().int().positive().nullable().default(null),
   inputSchema: TemplateInputSchemaSchema,
 });
 export type PublicTemplateDto = z.infer<typeof PublicTemplateDtoSchema>;
@@ -159,6 +165,8 @@ export function toPublicTemplateDto(template: Template): PublicTemplateDto {
     name: template.name,
     description: template.description,
     coverUrl: template.cover ? ApiPaths.templateCover(template.slug) : null,
+    previewUrl: template.preview ? ApiPaths.templatePreview(template.slug) : null,
+    previewDurationSec: template.preview ? template.video.params.durationSec : null,
     inputSchema: template.inputSchema,
   };
 }
