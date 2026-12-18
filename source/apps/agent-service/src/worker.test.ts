@@ -18,7 +18,7 @@ const projectId = '22222222-2222-4222-8222-222222222222';
 const job = { runId, projectId, trigger: 'create' as const };
 
 const ctx: ProjectContextDto = {
-  project: { id: projectId, status: 'running', inputValues: {}, note: '', templateVersion: null },
+  project: { id: projectId, status: 'running', inputValues: {}, note: '', templateVersion: null, debug: false, stub: false },
   run: { id: runId, status: 'running' },
   template: {
     slug: 't',
@@ -185,6 +185,46 @@ describe('processAgentRun', () => {
       runAgent: async () => ({ assistantMessage: '', agentModel: 'chang-chanh' }),
     });
     expect(calls.finish).toHaveLength(0);
+  });
+
+  it('emits the admin debug timeline for a debug run (prompt/step/error), nothing for a normal run', async () => {
+    const { client, calls } = fakeClient({ mediaStatus: 'succeeded' });
+    const debugClient: InternalClient = {
+      ...client,
+      getContext: async () => ({
+        ...ctx,
+        project: { ...ctx.project, debug: true, stub: true },
+      }),
+    };
+    const debugEvents: InternalEventReq[] = [];
+    const spy = vi.fn(async (e: InternalEventReq) => {
+      if (e.type === 'debug') debugEvents.push(e);
+      else calls.events.push(e);
+    });
+    debugClient.emitEvent = spy;
+
+    await processAgentRun(job, {
+      client: debugClient,
+      config,
+      logger,
+      runAgent: async ({ debug }) => {
+        expect(debug).toBeDefined();
+        debug!.prompt('user prompt');
+        debug!.assistant('Video của bạn đã sẵn sàng.');
+        return { assistantMessage: 'Video của bạn đã sẵn sàng.', agentModel: 'chang-chanh' };
+      },
+      createMcp: () => ({ mcpServers: {}, allowedTools: [] }),
+    });
+
+    const kinds = debugEvents.map((e) => (e.payload as { kind: string }).kind);
+    expect(kinds).toContain('prompt');
+    expect(kinds).toContain('assistant');
+    expect(kinds).toContain('step');
+    // The final step records the finished run so the screen can stop its spinner.
+    expect(debugEvents.at(-1)).toMatchObject({
+      type: 'debug',
+      payload: { kind: 'step', name: 'run_finished' },
+    });
   });
 
   it('propagates a finishRun failure (so the job is visible, not silently lost)', async () => {

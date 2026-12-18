@@ -14,20 +14,24 @@ import {
   InternalEventReqSchema,
   ProjectContextDtoSchema,
   StartRunReqSchema,
+  debugEventsChannel,
   statusPayload,
   type FinishRunReq,
+  type ListDebugEventsRes,
   type ProjectContextDto,
   type RunEvent,
 } from '@ugc/core';
-import type { Repositories } from '@ugc/db';
+import { toDebugEvent, type Repositories } from '@ugc/db';
 import type { EmitInput } from '@ugc/shared';
 import type { Workspace } from '../workspace/index.js';
 
 export type RunsServiceDeps = {
-  repos: Pick<Repositories, 'projects' | 'runs' | 'messages'>;
+  repos: Pick<Repositories, 'projects' | 'runs' | 'messages' | 'debugEvents'>;
   workspace: Workspace;
   /** `@ugc/shared` emitEvent bound to the app's Mongo + Redis. */
   emit: (input: EmitInput) => Promise<RunEvent>;
+  /** Raw Redis publish (T-911: `debug:<runId>` timeline channel, admin only). */
+  publish: (channel: string, payload: unknown) => Promise<unknown>;
   logger: { warn(fields: Record<string, unknown>, message: string): void };
 };
 
@@ -37,8 +41,12 @@ export type RunsService = {
   startRun(runId: string, body: unknown): Promise<void>;
   /** Terminal transition + assistant message + project status + `run.completed|run.error` + `run.locked`. */
   finishRun(runId: string, body: unknown): Promise<void>;
-  /** Persist + publish one agent event (`status` / `assistant.message`). */
+  /** Persist + publish one agent event (`status` / `assistant.message` / debug-run `debug`). */
   emitInternalEvent(body: unknown): Promise<void>;
+  /** Admin debug timeline of a run (T-911). */
+  listDebugEvents(runId: string): Promise<ListDebugEventsRes>;
+  /** Admin debug timeline of a project's (latest) run (T-911). */
+  listProjectDebugEvents(projectId: string): Promise<ListDebugEventsRes>;
 };
 
 export function createRunsService(deps: RunsServiceDeps): RunsService {
@@ -77,6 +85,8 @@ export function createRunsService(deps: RunsServiceDeps): RunsService {
         inputValues: project.inputValues,
         note: project.note,
         templateVersion: project.templateVersion,
+        debug: project.debug,
+        stub: project.stub,
       },
       run: activeRun ? { id: activeRun._id, status: activeRun.status } : null,
       template,
@@ -144,11 +154,29 @@ export function createRunsService(deps: RunsServiceDeps): RunsService {
   }
 
   async function emitInternalEvent(body: unknown): Promise<void> {
-    // Discriminated union: only `status` and `assistant.message` parse (anything else → 400).
+    // Discriminated union: only `status`, `assistant.message` and (debug runs) `debug` parse.
     const event = InternalEventReqSchema.parse(body ?? {});
     const run = await repos.runs.get(event.runId);
     // An agent may only report on its own run — never write events into another project.
     if (!run || run.projectId !== event.projectId) throw new AppError('NOT_FOUND');
+
+    if (event.type === 'debug') {
+      // T-911: only a debug project may write the debug timeline; it never touches run_events.
+      const project = await repos.projects.get(event.projectId);
+      if (!project?.debug) throw new AppError('NOT_FOUND');
+      const doc = await repos.debugEvents.insert({
+        projectId: event.projectId,
+        runId: event.runId,
+        ...event.payload,
+      });
+      // Admin-only channel; a subscriber hiccup must not fail the agent step.
+      try {
+        await deps.publish(debugEventsChannel(event.runId), toDebugEvent(doc));
+      } catch (err) {
+        logger.warn({ runId: event.runId, err }, 'debug event publish failed');
+      }
+      return;
+    }
 
     // Direct emit (not safeEmit): the agent must know its event was not stored.
     if (event.type === 'status') {
@@ -163,5 +191,25 @@ export function createRunsService(deps: RunsServiceDeps): RunsService {
     }
   }
 
-  return { getProjectContext, startRun, finishRun, emitInternalEvent };
+  async function listDebugEvents(runId: string): Promise<ListDebugEventsRes> {
+    const run = await repos.runs.get(runId);
+    if (!run) throw new AppError('NOT_FOUND');
+    const project = await repos.projects.get(run.projectId);
+    if (!project?.debug) throw new AppError('NOT_FOUND');
+    const docs = await repos.debugEvents.listByRun(runId);
+    return { events: docs.map(toDebugEvent) };
+  }
+
+  async function listProjectDebugEvents(projectId: string): Promise<ListDebugEventsRes> {
+    const project = await repos.projects.get(projectId);
+    if (!project?.debug) throw new AppError('NOT_FOUND');
+    const run = project.activeRunId
+      ? await repos.runs.get(project.activeRunId)
+      : await repos.runs.latestForProject(projectId);
+    if (!run) return { events: [] };
+    const docs = await repos.debugEvents.listByRun(run._id);
+    return { events: docs.map(toDebugEvent) };
+  }
+
+  return { getProjectContext, startRun, finishRun, emitInternalEvent, listDebugEvents, listProjectDebugEvents };
 }

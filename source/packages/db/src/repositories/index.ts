@@ -4,6 +4,7 @@ import { getCollections, type DbCollections } from '../collections.js';
 import { newId } from '../util.js';
 import { createCountersRepo, type CountersRepo } from './counters.js';
 import { attachCompensationError, createCreditRepo, type CreditRepo } from './credit.js';
+import { createDebugEventsRepo, type DebugEventsRepo } from './debug-events.js';
 import { createEventsRepo, type EventsRepo } from './events.js';
 import {
   createGenerationsRepo,
@@ -24,6 +25,8 @@ export type Repositories = {
   generations: GenerationsRepo;
   counters: CountersRepo;
   events: EventsRepo;
+  /** Admin debug timeline (T-911). */
+  debugEvents: DebugEventsRepo;
   credit: CreditRepo;
   workspaceVersions: WorkspaceVersionsRepo;
   settings: SettingsRepo;
@@ -51,6 +54,7 @@ export function createRepositories(db: Db): Repositories {
     generations,
     counters,
     events: createEventsRepo(collections, counters),
+    debugEvents: createDebugEventsRepo(collections),
     credit,
     workspaceVersions: createWorkspaceVersionsRepo(collections),
     settings: createSettingsRepo(collections),
@@ -92,6 +96,7 @@ export function createRepositories(db: Db): Repositories {
 
 export * from './counters.js';
 export * from './credit.js';
+export * from './debug-events.js';
 export * from './events.js';
 export * from './generations.js';
 export * from './messages.js';

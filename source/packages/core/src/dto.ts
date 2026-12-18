@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { InputValuesSchema, IdSchema } from './common.js';
 import {
   ALLOWED_IMAGE_MIME,
+  DEBUG_FIELD_MAX_CHARS,
   DEFAULT_CREDIT_ACCOUNT_ID,
   MAX_IMAGE_BYTES,
   MAX_NOTE_CHARS,
@@ -15,6 +16,7 @@ import {
 } from './constants.js';
 import {
   AspectRatioSchema,
+  DebugEventKindSchema,
   GenerationStatusSchema,
   MessageRoleSchema,
   ProjectStatusSchema,
@@ -22,7 +24,11 @@ import {
   VideoProviderIdSchema,
 } from './enums.js';
 import { ErrorCodeSchema, ErrorInfoSchema } from './errors.js';
-import { AssistantMessagePayloadSchema, StatusPayloadSchema } from './events.js';
+import {
+  AssistantMessagePayloadSchema,
+  DebugEventPayloadSchema,
+  StatusPayloadSchema,
+} from './events.js';
 import { ProviderCostSchema, VideoModelInfoSchema } from './provider.js';
 import {
   AgentConfigSchema,
@@ -460,6 +466,69 @@ export const GenerationDetailDtoSchema = GenerationLogDtoSchema.extend({
 });
 export type GenerationDetailDto = z.infer<typeof GenerationDetailDtoSchema>;
 
+// --- admin debug E2E (T-911, contracts/05) ------------------------------------------
+
+/** POST /api/admin/debug/runs — admin only. `debug` is always true for these projects. */
+export const CreateDebugRunReqSchema = z.object({
+  templateSlug: z.string().min(1),
+  /** Same shape the customer submit sends (validated against the template). */
+  inputValues: InputValuesSchema.default({}),
+  note: z.string().max(MAX_NOTE_CHARS).default(''),
+  /** Reference images are read from the template folder (first image of each slot). */
+  stub: z.boolean().default(true),
+});
+export type CreateDebugRunReq = z.infer<typeof CreateDebugRunReqSchema>;
+
+export const CreateDebugRunResSchema = z.object({
+  projectId: z.string(),
+  runId: z.string(),
+});
+export type CreateDebugRunRes = z.infer<typeof CreateDebugRunResSchema>;
+
+/** One admin debug timeline entry (contracts/09). `input`/`output` are truncated JSON. */
+export const DebugEventDtoSchema = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  runId: z.string(),
+  seq: z.number().int().positive(),
+  kind: DebugEventKindSchema,
+  /** Tool name, skill name, file path, step name… */
+  name: z.string().nullable(),
+  input: z.string().max(DEBUG_FIELD_MAX_CHARS).nullable(),
+  output: z.string().max(DEBUG_FIELD_MAX_CHARS).nullable(),
+  createdAt: z.string(),
+});
+export type DebugEventDto = z.infer<typeof DebugEventDtoSchema>;
+
+export const ListDebugEventsResSchema = z.object({ events: z.array(DebugEventDtoSchema) });
+export type ListDebugEventsRes = z.infer<typeof ListDebugEventsResSchema>;
+
+/** GET /api/admin/debug/runs/:runId — status of the run and of its generation. */
+export const DebugRunStatusDtoSchema = z.object({
+  projectId: z.string(),
+  runId: z.string(),
+  /** Admin-only stream route (`/api/admin/debug/runs/:runId/video`) when succeeded. */
+  videoUrl: z.string().nullable(),
+  projectStatus: ProjectStatusSchema,
+  runStatus: RunStatusSchema,
+  error: ErrorInfoSchema.nullable(),
+  generation: z
+    .object({
+      id: z.string(),
+      status: GenerationStatusSchema,
+      stub: z.boolean(),
+      provider: VideoProviderIdSchema,
+      model: z.string(),
+      estimatedCost: z.number(),
+      actualCost: z.number().nullable(),
+      providerCost: ProviderCostSchema.nullable(),
+      videoUrl: z.string().nullable(),
+      error: ErrorInfoSchema.nullable(),
+    })
+    .nullable(),
+});
+export type DebugRunStatusDto = z.infer<typeof DebugRunStatusDtoSchema>;
+
 // POST /api/admin/credit/adjust
 export const AdjustCreditReqSchema = z.object({
   accountId: z.literal(DEFAULT_CREDIT_ACCOUNT_ID),
@@ -488,6 +557,10 @@ export const ProjectContextDtoSchema = z.object({
     inputValues: InputValuesSchema,
     note: z.string(),
     templateVersion: z.string().nullable(),
+    /** T-911: admin debug run — agent-service emits debug events + may stub the video. */
+    debug: z.boolean().default(false),
+    /** T-911: ask for the stub video (fake provider, no credit). Only true for a debug project. */
+    stub: z.boolean().default(false),
   }),
   /** Active run. */
   run: z.object({ id: z.string(), status: RunStatusSchema }).nullable(),
@@ -522,7 +595,8 @@ export const FinishRunReqSchema = z.object({
 });
 export type FinishRunReq = z.infer<typeof FinishRunReqSchema>;
 
-// POST /internal/events (agent may only send `status` and `assistant.message`) → 204
+// POST /internal/events (agent may only send `status`, `assistant.message` and — for a debug
+// run — `debug`) → 204
 const internalEventBase = { projectId: IdSchema, runId: IdSchema };
 export const InternalEventReqSchema = z.discriminatedUnion('type', [
   z.object({ ...internalEventBase, type: z.literal('status'), payload: StatusPayloadSchema }),
@@ -531,6 +605,7 @@ export const InternalEventReqSchema = z.discriminatedUnion('type', [
     type: z.literal('assistant.message'),
     payload: AssistantMessagePayloadSchema,
   }),
+  z.object({ ...internalEventBase, type: z.literal('debug'), payload: DebugEventPayloadSchema }),
 ]);
 export type InternalEventReq = z.infer<typeof InternalEventReqSchema>;
 
@@ -549,6 +624,8 @@ export const CreateMediaJobReqSchema = z.object({
     /** Default: template.video.params.aspectRatio. */
     aspectRatio: AspectRatioSchema.optional(),
   }),
+  /** T-911: only an admin debug run may ask for a stub (fake provider, no credit). */
+  stub: z.boolean().optional(),
 });
 export type CreateMediaJobReq = z.infer<typeof CreateMediaJobReqSchema>;
 

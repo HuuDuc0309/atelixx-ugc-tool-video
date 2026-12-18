@@ -44,6 +44,8 @@ export type RunAgentParams = {
   mcp: AgentMcp;
   /** Skills to load from work_space; defaults to the template's declared skills. */
   skills?: string[];
+  /** T-911: admin debug timeline (no-op when absent — normal runs never emit debug events). */
+  debug?: AgentDebugObserver;
   /** Graceful-shutdown signal; aborts the query. */
   signal?: AbortSignal;
   /** Test seams. */
@@ -60,12 +62,38 @@ export type RunAgentResult = {
 
 export type RunAgent = (params: RunAgentParams) => Promise<RunAgentResult>;
 
+/**
+ * T-911: debug observer fed from the SDK stream. All methods are best-effort and optional —
+ * normal runs pass nothing and pay nothing.
+ */
+export type AgentDebugObserver = {
+  prompt(input: string): void;
+  assistant(text: string): void;
+  toolCall(name: string, input: unknown): void;
+  toolResult(name: string, output: unknown, error?: boolean): void;
+  file(path: string, summary: unknown): void;
+  step(name: string, output?: unknown): void;
+  error(name: string, output: unknown): void;
+};
+
 // --- minimal structural view of the SDK message stream (full union is huge) ----------
 
-type AssistantBlock = { type: string; text?: string; name?: string; input?: unknown };
+type AssistantBlock = {
+  type: string;
+  text?: string;
+  name?: string;
+  input?: unknown;
+  id?: string;
+  tool_use_id?: string;
+  content?: unknown;
+  is_error?: boolean;
+};
+/** User-role message blocks: tool results (and, on `resume`, prior turns). */
+type UserBlock = { type: string; tool_use_id?: string; content?: unknown; is_error?: boolean };
 export type AgentSdkMessage =
   | { type: 'system'; subtype?: string; tools?: string[]; skills?: string[]; model?: string }
   | { type: 'assistant'; message: { content: AssistantBlock[] } }
+  | { type: 'user'; message: { content: UserBlock[] } }
   | { type: 'result'; subtype: string; result?: string; errors?: string[] }
   | { type: string };
 
@@ -125,12 +153,18 @@ export const runAgent: RunAgent = async (params) => {
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
   };
 
+  // T-911: the master prompt input (what the agent received) + the final message, once.
+  params.debug?.prompt(params.prompt);
+  params.debug?.step('query', { systemPromptChars: systemPrompt.length, skills });
+
   let lastErrors: string[] = [];
   for (let attempt = 1; attempt <= config.maxAttempts; attempt++) {
     const outcome = await runOnce({ params, queryImpl, env, skills, systemPrompt });
     if (outcome.ok) {
+      params.debug?.step('result', { attempts: attempt, model: ctx.agentModel });
       return { assistantMessage: outcome.finalText.trim(), agentModel: ctx.agentModel };
     }
+    params.debug?.error('query', { attempt, errors: outcome.errors });
     lastErrors = outcome.errors;
     const blob = outcome.errors.join('\n');
     const retryAfter = isRateLimited(blob) ? (parseRetryAfterMs(blob) ?? 15_000) : undefined;
@@ -189,6 +223,9 @@ async function runOnce(args: {
   let ok = false;
   let aborted = false;
 
+  // T-911: map a tool_use id → tool name so a tool_result can be labelled.
+  const toolNames = new Map<string, string>();
+
   try {
     for await (const msg of queryImpl({ prompt: params.prompt, options })) {
       switch (msg.type) {
@@ -198,6 +235,7 @@ async function runOnce(args: {
               { tools: msg.tools, skills: msg.skills, model: msg.model },
               'agent sdk init',
             );
+            params.debug?.step('init', { tools: msg.tools, skills: msg.skills, model: msg.model });
           }
           break;
         case 'assistant': {
@@ -205,9 +243,35 @@ async function runOnce(args: {
           for (const block of assistant.message.content) {
             if (block.type === 'text' && block.text && block.text.trim()) {
               finalText = block.text;
-            } else if (block.type === 'tool_use' && block.name?.startsWith('mcp__')) {
-              mcpToolUsed = true;
+              params.debug?.assistant(block.text);
+            } else if (block.type === 'tool_use') {
+              if (block.name?.startsWith('mcp__')) mcpToolUsed = true;
+              if (block.id) toolNames.set(block.id, block.name ?? 'tool');
+              params.debug?.toolCall(block.name ?? 'tool', block.input);
+              // Read/Glob/Grep/Skill leave a file-level trace in the admin timeline.
+              if (block.name && block.name !== 'Skill' && !block.name.startsWith('mcp__')) {
+                const input = (block.input ?? {}) as Record<string, unknown>;
+                const target =
+                  (typeof input.file_path === 'string' && input.file_path) ||
+                  (typeof input.path === 'string' && input.path) ||
+                  (typeof input.pattern === 'string' && input.pattern) ||
+                  '';
+                params.debug?.file(target || block.name, { tool: block.name });
+              } else if (block.name === 'Skill') {
+                const input = (block.input ?? {}) as Record<string, unknown>;
+                params.debug?.file(String(input.skill ?? 'skill'), { tool: 'Skill' });
+              }
             }
+          }
+          break;
+        }
+        case 'user': {
+          // Tool results arrive as user-role blocks (SDK_NOTES): label them with the tool name.
+          const user = msg as Extract<AgentSdkMessage, { type: 'user' }>;
+          for (const block of user.message.content) {
+            if (block.type !== 'tool_result') continue;
+            const name = (block.tool_use_id && toolNames.get(block.tool_use_id)) || 'tool';
+            params.debug?.toolResult(name, block.content, block.is_error === true);
           }
           break;
         }
@@ -218,6 +282,7 @@ async function runOnce(args: {
             if (result.result && result.result.trim()) finalText = result.result;
           } else {
             errors.push(`agent ${result.subtype}: ${(result.errors ?? []).join('; ')}`);
+            params.debug?.error('result', { subtype: result.subtype, errors: result.errors });
           }
           break;
         }
@@ -229,6 +294,7 @@ async function runOnce(args: {
     const error = err as Error;
     aborted = error.name === 'AbortError';
     errors.push(aborted ? 'ABORTED: query aborted (timeout or shutdown)' : `THROWN: ${error.name}: ${error.message}`);
+    params.debug?.error('query', { name: error.name, message: error.message });
   } finally {
     clearTimeout(timer);
     if (params.signal) params.signal.removeEventListener('abort', onExternalAbort);

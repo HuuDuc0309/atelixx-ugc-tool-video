@@ -9,7 +9,12 @@
 200:
 ```ts
 type ProjectContextDto = {
-  project: { id: string; status: string; inputValues: Record<string, string>; note: string; templateVersion: string | null };
+  project: {
+    id: string; status: string; inputValues: Record<string, string>; note: string;
+    templateVersion: string | null;
+    debug: boolean;   // v5 (T-911): lượt chạy thử của admin → phát debug event
+    stub: boolean;    // v5 (T-911): xin video mẫu (fake provider, không trừ credit)
+  };
   run: { id: string; status: string } | null;           // run đang active
   template: Template;                                    // đầy đủ (gồm video, agent, skills, rules)
   instructions: string;                                  // nội dung instructions.md
@@ -34,6 +39,11 @@ Skill không trả ở đây — agent SDK tự nạp từ `work_space/.claude/s
 - Body: `{ projectId; runId; type: 'status' | 'assistant.message'; payload }` → api ghi `run_events` (cấp seq) + publish Redis.
 - Agent **không** tự ghi Mongo cho events — luôn qua endpoint này (1 nguồn cấp seq).
 - 204.
+- **v5 (T-911):** thêm `type: 'debug'` (payload `DebugEventPayload`) — chỉ chấp nhận khi project `debug: true` (khác → 404). Ghi collection `debug_events` (seq riêng theo run) + publish `debug:<runId>`; **không** ghi `run_events`, không publish `project:<id>`.
+
+## `GET /internal/projects/:id/debug-events` (v5, T-911)
+- 200 `{ events: DebugEventDto[] }` của run active (hoặc run mới nhất). 404 nếu project không phải debug.
+- Admin route `GET /api/admin/debug/runs/:runId/events` dùng nội bộ hàm này.
 
 ## `POST /internal/media/jobs`
 
@@ -47,6 +57,7 @@ type CreateMediaJobReq = {
     durationSec?: number;              // mặc định template.video.params.durationSec
     aspectRatio?: '9:16' | '16:9';     // mặc định template
   };
+  stub?: boolean;                      // v5 (T-911): chỉ có tác dụng khi project debug
 };
 ```
 Thứ tự kiểm tra: token → schema (`400`) → run `running` & khớp project (`409 RUN_NOT_ACTIVE`) → ảnh thuộc project (`400`) → giới hạn model (`400`) → rate limit (`429`) → reserve credit (`402`) → insert generation (`409 GENERATION_EXISTS`) → enqueue `media.video` → event `status {step:'video', state:'running'}`.

@@ -48,11 +48,14 @@ type ProjectSummaryDto = Pick<ProjectDto, 'id' | 'title' | 'templateSlug' | 'sta
 ### `POST /api/projects`
 - Body: `{ templateSlug: string }`
 - 201: `{ project: ProjectDto }` (status `draft`) · 404 `NOT_FOUND` nếu template không tồn tại/disabled.
+- **v5 (T-911):** route này **bỏ qua** field `debug`/`stub` trong body — khách không thể tạo project debug hay bật stub.
 
 ### `GET /api/projects?limit=20&cursor=<createdAt ISO>`
 - 200: `{ projects: ProjectSummaryDto[], nextCursor: string | null }` (mới nhất trước).
+- **v5 (T-911):** chỉ project `debug: false` — project chạy thử của admin không bao giờ hiện ở lịch sử khách.
 
 ### `GET /api/projects/:id`
+- **v5 (T-911):** project debug → `404 NOT_FOUND` (id chỉ dùng trong admin).
 - 200:
 ```ts
 {
@@ -74,15 +77,16 @@ type ProjectSummaryDto = Pick<ProjectDto, 'id' | 'title' | 'templateSlug' | 'sta
 - Thứ tự xử lý: validate → upload ảnh MinIO → `$push referenceImages` + set `inputValues`, `note`, `templateVersion` → **lock** (`draft→running`) → insert message `user` (nội dung = note, bỏ qua nếu rỗng) → insert run `queued` → enqueue `agent.run` → event `run.started`.
 - 202: `{ runId: string }`
 - Lỗi: 400 `INVALID_PARAMS` (kèm `message` chỉ rõ trường/slot), 404, 409 `PROJECT_LOCKED`.
+- **v5 (T-911):** part `stub` bị từ chối `400` ở route công khai; `stub` chỉ dùng ở route admin debug.
 
 ### `GET /api/projects/:id/events` — SSE
 - Xem `08-events-sse.md`.
 
 ### `GET /api/projects/:id/video`
-- 200/206 video/mp4 (hỗ trợ `Range`) · 404 nếu chưa có.
+- 200/206 video/mp4 (hỗ trợ `Range`) · 404 nếu chưa có (kể cả project debug — v5).
 
 ### `GET /api/projects/:id/images/:imageId`
-- 200 ảnh · 404.
+- 200 ảnh · 404 (kể cả project debug — v5).
 
 ### `GET /api/credit`
 - 200: `{ accountId: 'default', balance: number }` (hiển thị nhỏ ở góc, M1).

@@ -5,14 +5,18 @@
 // With NEXT_PUBLIC_USE_MOCK=1 `api` is the in-memory mock (lib/mock) — same interface.
 import {
   AdjustCreditResSchema,
+  CreateDebugRunResSchema,
   CreateDirResSchema,
   CreateTemplateResSchema,
+  DebugEventDtoSchema,
+  DebugRunStatusDtoSchema,
   DeleteFileResSchema,
   FileHistoryResSchema,
   FileTreeResSchema,
   GenerationDetailDtoSchema,
   GetCreditResSchema,
   ListAdminTemplatesResSchema,
+  ListDebugEventsResSchema,
   ListGenerationsResSchema,
   ListLlmModelsResSchema,
   ListTemplateFilesResSchema,
@@ -22,7 +26,9 @@ import {
   RestoreFileResSchema,
   WriteFileResSchema,
   type AdjustCreditReq,
+  type CreateDebugRunReq,
   type CreateTemplateReq,
+  type DebugEventDto,
 } from '@ugc/core';
 import { ApiError, NETWORK_ERROR_MESSAGE, apiErrorFromResponse } from './api-error';
 import type { ApiClient, ListGenerationsParams } from './api-types';
@@ -154,6 +160,29 @@ export function createHttpApi(baseUrl: string = API_URL, fetchImpl?: FetchLike):
         request('GET', `/api/admin/generations/${enc(id)}`, GenerationDetailDtoSchema),
       adjustCredit: (req: AdjustCreditReq) =>
         request('POST', '/api/admin/credit/adjust', AdjustCreditResSchema, req),
+
+      // --- debug E2E (T-911) --------------------------------------------------------
+      createDebugRun: (req: CreateDebugRunReq) =>
+        request('POST', '/api/admin/debug/runs', CreateDebugRunResSchema, req),
+      listDebugEvents: (runId) =>
+        request('GET', `/api/admin/debug/runs/${enc(runId)}/events`, ListDebugEventsResSchema),
+      getDebugRun: (runId) =>
+        request('GET', `/api/admin/debug/runs/${enc(runId)}`, DebugRunStatusDtoSchema),
+      streamDebugRun: (runId, onEvent, onError) => {
+        const source = new EventSource(`${baseUrl}/api/admin/debug/runs/${enc(runId)}/stream`);
+        source.addEventListener('debug', (event) => {
+          const data = (event as MessageEvent).data;
+          if (typeof data !== 'string') return;
+          try {
+            const parsed = DebugEventDtoSchema.safeParse(JSON.parse(data));
+            if (parsed.success) onEvent(parsed.data as DebugEventDto);
+          } catch {
+            // Malformed frame — ignore.
+          }
+        });
+        if (onError) source.addEventListener('error', () => onError());
+        return { close: () => source.close() };
+      },
     },
   };
 }

@@ -91,6 +91,10 @@ export function createGenerationsService(deps: GenerationsServiceDeps): Generati
 
     const project = await repos.projects.getOrThrow(req.projectId);
 
+    // --- T-911: stub is a debug-only request ------------------------------------------
+    // agent-service forwards `ctx.project.stub`; a non-debug project can never set it.
+    const stub = (req.stub ?? false) && project.debug === true;
+
     // --- reference images must belong to this project --------------------------------
     const projectImageIds = new Set(project.referenceImages.map((image) => image.id));
     const foreign = params.referenceImageIds.filter((id) => !projectImageIds.has(id));
@@ -130,7 +134,9 @@ export function createGenerationsService(deps: GenerationsServiceDeps): Generati
     }
 
     // --- price (a model without VIDEO_PRICING entry → 400) ---------------------------
-    const estimatedCost = estimateCost(provider, model, durationSec, resolution);
+    // T-911: a stub run still validates the model so the debug timeline reflects the real
+    // template, but no credit is reserved for the fake provider call.
+    const estimatedCost = stub ? 0 : estimateCost(provider, model, durationSec, resolution);
 
     // --- guarded reserve + insert; repository compensates insert failures -----------
     const { generation } = await repos.createGenerationWithReserve({
@@ -146,11 +152,14 @@ export function createGenerationsService(deps: GenerationsServiceDeps): Generati
       params: { durationSec, aspectRatio, ...(resolution !== undefined ? { resolution } : {}) },
       estimatedCost,
       creditAccountId: project.creditAccountId,
+      ...(stub ? { stub: true } : {}),
     });
 
     // --- enqueue; the reservation must not survive a failed enqueue ----------------
     try {
-      await enqueueMediaVideo(MediaVideoJobSchema.parse({ generationId: generation._id }));
+      await enqueueMediaVideo(
+        MediaVideoJobSchema.parse({ generationId: generation._id, ...(stub ? { stub: true } : {}) }),
+      );
     } catch (err) {
       await compensateFailedEnqueue(generation._id, estimatedCost, project.creditAccountId, run._id, err);
       throw err;

@@ -7,7 +7,7 @@ import { runAgent, type AgentQuery, type AgentSdkMessage } from './sdk.js';
 const logger = createLogger({ service: 'agent-service-test', level: 'silent' });
 
 const ctx: ProjectContextDto = {
-  project: { id: 'p1', status: 'running', inputValues: {}, note: '', templateVersion: null },
+  project: { id: 'p1', status: 'running', inputValues: {}, note: '', templateVersion: null, debug: false, stub: false },
   run: { id: 'r1', status: 'running' },
   template: {
     slug: 't',

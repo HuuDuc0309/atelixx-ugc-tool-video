@@ -47,6 +47,11 @@ export async function readSubmission(req: FastifyRequest): Promise<SubmissionInp
       inputValues = String(part.value ?? '');
     } else if (part.fieldname === 'note') {
       note = String(part.value ?? '');
+    } else if (part.fieldname === 'stub') {
+      // T-911: the public route must never accept a debug field — reject outright.
+      throw new AppError('INVALID_PARAMS', 'Dữ liệu gửi lên chưa đúng định dạng.', {
+        errors: ['stub: not allowed on the public submit'],
+      });
     }
     // Unknown text parts are ignored (forward compatibility).
   }

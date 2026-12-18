@@ -48,8 +48,8 @@ function world() {
     projects.set(projectId, {
       _id: projectId, title: 't', templateSlug: 's', templateVersion: '1',
       status: opts.projectStatus ?? 'running', inputValues: {}, note: '', referenceImages: [],
-      creditAccountId: 'acc-1', activeRunId: runId, createdAt: ago(STALE * 2), updatedAt: ago(STALE * 2),
-      completedAt: null,
+      creditAccountId: 'acc-1', activeRunId: runId, debug: false, stub: false,
+      createdAt: ago(STALE * 2), updatedAt: ago(STALE * 2), completedAt: null,
     });
     let generationId: string | null = null;
     if (opts.generation) {
@@ -59,7 +59,7 @@ function world() {
         _id: generationId, projectId, runId, templateSlug: 's', templateVersion: '1', provider: 'gemini',
         model: 'm', agentModel: null, masterPrompt: 'p', referenceImageIds: [],
         params: { durationSec: 8, aspectRatio: '9:16' }, status: opts.generation.status, error: null,
-        estimatedCost: cost, actualCost: null, output: null, providerJobId: null,
+        estimatedCost: cost, actualCost: null, output: null, providerJobId: null, stub: false,
         createdAt: ago(opts.generation.createdAgo ?? STALE + 2 * 60_000), startedAt: null, finishedAt: null,
       });
       ledger.push({ type: 'reserve', amount: -cost, generationId, accountId: 'acc-1' });

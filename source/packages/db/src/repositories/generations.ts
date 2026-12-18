@@ -25,7 +25,11 @@ export type InsertGenerationInput = Pick<
   | 'referenceImageIds'
   | 'params'
   | 'estimatedCost'
-> & { _id?: string };
+> & {
+  _id?: string;
+  /** T-911: admin debug stub generation (fake provider, no credit). Default false. */
+  stub?: boolean;
+};
 
 export type ListGenerationsOptions = {
   templateSlug?: string;
@@ -66,6 +70,7 @@ export function createGenerationsRepo(c: DbCollections) {
         providerCost: null,
         output: null,
         providerJobId: null,
+        stub: input.stub ?? false,
         createdAt: new Date(),
         startedAt: null,
         finishedAt: null,

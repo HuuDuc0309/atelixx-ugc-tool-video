@@ -3,6 +3,7 @@ import {
   Collections,
   type Counter,
   type CreditAccount,
+  type DebugEventDoc,
   type Generation,
   type LedgerEntry,
   type Message,
@@ -20,6 +21,8 @@ export type DbCollections = {
   runs: Collection<Run>;
   generations: Collection<Generation>;
   runEvents: Collection<RunEventDoc>;
+  /** Admin debug timeline (T-911) — never exposed to the customer API. */
+  debugEvents: Collection<DebugEventDoc>;
   counters: Collection<Counter>;
   settings: Collection<Setting>;
   creditAccounts: Collection<CreditAccount>;
@@ -34,6 +37,7 @@ export function getCollections(db: Db): DbCollections {
     runs: db.collection<Run>(Collections.runs),
     generations: db.collection<Generation>(Collections.generations),
     runEvents: db.collection<RunEventDoc>(Collections.runEvents),
+    debugEvents: db.collection<DebugEventDoc>(Collections.debugEvents),
     counters: db.collection<Counter>(Collections.counters),
     settings: db.collection<Setting>(Collections.settings),
     creditAccounts: db.collection<CreditAccount>(Collections.creditAccounts),

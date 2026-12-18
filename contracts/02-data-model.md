@@ -18,6 +18,8 @@
   referenceImages: { id: string; slot: string; mime: string; size: number; key: string; createdAt: Date }[];
   creditAccountId: string;                          // M1 = 'default'
   activeRunId: string | null;
+  debug: boolean;                                   // v5: lượt chạy thử admin, ẩn khỏi API khách
+  stub: boolean;                                    // v5: xin video mẫu (fake provider, không trừ credit)
   createdAt: Date; updatedAt: Date; completedAt: Date | null;
 }
 ```
@@ -55,6 +57,7 @@ Index: `{ projectId: 1, createdAt: -1 }`, `{ status: 1 }`.
   providerCost?: { amount: number; currency: 'USD' } | null;   // v3: cost thật do provider trả về (đối soát); thiếu/null = provider không báo
   output: { key: string; mime: string; durationSec: number | null; sizeBytes: number } | null;
   providerJobId: string | null;
+  stub: boolean;                                    // v5: fake provider, actualCost = 0, không credit
   createdAt: Date; startedAt: Date | null; finishedAt: Date | null;
 }
 ```
@@ -66,9 +69,18 @@ Index: `{ runId: 1 }` **unique**, `{ projectId: 1 }`, `{ templateSlug: 1, model:
 ```
 Index: `{ projectId: 1, seq: 1 }` **unique**.
 
+### `debug_events` (v5, T-911)
+```ts
+{ _id: string; projectId: string; runId: string; seq: number;
+  kind: 'prompt'|'assistant'|'tool_call'|'tool_result'|'file'|'step'|'error';
+  name: string | null; input: string | null; output: string | null;   // JSON đã cắt ≤ 4 KB
+  at: Date; createdAt: Date }
+```
+Index: `{ runId: 1, seq: 1 }` **unique**. Chỉ đọc bởi admin; khách không bao giờ thấy.
+
 ### `counters`
 ```ts
-{ _id: string /* 'events:<projectId>' */; seq: number }
+{ _id: string /* 'events:<projectId>' | 'debug:<runId>' */; seq: number }
 ```
 
 ### `settings`

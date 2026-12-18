@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { DEBUG_FIELD_MAX_CHARS } from './constants.js';
+import { DebugEventKind } from './enums.js';
 import {
+  DebugEventPayloadSchema,
   RunEventPayloadSchemas,
   RunEventSchema,
   RunEventType,
   STATUS_MESSAGES,
+  debugEventsChannel,
+  debugJson,
   formatSseEvent,
   parseRunEventPayload,
   projectEventsChannel,
@@ -91,6 +96,44 @@ describe('status helpers', () => {
       message: 'Không đủ credit',
     });
     expect(statusPayload('agent', 'error').message.length).toBeGreaterThan(0);
+  });
+});
+
+describe('debug events (T-911)', () => {
+  it('DebugEventPayloadSchema accepts every kind and defaults name/input/output to null', () => {
+    for (const kind of DebugEventKind) {
+      const parsed = DebugEventPayloadSchema.parse({ kind, at: base.createdAt });
+      expect(parsed).toEqual({ kind, name: null, input: null, output: null, at: base.createdAt });
+    }
+    expect(
+      DebugEventPayloadSchema.safeParse({ kind: 'nope', at: base.createdAt }).success,
+    ).toBe(false);
+    // Oversized fields are rejected (the agent truncates before sending).
+    expect(
+      DebugEventPayloadSchema.safeParse({
+        kind: 'assistant',
+        output: 'x'.repeat(DEBUG_FIELD_MAX_CHARS + 1),
+        at: base.createdAt,
+      }).success,
+    ).toBe(false);
+  });
+
+  it('debugJson truncates to the cap and serializes objects', () => {
+    expect(debugJson({ a: 1 })).toBe('{"a":1}');
+    expect(debugJson('plain')).toBe('plain');
+    expect(debugJson(null)).toBeNull();
+    expect(debugJson(undefined)).toBeNull();
+    const long = debugJson('x'.repeat(DEBUG_FIELD_MAX_CHARS + 10), 10);
+    expect(long).toBe(`${'x'.repeat(10)}…`);
+    // A circular object must not throw.
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    expect(typeof debugJson(circular)).toBe('string');
+  });
+
+  it('debugEventsChannel is separate from the customer project channel', () => {
+    expect(debugEventsChannel('r1')).toBe('debug:r1');
+    expect(debugEventsChannel('r1')).not.toBe(projectEventsChannel('r1'));
   });
 });
 

@@ -1,11 +1,17 @@
 // Admin routes (contracts/05-rest-api-admin.md). Registered with prefix `/api/admin`.
 // M1 has no real auth: `requireAdmin` is the no-op guard from contract 05, kept in one place
 // for future hardening. All filesystem logic lives in `services/workspace-admin.ts`.
-import type { FastifyPluginAsync, preHandlerHookHandler } from 'fastify';
+import { AGENT_RUN_JOB_OPTIONS, type RunEvent } from '@ugc/core';
 import { listVideoModels } from '@ugc/providers';
+import { emitEvent, publish } from '@ugc/shared';
+import type { FastifyPluginAsync, preHandlerHookHandler } from 'fastify';
 import type { ApiContext } from '../../server.js';
+import { createAdminDebugService } from '../../services/admin-debug.js';
+import { createProjectsService } from '../../services/projects.js';
+import { createRunsService } from '../../services/runs.js';
 import { createWorkspaceAdmin } from '../../services/workspace-admin.js';
 import { registerCreditRoutes } from './credit.js';
+import { registerDebugRoutes } from './debug.js';
 import { registerFileRoutes } from './files.js';
 import { registerGenerationRoutes } from './generations.js';
 import { registerModelRoutes } from './models.js';
@@ -29,6 +35,35 @@ export function createAdminRoutes(ctx: ApiContext): FastifyPluginAsync {
     },
   });
 
+  // T-911: debug E2E reuses the public submit path and the internal run service, but only
+  // through the admin routes below (requireAdmin).
+  const projects = createProjectsService({
+    repos: ctx.repos,
+    storage: ctx.storage,
+    workspace: ctx.workspace,
+    enqueueAgentRun: async (job) => {
+      await ctx.queues.agentRun.add('agent.run', job, {
+        ...AGENT_RUN_JOB_OPTIONS,
+        jobId: job.runId,
+      });
+    },
+    emit: (input) =>
+      emitEvent({ repos: ctx.repos, redis: ctx.redis }, input) as Promise<RunEvent>,
+    logger: {
+      warn: (fields, message) => ctx.logger.warn(fields, message),
+    },
+  });
+  const runs = createRunsService({
+    repos: ctx.repos,
+    workspace: ctx.workspace,
+    emit: (input) => emitEvent({ repos: ctx.repos, redis: ctx.redis }, input) as Promise<RunEvent>,
+    publish: (channel, payload) => publish(ctx.redis, channel, payload),
+    logger: {
+      warn: (fields, message) => ctx.logger.warn(fields, message),
+    },
+  });
+  const debug = createAdminDebugService({ projects, runs, repos: ctx.repos, redis: ctx.redis });
+
   return async (app) => {
     app.addHook('preHandler', requireAdmin);
     registerTemplateRoutes(app, admin);
@@ -36,5 +71,12 @@ export function createAdminRoutes(ctx: ApiContext): FastifyPluginAsync {
     registerModelRoutes(app, admin);
     registerGenerationRoutes(app, admin);
     registerCreditRoutes(app, admin);
+    registerDebugRoutes(app, debug, {
+      storage: ctx.storage,
+      logger: {
+        warn: (fields, message) => ctx.logger.warn(fields, message),
+        error: (fields, message) => ctx.logger.error(fields, message),
+      },
+    });
   };
 }

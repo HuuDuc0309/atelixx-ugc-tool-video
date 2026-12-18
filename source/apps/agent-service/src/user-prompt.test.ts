@@ -10,6 +10,8 @@ function makeContext(overrides: Partial<ProjectContextDto> = {}): ProjectContext
       inputValues: { brand: 'Abbott Grow', promo: 'Giảm 20%' },
       note: 'Khách muốn tươi vui',
       templateVersion: 'v1',
+      debug: false,
+      stub: false,
     },
     run: { id: 'r1', status: 'running' },
     template: {
@@ -57,7 +59,7 @@ describe('buildUserPrompt', () => {
   it('uses the "(không có)" placeholder for empty values', () => {
     const prompt = buildUserPrompt(
       makeContext({
-        project: { id: 'p1', status: 'running', inputValues: {}, note: '', templateVersion: null },
+        project: { id: 'p1', status: 'running', inputValues: {}, note: '', templateVersion: null, debug: false, stub: false },
         instructions: '',
         rules: [],
         referenceImages: [],

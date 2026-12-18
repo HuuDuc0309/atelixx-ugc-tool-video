@@ -13,12 +13,13 @@ function fixture(mode: FakeMode = 'success', failTimes?: number) {
     model: 'gemini-omni-1.1-flash', agentModel: null, masterPrompt: 'A product on a counter',
     referenceImageIds: ['second', 'first'], params: { durationSec: 8, aspectRatio: '9:16' },
     status: 'queued', error: null, estimatedCost: 800, actualCost: null, output: null,
-    providerJobId: null, createdAt: new Date(), startedAt: null, finishedAt: null,
+    providerJobId: null, stub: false, createdAt: new Date(), startedAt: null, finishedAt: null,
   };
   const project: Project = {
     _id: generation.projectId, title: 'Video', templateSlug: 'counter-promo', templateVersion: '1',
     status: 'running', inputValues: {}, note: '', creditAccountId: 'custom-account',
-    activeRunId: generation.runId, createdAt: new Date(), updatedAt: new Date(), completedAt: null,
+    activeRunId: generation.runId, debug: false, stub: false,
+    createdAt: new Date(), updatedAt: new Date(), completedAt: null,
     referenceImages: ['first', 'second'].map((id) => ({
       id, slot: 'product', mime: 'image/png', size: 3,
       key: `projects/${generation.projectId}/inputs/${id}.png`, createdAt: new Date(),
@@ -255,6 +256,68 @@ describe('runMediaVideoJob (offline)', () => {
     const g = fixture();
     await runMediaVideoJob(g.job, g.deps);
     expect(g.generate.mock.calls[0]?.[0]).not.toHaveProperty('resolution');
+  });
+
+  it('stub generation: fake provider, zero cost, no credit movement, still stored + emitted', async () => {
+    const f = fixture();
+    f.generation.stub = true;
+    f.generation.estimatedCost = 0;
+    f.ledger.length = 0; // nothing was reserved
+    const paidProvider = vi.fn(() => {
+      throw new Error('the paid provider must not be called for a stub');
+    });
+    const fakeProvider = new FakeVideoProvider({ mode: 'success', env: {}, delayMs: 0 });
+    const fakeGenerate = vi.spyOn(fakeProvider, 'generate');
+    f.deps.getVideoProvider = paidProvider as unknown as Deps['getVideoProvider'];
+    f.deps.getStubVideoProvider = vi.fn(() => fakeProvider);
+
+    await runMediaVideoJob(f.job, f.deps);
+
+    expect(paidProvider).not.toHaveBeenCalled();
+    expect(fakeProvider.calls).toBe(1);
+    expect(f.generation).toMatchObject({
+      status: 'succeeded',
+      actualCost: 0,
+      providerCost: null,
+      stub: true,
+    });
+    expect(f.deps.credit.finalize).not.toHaveBeenCalled();
+    expect(f.deps.credit.refund).not.toHaveBeenCalled();
+    expect(f.ledger).toEqual([]); // no deduct, no refund
+    expect(f.deps.storage.putObject).toHaveBeenCalledOnce();
+    expect(f.published.map((e) => e.type)).toEqual(['status', 'artifact.created']);
+    expect(f.published[1]).toMatchObject({
+      type: 'artifact.created',
+      payload: { generationId: f.generation._id },
+    });
+  });
+
+  it('stub flag on the queue payload alone is ignored for a paid generation', async () => {
+    const f = fixture();
+    // A stale/forged message must not make a paid generation free: the decision comes from
+    // the stored generation.stub (false here).
+    f.deps.getStubVideoProvider = vi.fn(() => {
+      throw new Error('stub provider must not be used');
+    });
+    await runMediaVideoJob({ ...f.job, stub: true } as typeof f.job, f.deps);
+    expect(f.generate).toHaveBeenCalledTimes(1);
+    expect(f.generation.actualCost).toBe(200);
+    expect(f.deps.credit.finalize).toHaveBeenCalledOnce();
+  });
+
+  it('defaults the stub provider to the fake adapter when getStubVideoProvider is not wired', async () => {
+    const f = fixture();
+    f.generation.stub = true;
+    f.generation.estimatedCost = 0;
+    f.ledger.length = 0;
+    f.deps.getVideoProvider = vi.fn(() => {
+      throw new Error('paid provider must not be called');
+    });
+    // no getStubVideoProvider: the default FakeVideoProvider path runs
+    await runMediaVideoJob(f.job, f.deps);
+    expect(f.generation.status).toBe('succeeded');
+    expect(f.generation.actualCost).toBe(0);
+    expect(f.deps.credit.finalize).not.toHaveBeenCalled();
   });
 
   it('runs end-to-end with the real Tein adapter over a fake fetch and settles on the provider cost', async () => {

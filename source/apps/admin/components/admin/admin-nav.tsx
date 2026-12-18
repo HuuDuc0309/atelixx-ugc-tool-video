@@ -10,6 +10,7 @@ const ITEMS = [
   { href: '/templates', label: 'Mẫu video' },
   { href: '/files', label: 'File agent' },
   { href: '/agent', label: 'Agent' },
+  { href: '/debug', label: 'Chạy thử' },
   { href: '/generations', label: 'Lượt tạo video' },
   { href: '/credit', label: 'Credit' },
 ] as const;

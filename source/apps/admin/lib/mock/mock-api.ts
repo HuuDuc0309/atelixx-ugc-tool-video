@@ -4,6 +4,7 @@ import type {
   AdjustCreditReq,
   AdminTemplateDto,
   CreateTemplateReq,
+  DebugEventDto,
   FileTreeEntry,
   FileVersionDto,
   GenerationDetailDto,
@@ -277,6 +278,60 @@ export function createMockApi(): ApiClient {
         writeBalance(balance);
         return { balance };
       },
+
+      // --- debug E2E (T-911): in-memory demo timeline ---------------------------------
+      async createDebugRun(req) {
+        return { projectId: `debug-${Date.now()}`, runId: `debug-run-${Date.now()}` };
+      },
+
+      async listDebugEvents(runId) {
+        return { events: mockDebugEvents(runId) };
+      },
+
+      async getDebugRun(runId) {
+        return {
+          projectId: `debug-${runId}`,
+          runId,
+          videoUrl: null,
+          projectStatus: 'running',
+          runStatus: 'running',
+          error: null,
+          generation: {
+            id: 'mock-gen',
+            status: 'running',
+            stub: true,
+            provider: 'gemini',
+            model: 'veo-omni',
+            estimatedCost: 0,
+            actualCost: null,
+            providerCost: null,
+            videoUrl: null,
+            error: null,
+          },
+        };
+      },
+
+      streamDebugRun(runId, onEvent) {
+        const timers = mockDebugEvents(runId).map((event, i) =>
+          setTimeout(() => onEvent(event), 400 * (i + 1)),
+        );
+        return { close: () => timers.forEach(clearTimeout) };
+      },
     },
   };
+}
+
+/** A small demo timeline so the /debug screen can be demoed without the api. */
+function mockDebugEvents(runId: string): DebugEventDto[] {
+  const base = new Date().toISOString();
+  const entries: { kind: DebugEventDto['kind']; name: string | null; input: string | null; output: string | null }[] = [
+    { kind: 'prompt', name: null, input: 'Template: Review tại cửa hàng…', output: null },
+    { kind: 'step', name: 'init', input: null, output: '{"tools":["Skill","Read"],"skills":["video-prompt-writing"]}' },
+    { kind: 'file', name: 'video-prompt-writing', input: null, output: '{"tool":"Skill"}' },
+    { kind: 'tool_call', name: 'mcp__app__generate_video', input: '{"prompt":"Vertical UGC…"}', output: null },
+    { kind: 'step', name: 'media_job_status', input: null, output: '{"status":"succeeded"}' },
+    { kind: 'tool_result', name: 'mcp__app__generate_video', input: null, output: '{"ok":true,"videoUrl":"/api/projects/p/video"}' },
+    { kind: 'assistant', name: null, input: null, output: 'Video của bạn đã sẵn sàng.' },
+  ];
+  return entries.map((entry, i) => ({ id: `${runId}-${i}`, projectId: 'mock', runId, seq: i + 1, ...entry, createdAt: base }));
 }

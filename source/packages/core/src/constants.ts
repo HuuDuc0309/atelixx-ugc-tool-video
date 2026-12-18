@@ -2,7 +2,7 @@
 // Values are defaults; apps may override some via env (see contracts/11) — env may only
 // tighten limits, core schemas use these defaults as the hard upper bound.
 
-export const CONTRACT_VERSION = 4;
+export const CONTRACT_VERSION = 5;
 
 // --- Limits (00-glossary) ---
 export const MAX_PROMPT_CHARS = 4000;
@@ -17,6 +17,10 @@ export const ALLOWED_PREVIEW_MIME = ['video/mp4', 'video/webm'] as const;
 export type PreviewMime = (typeof ALLOWED_PREVIEW_MIME)[number];
 export const MEDIA_POLL_INTERVAL_MS = 2000;
 export const MEDIA_JOB_TIMEOUT_MS = 900_000;
+/** Max characters kept per debug-event input/output field (contracts/09, T-911). */
+export const DEBUG_FIELD_MAX_CHARS = 4096;
+/** Project note identifying an admin debug run (T-911). */
+export const PROJECT_DEBUG_NOTE = '[debug-run]';
 export const SSE_HEARTBEAT_MS = 15_000;
 export const AGENT_MAX_TURNS = 20;
 
@@ -81,6 +85,11 @@ export const AGENT_ALLOWED_TOOLS = [
 export const AGENT_DISALLOWED_TOOLS = ['Write', 'Edit', 'Bash', 'WebFetch', 'WebSearch'] as const;
 
 // --- Public URL paths served by api (04-rest-api-public). Relative to NEXT_PUBLIC_API_URL. ---
+/** Admin-only media paths (T-911): a debug project is invisible to the public API. */
+export const AdminApiPaths = {
+  debugVideo: (runId: string): string => `/api/admin/debug/runs/${runId}/video`,
+} as const;
+
 export const ApiPaths = {
   templateCover: (slug: string): string => `/api/templates/${slug}/cover`,
   templatePreview: (slug: string): string => `/api/templates/${slug}/preview`,

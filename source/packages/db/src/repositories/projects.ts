@@ -7,6 +7,7 @@ import {
   type ProjectStatus,
   type ReferenceImage,
 } from '@ugc/core';
+import type { Filter } from 'mongodb';
 import type { DbCollections } from '../collections.js';
 import { clampLimit, newId, pageByCreatedAt } from '../util.js';
 
@@ -15,6 +16,10 @@ export type CreateProjectInput = {
   templateSlug: string;
   templateVersion?: string | null;
   creditAccountId?: string;
+  /** T-911: admin debug project (hidden from the customer history). Default false. */
+  debug?: boolean;
+  /** T-911: stub video for this debug project (set on submit). Default false. */
+  stub?: boolean;
 };
 
 export type SetProjectInput = {
@@ -28,6 +33,8 @@ export type ListProjectsOptions = {
   limit?: number;
   /** createdAt of the last item of the previous page (exclusive). */
   cursor?: Date | null;
+  /** `false` = customer history only (T-911); omitted = every project. */
+  debug?: boolean;
 };
 
 const SetInputSchema = ProjectSchema.pick({ inputValues: true, note: true, templateVersion: true });
@@ -49,6 +56,8 @@ export function createProjectsRepo(c: DbCollections) {
         referenceImages: [],
         creditAccountId: input.creditAccountId ?? DEFAULT_CREDIT_ACCOUNT_ID,
         activeRunId: null,
+        debug: input.debug ?? false,
+        stub: input.stub ?? false,
         createdAt: now,
         updatedAt: now,
         completedAt: null,
@@ -68,12 +77,20 @@ export function createProjectsRepo(c: DbCollections) {
       return p;
     },
 
-    /** Newest first. Pass `nextCursor` back as `cursor` for the next page. */
+    /**
+     * Newest first. Pass `nextCursor` back as `cursor` for the next page.
+     * T-911: the customer history passes `debug: false`; debug projects stay admin-only.
+     */
     async list(
       opts: ListProjectsOptions = {},
     ): Promise<{ items: Project[]; nextCursor: Date | null }> {
       const limit = clampLimit(opts.limit, 20, 100);
-      const filter = opts.cursor ? { createdAt: { $lt: opts.cursor } } : {};
+      const filter: Filter<Project> = {};
+      if (opts.cursor) filter.createdAt = { $lt: opts.cursor };
+      // Backward compatible: documents written before T-911 have no `debug` field, so
+      // `debug: false` must match "not debug" ($ne) rather than an exact false value.
+      if (opts.debug === false) filter.debug = { $ne: true };
+      else if (opts.debug === true) filter.debug = true;
       const docs = await col
         .find(filter)
         .sort({ createdAt: -1, _id: -1 })

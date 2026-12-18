@@ -72,9 +72,40 @@ type GenerationLogDto = {
   videoUrl: string | null; createdAt: string; durationMs: number | null;
 };
 ```
+- **v5 (T-911):** generation của lượt chạy thử có `stub: true`, `estimatedCost = 0`, `actualCost = 0`, không có ledger credit. (`GenerationLogDto` giữ nguyên shape; `stub` nằm trong `DebugRunStatusDto` và document Mongo.)
 
 ### `GET /api/admin/generations/:id`
 - 200: `GenerationLogDto` + `inputValues`, `note`, `messages`.
+
+## Debug E2E (v5, T-911)
+
+Màn `/debug` của admin chạy **đúng luồng khách** (project → submit → `agent.run` → tool → `media.video` → video) và xem được agent đang làm gì. Chỉ admin; route công khai không có gì tương ứng.
+
+### `POST /api/admin/debug/runs`
+- Body: `{ templateSlug, inputValues, note?, stub }` (`stub` mặc định `true`).
+- Tạo project `debug: true` (note có tiền tố `[debug-run]`), **copy ảnh mẫu** từ thư mục template (mỗi `imageSlot` có `min > 0` lấy file `<key>.(jpg|png|webp)` đầu tiên; thiếu → `400`), rồi submit như khách. `stub: true` → `projects.stub = true`, generation dùng fake provider, **không trừ credit**.
+- 201: `{ projectId, runId }` · 400 `INVALID_PARAMS` (thiếu ảnh mẫu/input sai).
+
+### `GET /api/admin/debug/runs/:runId`
+- 200 `DebugRunStatusDto`:
+```ts
+{
+  projectId; runId; projectStatus; runStatus; error;
+  videoUrl;   // /api/admin/debug/runs/:id/video khi succeeded (route công khai 404 project debug)
+  generation: { id; status; stub; provider; model; estimatedCost; actualCost;
+                providerCost; videoUrl; error } | null;
+}
+```
+- 404 nếu run/project không phải debug.
+
+### `GET /api/admin/debug/runs/:runId/video`
+- 200/206 video/mp4 (HTTP `Range`) — stream object video của lượt debug từ MinIO. 404 khi chưa succeeded.
+
+### `GET /api/admin/debug/runs/:runId/events`
+- 200 `{ events: DebugEventDto[] }` (theo `seq`). `DebugEventDto = { id, projectId, runId, seq, kind, name, input, output, createdAt }`, `kind ∈ prompt|assistant|tool_call|tool_result|file|step|error`; `input`/`output` là JSON string đã cắt ≤ 4 KB.
+
+### `GET /api/admin/debug/runs/:runId/stream` — SSE
+- Replay timeline đã lưu rồi stream realtime (`debug:<runId>`). Mỗi frame: `event: debug`, `id: <seq>`.
 
 ## Credit (M1 tối giản)
 

@@ -62,6 +62,8 @@ export type Workspace = {
   ): Promise<string>;
   /** Raw text of a work_space-relative file (admin file editor, internal context). */
   readText(rel: string): Promise<string>;
+  /** Raw bytes of a work_space-relative file (T-911 sample reference images). */
+  readBinary(rel: string): Promise<Buffer>;
   /** Absolute path + stat of a work_space-relative file. */
   statFile(rel: string): Promise<{ path: string; size: number; updatedAt: Date }>;
   /** Files directly inside a template folder, sorted by path. */
@@ -301,6 +303,10 @@ export function createWorkspace(root: string): Workspace {
 
     async readText(rel) {
       return readUtf8(await resolveSafePath(root, rel));
+    },
+
+    async readBinary(rel) {
+      return readFile(await resolveSafePath(root, rel));
     },
 
     async statFile(rel) {

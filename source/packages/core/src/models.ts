@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { InputValuesSchema } from './common.js';
 import {
   AspectRatioSchema,
+  DebugEventKindSchema,
   GenerationStatusSchema,
   LedgerTypeSchema,
   MessageRoleSchema,
@@ -23,6 +24,8 @@ export const Collections = {
   runs: 'runs',
   generations: 'generations',
   runEvents: 'run_events',
+  /** Admin debug timeline (T-911) — never read by the customer API. */
+  debugEvents: 'debug_events',
   counters: 'counters',
   settings: 'settings',
   creditAccounts: 'credit_accounts',
@@ -61,6 +64,10 @@ export const ProjectSchema = z.object({
   /** M1 = 'default'. */
   creditAccountId: z.string(),
   activeRunId: z.string().nullable(),
+  /** T-911: admin debug run (hidden from the customer history, emits debug events). */
+  debug: z.boolean().default(false),
+  /** T-911: debug run asked for the stub video (fake provider, no credit). */
+  stub: z.boolean().default(false),
   createdAt: DateSchema,
   updatedAt: DateSchema,
   completedAt: DateSchema.nullable(),
@@ -131,6 +138,8 @@ export const GenerationSchema = z.object({
   providerCost: ProviderCostSchema.nullable().optional(),
   output: GenerationOutputSchema.nullable(),
   providerJobId: z.string().nullable(),
+  /** T-911: generated with the fake provider and no credit movement (admin debug only). */
+  stub: z.boolean().default(false),
   createdAt: DateSchema,
   startedAt: DateSchema.nullable(),
   finishedAt: DateSchema.nullable(),
@@ -161,6 +170,28 @@ export type Counter = z.infer<typeof CounterSchema>;
 export function eventCounterId(projectId: string): string {
   return `events:${projectId}`;
 }
+
+/** Counter id for the per-run debug timeline seq (T-911). */
+export function debugEventCounterId(runId: string): string {
+  return `debug:${runId}`;
+}
+
+// --- debug_events (T-911) ---
+/** Stored debug timeline entry. `payload` matches `DebugEventPayload` (see events.ts). */
+export const DebugEventDocSchema = z.object({
+  _id: DocIdSchema,
+  projectId: z.string(),
+  runId: z.string(),
+  seq: z.number().int().positive(),
+  kind: DebugEventKindSchema,
+  name: z.string().nullable(),
+  input: z.string().nullable(),
+  output: z.string().nullable(),
+  /** When the agent observed the step (payload.at). */
+  at: DateSchema,
+  createdAt: DateSchema,
+});
+export type DebugEventDoc = z.infer<typeof DebugEventDocSchema>;
 
 // --- settings ---
 export const SettingSchema = z.object({

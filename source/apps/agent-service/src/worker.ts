@@ -4,10 +4,12 @@
 import {
   AgentRunJobSchema,
   DEFAULT_ERROR_MESSAGES,
+  DEBUG_FIELD_MAX_CHARS,
   GenerationStatusSchema,
   MEDIA_JOB_TIMEOUT_MS,
   MEDIA_POLL_INTERVAL_MS,
   QUEUE_AGENT_RUN,
+  debugJson,
   isAppError,
   statusPayload,
   type AgentRunJob,
@@ -20,10 +22,16 @@ import {
 import type { Logger } from '@ugc/shared/agent';
 import { Worker, type ConnectionOptions } from 'bullmq';
 import type { SdkRuntimeConfig } from './config.js';
+import { createDebugEmitter, type DebugEmitter } from './debug-events.js';
 import type { InternalClient } from './internal-client.js';
 import { createAppMcp } from './mcp-tools.js';
 import { buildSystemPrompt } from './prompts.js';
-import { runAgent as defaultRunAgent, type AgentMcp, type RunAgent } from './sdk.js';
+import {
+  runAgent as defaultRunAgent,
+  type AgentDebugObserver,
+  type AgentMcp,
+  type RunAgent,
+} from './sdk.js';
 import { buildUserPrompt } from './user-prompt.js';
 
 /**
@@ -48,7 +56,7 @@ export type AgentRunDeps = {
   /** Default: the real SDK wrapper. Tests inject a mock. */
   runAgent?: RunAgent;
   /** Override the `app` MCP server (tests). Default: the real server (contracts/09). */
-  createMcp?: (jobCtx: JobContext) => AgentMcp;
+  createMcp?: (jobCtx: JobContext, debug?: DebugEmitter) => AgentMcp;
   /** Override the system prompt (tests). Default: SYSTEM_PROMPT + extraSystemPrompt (contract 09). */
   buildSystemPrompt?: (ctx: ProjectContextDto) => string;
   /** Graceful-shutdown signal forwarded to the SDK query. */
@@ -63,6 +71,15 @@ function toErrorInfo(err: unknown): ErrorInfo {
     return { code: 'TIMEOUT', message: DEFAULT_ERROR_MESSAGES.TIMEOUT };
   }
   return { code: 'INTERNAL', message: DEFAULT_ERROR_MESSAGES.INTERNAL };
+}
+
+/** debugJson with the contract cap; `undefined`/failure → null (debug must never throw). */
+function debugJsonSafe(value: unknown): string | null {
+  try {
+    return debugJson(value, DEBUG_FIELD_MAX_CHARS);
+  } catch {
+    return null;
+  }
 }
 
 /** Emit a status event without letting an event-write failure abort the run. */
@@ -134,18 +151,42 @@ export async function processAgentRun(job: AgentRunJob, deps: AgentRunDeps): Pro
     error: { code: 'INTERNAL', message: DEFAULT_ERROR_MESSAGES.INTERNAL },
   };
 
+  // T-911: admin debug run → emit the timeline. A normal run gets a no-op emitter.
+  const debugRun = ctx.project.debug === true;
+  const debugEmitter = createDebugEmitter(
+    deps.client,
+    { projectId, runId, debug: debugRun },
+    log,
+  );
+  const debugObserver: AgentDebugObserver | undefined = debugRun
+    ? {
+        prompt: (input) => void debugEmitter.emit({ kind: 'prompt', name: null, input, output: null }),
+        assistant: (text) => void debugEmitter.emit({ kind: 'assistant', name: null, input: null, output: text }),
+        toolCall: (name, input) => void debugEmitter.toolCall(name, input),
+        toolResult: (name, output, error) => void debugEmitter.toolResult(name, output, error),
+        file: (path, summary) => void debugEmitter.emit({ kind: 'file', name: path, input: null, output: debugJsonSafe(summary) }),
+        step: (name, output) => void debugEmitter.emit({ kind: 'step', name, input: null, output: debugJsonSafe(output) }),
+        error: (name, output) => void debugEmitter.emit({ kind: 'error', name, input: null, output: debugJsonSafe(output) }),
+      }
+    : undefined;
+
   try {
     // Contract 09 §8: the wrapper (not the model) emits prompt/running before the query.
     await safeEmit(deps, projectId, runId, statusPayload('prompt', 'running'), log);
+    if (debugRun) {
+      await debugEmitter.emit({ kind: 'step', name: 'run_started', input: null, output: debugJsonSafe({ agentModel: ctx.agentModel, stub: ctx.project.stub }) });
+    }
 
     const mcp = deps.createMcp
-      ? deps.createMcp(jobCtx)
+      ? deps.createMcp(jobCtx, debugEmitter)
       : createAppMcp({
           client: deps.client,
           jobCtx,
           logger: log,
           pollIntervalMs: MEDIA_POLL_INTERVAL_MS,
           jobTimeoutMs: MEDIA_JOB_TIMEOUT_MS,
+          debug: debugEmitter,
+          stub: debugRun && ctx.project.stub === true,
         });
     const systemPrompt = (deps.buildSystemPrompt ?? buildSystemPrompt)(ctx);
     const run = deps.runAgent ?? defaultRunAgent;
@@ -158,6 +199,7 @@ export async function processAgentRun(job: AgentRunJob, deps: AgentRunDeps): Pro
       systemPrompt,
       mcp,
       skills: ctx.template.skills,
+      ...(debugObserver ? { debug: debugObserver } : {}),
       ...(deps.signal ? { signal: deps.signal } : {}),
     });
     assistantMessage = result.assistantMessage;
@@ -179,7 +221,23 @@ export async function processAgentRun(job: AgentRunJob, deps: AgentRunDeps): Pro
       error: toErrorInfo(err),
       ...(assistantMessage ? { assistantMessage } : {}),
     };
+    await debugEmitter.emit({
+      kind: 'error',
+      name: 'run',
+      input: null,
+      output: debugJsonSafe({ error: finishBody.error }),
+    });
   } finally {
+    await debugEmitter.emit({
+      kind: 'step',
+      name: 'run_finished',
+      input: null,
+      output: debugJsonSafe({
+        status: finishBody.status,
+        error: finishBody.error ?? null,
+        generation: jobCtx.generation,
+      }),
+    });
     try {
       await deps.client.finishRun(runId, finishBody);
     } catch (err) {

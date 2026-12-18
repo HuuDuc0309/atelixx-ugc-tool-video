@@ -28,6 +28,7 @@ import {
   type SdkMcpToolDefinition,
 } from '@anthropic-ai/claude-agent-sdk';
 import type { InternalClient } from './internal-client.js';
+import type { DebugEmitter } from './debug-events.js';
 import type { AgentMcp } from './sdk.js';
 import type { JobContext } from './worker.js';
 
@@ -45,6 +46,10 @@ export type CreateAppMcpServerParams = {
   client: InternalClient;
   jobCtx: JobContext;
   logger: Logger;
+  /** T-911: debug timeline emitter (no-op when absent — normal runs never emit debug events). */
+  debug?: DebugEmitter;
+  /** T-911: stub video for this run (from ctx.project.stub; only a debug project can set it). */
+  stub?: boolean;
   /** Poll cadence (default MEDIA_POLL_INTERVAL_MS). Test seam. */
   pollIntervalMs?: number;
   /** Max time to wait for a media job (default MEDIA_JOB_TIMEOUT_MS). Test seam. */
@@ -90,6 +95,8 @@ export function createAppTools(params: CreateAppMcpServerParams): {
   generateVideo: SdkMcpToolDefinition<typeof GenerateVideoToolInputShape>;
 } {
   const { client, jobCtx, logger } = params;
+  /** T-911: this debug run asked for a stub video (fake provider, no credit). */
+  const stub = params.stub === true;
   const pollIntervalMs = params.pollIntervalMs ?? MEDIA_POLL_INTERVAL_MS;
   const jobTimeoutMs = params.jobTimeoutMs ?? MEDIA_JOB_TIMEOUT_MS;
   const sleep = params.sleep ?? defaultSleep;
@@ -103,13 +110,17 @@ export function createAppTools(params: CreateAppMcpServerParams): {
     TOOL_GET_PROJECT_CONTEXT,
     'Read the current project context (template, customer inputs, reference images, instructions, rules). Use it only if you need to re-check the input.',
     GetProjectContextInputShape,
-    async () => {
+    async (args) => {
+      params.debug?.toolCall(TOOL_GET_PROJECT_CONTEXT, args);
       try {
         const ctx: ProjectContextDto = await client.getContext(jobCtx.projectId);
+        params.debug?.toolResult(TOOL_GET_PROJECT_CONTEXT, ctx);
         return textResult(ctx);
       } catch (err) {
         log.warn({ err }, 'get_project_context failed');
-        return textResult({ error: toToolError(err) });
+        const error = toToolError(err);
+        params.debug?.toolResult(TOOL_GET_PROJECT_CONTEXT, { error }, true);
+        return textResult({ error });
       }
     },
   );
@@ -119,7 +130,13 @@ export function createAppTools(params: CreateAppMcpServerParams): {
     'Create the video for this project from ONE English master prompt and the chosen reference image ids. Call this exactly once. Returns { ok, videoUrl, durationSec } or { error }.',
     GenerateVideoToolInputShape,
     async (input: GenerateVideoToolInput) => {
+      params.debug?.toolCall(TOOL_GENERATE_VIDEO, input);
       const output = await runGenerateVideo(input);
+      params.debug?.toolResult(
+        TOOL_GENERATE_VIDEO,
+        output,
+        !('ok' in output),
+      );
       const parsed = GenerateVideoToolOutputSchema.safeParse(output);
       return textResult(parsed.success ? parsed.data : output);
     },
@@ -162,9 +179,13 @@ export function createAppTools(params: CreateAppMcpServerParams): {
           ...(input.durationSec !== undefined ? { durationSec: input.durationSec } : {}),
           ...(input.aspectRatio !== undefined ? { aspectRatio: input.aspectRatio } : {}),
         },
+        // T-911: forward the project's stub flag (set by the admin debug submit). The api
+        // refuses it for any non-debug project, so a normal run can never use it.
+        ...(stub ? { stub: true } : {}),
       });
       jobId = res.jobId;
       jobCtx.generation.mediaJobId = jobId;
+      params.debug?.step('media_job_created', { jobId, estimatedCost: res.estimatedCost });
     } catch (err) {
       const error = toToolError(err);
       jobCtx.generation.error = { code: error.code, message: error.message };
@@ -186,6 +207,7 @@ export function createAppTools(params: CreateAppMcpServerParams): {
       }
 
       jobCtx.generation.status = job.status;
+      params.debug?.step('media_job_status', { jobId, status: job.status });
       if (job.status === 'succeeded') {
         const videoUrl = job.result?.videoUrl ?? '';
         return { ok: true, videoUrl, durationSec: job.result?.durationSec ?? null };

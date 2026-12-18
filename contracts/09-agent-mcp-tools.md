@@ -34,6 +34,25 @@ query({
 - Không dùng `resume` (mỗi project 1 lượt).
 - Tên option phải đối chiếu lại với version SDK cài thực tế (T-020 ghi vào `source/apps/agent-service/SDK_NOTES.md`). Nếu SDK đổi tên → sửa wrapper, **không** đổi hành vi.
 
+## Debug events (v5, T-911)
+
+Khi `ctx.project.debug === true` (lượt chạy thử admin), agent-service phát thêm **debug event** qua `POST /internal/events type: 'debug'`:
+
+| kind | Nguồn | Nội dung |
+|---|---|---|
+| `prompt` | worker trước `query()` | user prompt đã build từ ctx |
+| `step` | worker / MCP tools | `run_started`, `init` (tools/skills/model), `result`, `media_job_created`, `media_job_status`, `run_finished` |
+| `assistant` | SDK stream (block `text` của assistant) | tin nhắn của agent |
+| `tool_call` | SDK stream (`tool_use`: `Read`, `Glob`, `Grep`, `Skill`, MCP tools) + wrap handler MCP | tên tool + args |
+| `tool_result` | SDK stream (user block `tool_result`) / wrap handler MCP | kết quả tool |
+| `file` | SDK stream (`tool_use` đọc file/skill) | path file hoặc tên skill |
+| `error` | MCP tool lỗi / SDK result lỗi / run lỗi | output lỗi |
+
+- `input`/`output` là JSON string đã cắt ≤ `DEBUG_FIELD_MAX_CHARS` (4096). `name` là tên tool/skill/file/step.
+- Chỉ ghi collection `debug_events` (seq theo run) + publish Redis `debug:<runId>` — **không** đụng `run_events`/`project:<id>`, khách không bao giờ thấy.
+- Emit thất bại chỉ log warn, không phá run. Run thường (`debug: false`) không emit gì (emitter là no-op).
+- `generate_video` đọc `ctx.project.stub` và truyền `stub` vào `POST /internal/media/jobs` — api chỉ chấp nhận khi project debug.
+
 ## User prompt (build từ ctx)
 
 ```

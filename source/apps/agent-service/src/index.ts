@@ -22,11 +22,12 @@ export {
   GENERATE_VIDEO_TOOL,
   GET_PROJECT_CONTEXT_TOOL,
 } from './mcp-tools.js';
+export { createDebugEmitter, type DebugEmitter, type DebugContext } from './debug-events.js';
 export { SYSTEM_PROMPT, buildSystemPrompt } from './prompts.js';
 export { processAgentRun, createAgentRunWorker } from './worker.js';
 export type { AgentServiceConfig, SdkRuntimeConfig } from './config.js';
 export type { InternalClient } from './internal-client.js';
-export type { AgentMcp, RunAgent, RunAgentParams, RunAgentResult } from './sdk.js';
+export type { AgentMcp, RunAgent, RunAgentParams, RunAgentResult, AgentDebugObserver } from './sdk.js';
 export type { AgentRunDeps, JobContext } from './worker.js';
 
 type Signal = 'SIGTERM' | 'SIGINT';

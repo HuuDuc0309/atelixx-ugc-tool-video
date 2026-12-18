@@ -8,4 +8,10 @@ export function registerContextRoutes(app: FastifyInstance, runs: RunsService): 
     const { id } = req.params as { id: string };
     return runs.getProjectContext(id);
   });
+
+  // T-911: admin debug timeline (service-token guard applies like every internal route).
+  app.get('/projects/:id/debug-events', async (req) => {
+    const { id } = req.params as { id: string };
+    return runs.listProjectDebugEvents(id);
+  });
 }

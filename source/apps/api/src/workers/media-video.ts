@@ -20,12 +20,15 @@ import {
 } from '@ugc/core';
 import { toRunEvent, type GenerationsRepo, type Repositories } from '@ugc/db';
 import {
+  FakeVideoProvider,
+  getVideoProvider,
   isProviderError,
   parseProviderCost,
   ProviderError,
   providerCostToCredit,
   type GenerateVideoOutput,
   type VideoProbe,
+  type VideoModelInfo,
   type VideoProvider,
   type VideoProviderId,
 } from '@ugc/providers';
@@ -36,6 +39,24 @@ import type { CreditService } from '../services/credit.js';
 export interface EventPublisher {
   /** Publish an already persisted envelope; do not insert it again. */
   publish(runId: string, event: RunEvent): Promise<void>;
+}
+
+/** Cached stub provider per provider id (process-wide; tests inject their own). */
+const stubProviders = new Map<VideoProviderId, VideoProvider>();
+
+/** T-911 default: fake provider exposing the real adapter's model list when available. */
+function stubVideoProvider(id: VideoProviderId): VideoProvider {
+  const cached = stubProviders.get(id);
+  if (cached) return cached;
+  let models: VideoModelInfo[] | undefined;
+  try {
+    models = getVideoProvider(id).models();
+  } catch {
+    models = undefined;
+  }
+  const provider = new FakeVideoProvider({ id, ...(models ? { models } : {}), mode: 'success' });
+  stubProviders.set(id, provider);
+  return provider;
 }
 
 export type MediaGenerationsRepo = Pick<GenerationsRepo, 'markSucceeded' | 'markFailed'> & {
@@ -79,6 +100,11 @@ export type Deps = {
   repos: MediaRepos;
   storage: Pick<Storage, 'getObject' | 'putObject'>;
   getVideoProvider(id: VideoProviderId): VideoProvider;
+  /**
+   * T-911: provider used when the generation is a stub (admin debug). Default: a
+   * FakeVideoProvider with the real adapter's model list, so nothing is paid.
+   */
+  getStubVideoProvider?: (id: VideoProviderId) => VideoProvider;
   /** Wire @ugc/providers.probeVideo; null means ffprobe is unavailable (fail closed). */
   probe(data: Uint8Array): Promise<VideoProbe | null>;
   credit: CreditService;
@@ -111,6 +137,10 @@ export async function runMediaVideoJob(job: MediaVideoJob, deps: Deps): Promise<
   let actualCost: number;
   let providerJobId: string | null;
   let providerCost: ProviderCost | null = null;
+  // T-911: stub = fake provider, no credit. Decided by the stored generation (never by the job
+  // payload alone), so a stale/forged queue message cannot turn a paid run into a free one.
+  // (a document written before T-911 has no `stub` field → not a stub)
+  const stub = generation.stub === true;
 
   try {
     if (attemptsMade >= attempts) throw new ProviderError('Attempt budget exhausted', 'PROVIDER_ERROR', false);
@@ -130,7 +160,11 @@ export async function runMediaVideoJob(job: MediaVideoJob, deps: Deps): Promise<
       return { id, mime: image.mime, data: await buffer(await deps.storage.getObject(image.key)) };
     }));
     // Adapters own image resizing/JPEG conversion. Never synthesize intermediate images.
-    const result: GenerateVideoOutput = await deps.getVideoProvider(generation.provider).generate({
+    // A stub generation always goes through the fake provider, even when VIDEO_FAKE is off.
+    const provider = stub
+      ? (deps.getStubVideoProvider ?? stubVideoProvider)(generation.provider)
+      : deps.getVideoProvider(generation.provider);
+    const result: GenerateVideoOutput = await provider.generate({
       model: generation.model,
       prompt: input.prompt,
       referenceImages,
@@ -153,11 +187,14 @@ export async function runMediaVideoJob(job: MediaVideoJob, deps: Deps): Promise<
     // Real provider cost wins when the adapter reports one (USD x CREDIT_PER_USD, kept fractional:
     // credit is a double and `deduct` accepts fractions). A malformed report must never fail a
     // video that is already paid for, so it is dropped and the formula below is used instead.
-    providerCost = parseProviderCost(result.providerCost);
-    if (result.providerCost != null && providerCost === null) {
+    providerCost = stub ? null : parseProviderCost(result.providerCost);
+    if (!stub && result.providerCost != null && providerCost === null) {
       deps.logger.warn({ ...context, providerCost: result.providerCost }, 'Ignoring malformed provider cost');
     }
-    if (providerCost) {
+    if (stub) {
+      // T-911: the fake provider is free; nothing was reserved.
+      actualCost = 0;
+    } else if (providerCost) {
       actualCost = providerCostToCredit(providerCost, deps.creditPerUsd ?? DEFAULT_CREDIT_PER_USD);
     } else {
       // Fallback: preserve the reservation's unit price even if admin changes pricing while queued.
@@ -180,7 +217,7 @@ export async function runMediaVideoJob(job: MediaVideoJob, deps: Deps): Promise<
     const failed = await deps.repos.generations.markFailed(generationId, error);
     if (!failed) return;
     try {
-      await deps.credit.refund(generation.estimatedCost, { accountId, runId: generation.runId, generationId });
+      if (!stub) await deps.credit.refund(generation.estimatedCost, { accountId, runId: generation.runId, generationId });
       await emit(deps, generation, { type: 'status', payload: statusPayload('video', 'error', error.message) });
     } catch (settlementError) {
       deps.logger.error({ ...context, err: settlementError }, 'Failed generation needs settlement/event reconciliation');
@@ -208,7 +245,10 @@ export async function runMediaVideoJob(job: MediaVideoJob, deps: Deps): Promise<
     );
   }
   try {
-    await deps.credit.finalize(generation.estimatedCost, actualCost, { accountId, runId: generation.runId, generationId });
+    // T-911: a stub generation moves no credit at all (no reserve, no deduct, no refund).
+    if (!stub) {
+      await deps.credit.finalize(generation.estimatedCost, actualCost, { accountId, runId: generation.runId, generationId });
+    }
     await emit(deps, generation, { type: 'status', payload: statusPayload('video', 'done') });
     await emit(deps, generation, {
       type: 'artifact.created',

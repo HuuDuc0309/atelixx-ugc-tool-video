@@ -11,11 +11,16 @@ import {
   AgentRunJobSchema,
   ApiPaths,
   AppError,
+  ALLOWED_IMAGE_MIME,
+  CreateDebugRunReqSchema,
   CreateProjectReqSchema,
   DEFAULT_CREDIT_ACCOUNT_ID,
   GetCreditResSchema,
   ListProjectsQuerySchema,
   MAX_IMAGE_BYTES,
+  MAX_NOTE_CHARS,
+  MIME_TO_EXT,
+  PROJECT_DEBUG_NOTE,
   ProjectSchema,
   SubmitProjectReqSchema,
   toPublicTemplateDto,
@@ -46,6 +51,8 @@ export type SubmissionInput = {
   /** `note` part (undefined when missing). */
   note: string | undefined;
   images: SubmissionImageInput[];
+  /** T-911: only the admin debug route may set this (public submit never does). */
+  stub?: boolean;
 };
 
 export type ProjectMedia = { key: string; mime: string; size: number };
@@ -67,6 +74,11 @@ export type ProjectsService = {
   /** T-910: preview video file of a template (404 when it has none). */
   getTemplatePreview(slug: string): Promise<{ path: string; mime: string; size: number }>;
   createProject(body: unknown): Promise<CreateProjectRes>;
+  /**
+   * T-911: create + submit an admin debug project. Same submit path as the customer, with
+   * `debug: true` and the reference images copied from the template folder.
+   */
+  createDebugRun(body: unknown): Promise<{ projectId: string; runId: string }>;
   listProjects(query: unknown): Promise<ListProjectsRes>;
   getProject(id: string): Promise<GetProjectRes>;
   submitProject(id: string, submission: SubmissionInput): Promise<SubmitProjectRes>;
@@ -98,6 +110,10 @@ const SubmitWriteSchema = ProjectSchema.pick({
   templateVersion: true,
 });
 type SubmitWrite = Pick<Project, 'referenceImages' | 'inputValues' | 'note' | 'templateVersion'>;
+
+/** T-911: the admin debug submit always writes this note. `/videos` never shows it:
+ * debug projects are excluded from the public list entirely (repos filter `debug: false`). */
+const DEBUG_NOTE = PROJECT_DEBUG_NOTE;
 
 function iso(date: Date): string {
   return date.toISOString();
@@ -228,6 +244,7 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
   }
 
   async function createProject(body: unknown): Promise<CreateProjectRes> {
+    // Public route: only `templateSlug` is read — a body `debug` field is ignored by design.
     const { templateSlug } = CreateProjectReqSchema.parse(body ?? {});
     const template = await getEnabledTemplate(templateSlug);
     const project = await repos.projects.create({
@@ -238,11 +255,69 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
     return { project: toProjectDto(project) };
   }
 
+  // --- T-911: admin debug run ---------------------------------------------------------
+
+  /** Sample images of a template folder, one per declared slot (first allowed file). */
+  async function templateReferenceImages(template: Template): Promise<SubmissionImageInput[]> {
+    const files = await workspace.listTemplateFiles(template.slug);
+    const extFor = (mime: (typeof ALLOWED_IMAGE_MIME)[number]): string => MIME_TO_EXT[mime];
+    const pick = async (slotKey: string): Promise<SubmissionImageInput | null> => {
+      const file = files.find(
+        (f) =>
+          f.path.startsWith(`${slotKey}.`) &&
+          ALLOWED_IMAGE_MIME.some((mime) => f.path.endsWith(`.${extFor(mime)}`)),
+      );
+      if (!file) return null;
+      const mime = ALLOWED_IMAGE_MIME.find((m) => file.path.endsWith(`.${extFor(m)}`))!;
+      const data = await workspace.readBinary(`templates/${template.slug}/${file.path}`);
+      return { slot: slotKey, mime, data };
+    };
+    const images: SubmissionImageInput[] = [];
+    for (const slot of template.inputSchema.imageSlots) {
+      if (slot.min <= 0) continue;
+      const image = await pick(slot.key);
+      if (!image) {
+        throw new AppError(
+          'INVALID_PARAMS',
+          `Mẫu chưa có ảnh mẫu cho ô "${slot.label}". Thêm ảnh vào thư mục mẫu trước khi chạy thử.`,
+          { errors: [`missing sample image templates/${template.slug}/${slot.key}.(jpg|png|webp)`] },
+        );
+      }
+      images.push(image);
+    }
+    return images;
+  }
+
+  async function createDebugRun(body: unknown): Promise<{ projectId: string; runId: string }> {
+    const req = CreateDebugRunReqSchema.parse(body ?? {});
+    // Disabled templates are still runnable from the admin debug screen (operator's choice).
+    const template = await workspace.getTemplate(req.templateSlug);
+    const project = await repos.projects.create({
+      title: projectTitle(template.name),
+      templateSlug: template.slug,
+      templateVersion: await workspace.getTemplateVersion(template.slug),
+      debug: true,
+    });
+    const images = await templateReferenceImages(template);
+    // Keep the marker + the operator's note inside the customer note limit.
+    const room = Math.max(0, MAX_NOTE_CHARS - DEBUG_NOTE.length - 1);
+    const note = req.note.trim() === '' ? DEBUG_NOTE : `${DEBUG_NOTE} ${req.note.slice(0, room)}`;
+    const { runId } = await submitProject(project._id, {
+      inputValues: JSON.stringify(req.inputValues),
+      note,
+      images,
+      stub: req.stub,
+    });
+    return { projectId: project._id, runId };
+  }
+
   async function listProjects(query: unknown): Promise<ListProjectsRes> {
     const { limit, cursor } = ListProjectsQuerySchema.parse(query ?? {});
     const page = await repos.projects.list({
       limit,
       cursor: cursor === undefined ? null : parseCursor(cursor),
+      // T-911: the customer history never contains admin debug projects.
+      debug: false,
     });
     // Thumbnail = template cover, only once the video exists (same rule as the mock client).
     const covers = new Map<string, string | null>();
@@ -269,6 +344,8 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
 
   async function getProject(id: string): Promise<GetProjectRes> {
     const project = await repos.projects.getOrThrow(id);
+    // T-911: a debug project is invisible to the customer API (its id is admin-only).
+    if (project.debug) throw new AppError('NOT_FOUND');
     const template = await workspace.getTemplate(project.templateSlug);
     const [messages, run, generation, lastEventSeq] = await Promise.all([
       repos.messages.listByProject(project._id),
@@ -361,6 +438,9 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
     const project = await repos.projects.getOrThrow(id);
     // Cheap early answer; `lock()` below is the atomic guard that actually decides.
     if (project.status !== 'draft') throw new AppError('PROJECT_LOCKED');
+    // T-911: a stub generation is a debug-only shortcut — never let a customer project use it.
+    const stub = submission.stub === true;
+    if (stub && !project.debug) throw new AppError('INVALID_PARAMS', 'Chỉ lượt chạy thử mới được dùng video mẫu.');
     const template = await workspace.getTemplate(project.templateSlug);
     const { inputValues, note } = parseSubmitFields(submission);
 
@@ -407,6 +487,11 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
       templateVersion,
     });
 
+    if (stub) {
+      // Persist the choice before queueing so the agent (context) and the media worker agree.
+      await repos.collections.projects.updateOne({ _id: project._id }, { $set: { stub: true } });
+    }
+
     try {
       if (note.trim() !== '') {
         await repos.messages.insert({ projectId: project._id, role: 'user', text: note, runId });
@@ -435,6 +520,7 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
 
   async function getVideo(projectId: string): Promise<ProjectMedia> {
     const project = await repos.projects.getOrThrow(projectId);
+    if (project.debug) throw new AppError('NOT_FOUND');
     const generation = await repos.generations.latestForProject(project._id);
     if (!generation || generation.status !== 'succeeded' || !generation.output) {
       throw new AppError('NOT_FOUND', 'Video chưa sẵn sàng.');
@@ -445,6 +531,7 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
 
   async function getImage(projectId: string, imageId: string): Promise<ProjectMedia> {
     const project = await repos.projects.getOrThrow(projectId);
+    if (project.debug) throw new AppError('NOT_FOUND');
     const image = project.referenceImages.find((img) => img.id === imageId);
     if (!image) throw new AppError('NOT_FOUND', 'Không tìm thấy ảnh.');
     return { key: image.key, mime: image.mime, size: image.size };
@@ -460,6 +547,7 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
     getTemplateCover,
     getTemplatePreview,
     createProject,
+    createDebugRun,
     listProjects,
     getProject,
     submitProject,

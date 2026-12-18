@@ -28,6 +28,9 @@ export async function ensureIndexes(db: Db): Promise<void> {
     c.runEvents.createIndexes([
       { key: { projectId: 1, seq: 1 }, name: 'projectId_1_seq_1_unique', unique: true },
     ]),
+    c.debugEvents.createIndexes([
+      { key: { runId: 1, seq: 1 }, name: 'runId_1_seq_1_unique', unique: true },
+    ]),
     c.creditLedger.createIndexes([
       { key: { accountId: 1, createdAt: -1 }, name: 'accountId_1_createdAt_-1' },
       { key: { generationId: 1 }, name: 'generationId_1' },

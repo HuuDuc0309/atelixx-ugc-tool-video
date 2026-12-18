@@ -3,15 +3,20 @@
 import type {
   AdjustCreditReq,
   AdjustCreditRes,
+  CreateDebugRunReq,
+  CreateDebugRunRes,
   CreateDirRes,
   CreateTemplateReq,
   CreateTemplateRes,
+  DebugEventDto,
+  DebugRunStatusDto,
   DeleteFileRes,
   FileHistoryRes,
   FileTreeRes,
   GenerationDetailDto,
   GetCreditRes,
   ListAdminTemplatesRes,
+  ListDebugEventsRes,
   ListGenerationsRes,
   ListLlmModelsRes,
   ListTemplateFilesRes,
@@ -66,6 +71,23 @@ export interface AdminApi {
   getGeneration(id: string): Promise<GenerationDetailDto>;
   /** POST /api/admin/credit/adjust */
   adjustCredit(req: AdjustCreditReq): Promise<AdjustCreditRes>;
+
+  // --- debug E2E (T-911) ------------------------------------------------------------
+  /** POST /api/admin/debug/runs — create + submit a debug project. */
+  createDebugRun(req: CreateDebugRunReq): Promise<CreateDebugRunRes>;
+  /** GET /api/admin/debug/runs/:runId/events — stored timeline. */
+  listDebugEvents(runId: string): Promise<ListDebugEventsRes>;
+  /** GET /api/admin/debug/runs/:runId — project/run/generation status. */
+  getDebugRun(runId: string): Promise<DebugRunStatusDto>;
+  /**
+   * SSE stream of one debug run (`/api/admin/debug/runs/:id/stream`). `onEvent` receives
+   * each timeline entry; returns a close handle. Admin-only endpoint.
+   */
+  streamDebugRun(
+    runId: string,
+    onEvent: (event: DebugEventDto) => void,
+    onError?: () => void,
+  ): { close(): void };
 }
 
 export interface ApiClient {

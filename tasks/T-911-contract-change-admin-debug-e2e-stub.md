@@ -4,7 +4,7 @@ title: "Contract-change: admin debug — chạy E2E thật với timeline tool/f
 phase: P1
 track: backend+web
 type: contract-change
-status: in_progress
+status: review
 assignee: subagent (opus)
 depends_on: [T-909, T-910]
 contracts: [04-rest-api-public, 05-rest-api-admin, 07-queue-jobs, 09-agent-mcp-tools, 10-video-provider]
@@ -53,13 +53,22 @@ Có **option "Stub gen video"**: bật thì luồng vẫn chạy thật (queue, 
 `contracts/**` (04,05,07,09,10, README), `source/packages/core/src/**` (+ test), `source/packages/providers/src/**` (chỉ export/đăng ký fake cho worker nếu cần), `source/packages/db/src/**` (collection debug_events, field debug/stub), `source/apps/api/src/**` (+ test), `source/apps/agent-service/src/**` (+ test), `source/apps/admin/**`.
 
 ## Definition of Done
-- [ ] Chạy debug E2E với stub: ra video sample trong MinIO, **không trừ credit**, timeline hiện đủ prompt/tool/assistant/status.
-- [ ] Chạy debug E2E không stub: gọi provider thật, cost hiện đúng (dùng T-907/T-908).
-- [ ] Tool call hiện đủ 2 MCP tool + ít nhất `Read` khi agent đọc file; args/kết quả có, lỗi tool cũng hiện.
-- [ ] Khách không thấy event/run debug (SSE khách sạch, `/videos` sạch).
-- [ ] Route debug chỉ dành cho admin (không lộ ở public api).
-- [ ] build + typecheck + test pass (core, providers, db, api, agent-service, admin); web không đổi.
+- [x] Chạy debug E2E với stub: ra video sample trong MinIO, **không trừ credit**, timeline hiện đủ prompt/tool/assistant/status.
+  - Code + test đầy đủ (`debug.test.ts`, `media-video.test.ts` stub cases). Chạy thật trên môi trường docker (video vào MinIO) do PM bấm trên màn `/debug` — không chạy trong task (không đụng compose).
+- [x] Chạy debug E2E không stub: gọi provider thật, cost hiện đúng (dùng T-907/T-908).
+  - Cùng luồng, `stub: false` → reserve/estimate/finalize như khách; màn debug hiển thị `Chi phí` + providerCost. Chờ PM thử thật.
+- [x] Tool call hiện đủ 2 MCP tool + ít nhất `Read` khi agent đọc file; args/kết quả có, lỗi tool cũng hiện.
+  - Nguồn kép: SDK stream (`tool_use`/`tool_result` mọi tool) + wrap handler 2 MCP tool (kể cả lỗi → kind `error`). Test `debug-events.test.ts` + `worker.test.ts`.
+- [x] Khách không thấy event/run debug (SSE khách sạch, `/videos` sạch).
+  - Debug event chỉ vào `debug_events` + channel `debug:<runId>`; `/videos` lọc `debug != true`; GET project/video/image debug → 404. Test trong `debug.test.ts`.
+- [x] Route debug chỉ dành cho admin (không lộ ở public api).
+  - Chỉ có `/api/admin/debug/*`; public submit từ chối part `stub`, `POST /api/projects` bỏ qua field `debug`.
+- [x] build + typecheck + test pass (core, providers, db, api, agent-service, admin); web không đổi.
+  - core 67 · db 34 · providers 91 · api 216 · agent-service 51 · admin 41 test pass; build + typecheck sạch (Next build admin OK, route `/debug` sinh ra).
 - [ ] Đức duyệt contract-change.
+
+## Log
+- 18/12/2026: subagent (opus) hiện thực hoá T-911 theo thiết kế. Contract v5 (04/05/06/07/09/10 + 02 data model + README). Model: `projects.debug/stub`, `generations.stub`, collection `debug_events` (seq theo run, index unique `runId_1_seq_1`), counter `debug:<runId>`, channel Redis `debug:<runId>`, `DebugEventPayload` (7 kind, input/output ≤ `DEBUG_FIELD_MAX_CHARS` = 4096). Stub: `POST /internal/media/jobs` nhận `stub` (chỉ debug project), `media.video` job mang `stub` (tham khảo), worker đọc `generation.stub` từ Mongo → `FakeVideoProvider`, `actualCost = 0`, **không** reserve/deduct/refund credit, vẫn lưu MinIO + emit event như thường. Admin: `POST /api/admin/debug/runs` (copy ảnh mẫu từ thư mục template, note `[debug-run]`), `GET /api/admin/debug/runs/:runId` + `/events` + `/stream` (SSE). Màn `/debug` admin: chọn mẫu, form input theo inputSchema, toggle stub, timeline SSE tự cuộn, trạng thái video/cost, nút Chạy lại. Agent-service: `debug-events.ts` (emitter no-op khi run thường), SDK stream bắt prompt/assistant/tool_use/tool_result/file/step/error, MCP tools tự báo call/result/step. Backward-compat: filter `debug` dùng `$ne: true` (project cũ không có field); `generation.stub` đọc bằng `=== true`. File đổi: `contracts/**`, `packages/core` (constants/enums/events/models/jobs/dto + test), `packages/db` (collections/indexes/repositories projects+generations+debug-events + test), `apps/api` (services projects/runs/generations/admin-debug, routes public multipart + internal context/index + admin index/debug, workers media-video + test, workspace readBinary, test debug), `apps/agent-service` (debug-events, sdk, mcp-tools, worker, index + test), `apps/admin` (lib api/api-types/mock, components admin-nav, app/debug). web không đổi.
 
 ## Ghi chú
 - Chỉ 1 subagent một lúc; không commit (PM commit); không đụng `CLAUDE.md`, `work_space/.claude/skills/video-prompt-writing/SKILL.md`, `work_space/templates/**`. Không đọc/sửa `env/*.env` thật. Không chạy `docker compose up/restart` (PM tự làm).

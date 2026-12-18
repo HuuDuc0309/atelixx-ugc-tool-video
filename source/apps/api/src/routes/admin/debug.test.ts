@@ -1,0 +1,531 @@
+// Admin debug E2E (T-911): real Fastify server + real workspace loader on a temp work_space,
+// in-memory repositories, a fake MinIO, a stub Redis publisher. No Mongo/Redis/MinIO/provider.
+//
+// The load-bearing rules:
+//   * the debug route creates a `debug: true` project and submits it through the normal flow;
+//   * a stub submit reserves no credit and queues `media.video` with stub=true;
+//   * the public API can neither set stub nor see a debug project (GET/list/video/images);
+//   * the timeline endpoint only answers for a debug run.
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import {
+  AppError,
+  DebugRunStatusDtoSchema,
+  ListDebugEventsResSchema,
+  ProjectSchema,
+  type Generation,
+  type Project,
+  type Run,
+} from '@ugc/core';
+import { newId } from '@ugc/db';
+import type { FastifyInstance } from 'fastify';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createServer, type ApiContext } from '../../server.js';
+import { createWorkspace } from '../../workspace/index.js';
+
+// --- fixtures -------------------------------------------------------------------------
+
+function templateJson(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    slug: 'counter-promo',
+    name: 'Video giới thiệu tại quầy',
+    description: '',
+    enabled: true,
+    order: 1,
+    inputSchema: {
+      textFields: [{ key: 'storeName', label: 'Tên cửa hàng', required: true, maxLength: 60 }],
+      imageSlots: [{ key: 'product', label: 'Ảnh sản phẩm', min: 1, max: 3 }],
+    },
+    video: { provider: 'gemini', model: 'gemini-omni-1.1-flash', params: { durationSec: 8 } },
+    ...overrides,
+  };
+}
+
+const SAMPLE_IMAGE = Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3]);
+
+let workSpaceRoot: string;
+
+beforeAll(async () => {
+  workSpaceRoot = await mkdtemp(join(tmpdir(), 'ugc-api-debug-'));
+  const dir = join(workSpaceRoot, 'templates', 'counter-promo');
+  await mkdir(dir, { recursive: true });
+  await mkdir(join(workSpaceRoot, 'config'), { recursive: true });
+  await writeFile(join(dir, 'template.json'), JSON.stringify(templateJson()));
+  await writeFile(join(dir, 'instructions.md'), '# Hướng dẫn\n');
+  // T-911: the debug screen reads sample images from the template folder.
+  await writeFile(join(dir, 'product.jpg'), SAMPLE_IMAGE);
+  await writeFile(
+    join(workSpaceRoot, 'config', 'agent.json'),
+    JSON.stringify({ defaultModel: 'config-model' }),
+  );
+});
+
+afterAll(async () => {
+  await rm(workSpaceRoot, { recursive: true, force: true });
+});
+
+// --- fake state -----------------------------------------------------------------------
+
+type State = {
+  projects: Project[];
+  runs: Run[];
+  generations: Generation[];
+  debugEvents: { projectId: string; runId: string; kind: string; name: string | null }[];
+  publishes: { channel: string; payload: Record<string, unknown> }[];
+  repos: Record<string, unknown>;
+  storage: Record<string, unknown>;
+  agentRunAdd: ReturnType<typeof vi.fn>;
+  mediaVideoAdd: ReturnType<typeof vi.fn>;
+  balance: number;
+};
+
+function createState(): State {
+  const state: State = {
+    projects: [],
+    runs: [],
+    generations: [],
+    debugEvents: [],
+    publishes: [],
+    repos: {},
+    storage: {},
+    agentRunAdd: vi.fn().mockResolvedValue(undefined),
+    mediaVideoAdd: vi.fn().mockResolvedValue(undefined),
+    balance: 100,
+  };
+
+  const projects = {
+    async create(input: { title: string; templateSlug: string; templateVersion: string | null; debug?: boolean; stub?: boolean }) {
+      const now = new Date();
+      const doc = ProjectSchema.parse({
+        _id: newId(),
+        title: input.title,
+        templateSlug: input.templateSlug,
+        templateVersion: input.templateVersion,
+        status: 'draft',
+        inputValues: {},
+        note: '',
+        referenceImages: [],
+        creditAccountId: 'default',
+        activeRunId: null,
+        debug: input.debug ?? false,
+        stub: input.stub ?? false,
+        createdAt: now,
+        updatedAt: now,
+        completedAt: null,
+      });
+      state.projects.push(doc);
+      return doc;
+    },
+    async get(id: string) {
+      return state.projects.find((p) => p._id === id) ?? null;
+    },
+    async getOrThrow(id: string) {
+      const project = await projects.get(id);
+      if (!project) throw new AppError('NOT_FOUND');
+      return project;
+    },
+    async list({ limit = 20, cursor = null, debug }: { limit?: number; cursor?: Date | null; debug?: boolean }) {
+      const filtered = state.projects
+        .filter((p) => (debug === undefined ? true : debug === false ? p.debug !== true : p.debug === true))
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+        .filter((p) => (cursor ? p.createdAt < cursor : true));
+      const items = filtered.slice(0, limit);
+      return { items, nextCursor: filtered.length > limit ? items[items.length - 1]!.createdAt : null };
+    },
+    async setStatus(id: string, status: string, o?: { expectedStatus?: string }) {
+      const project = state.projects.find((p) => p._id === id);
+      if (!project) return false;
+      if (o?.expectedStatus && project.status !== o.expectedStatus) return false;
+      project.status = status as Project['status'];
+      return true;
+    },
+  };
+
+  const runs = {
+    async create(input: { _id: string; projectId: string; trigger?: string }) {
+      const run: Run = {
+        _id: input._id,
+        projectId: input.projectId,
+        trigger: (input.trigger ?? 'create') as Run['trigger'],
+        status: 'queued',
+        agentModel: null,
+        error: null,
+        createdAt: new Date(),
+        startedAt: null,
+        finishedAt: null,
+      };
+      state.runs.push(run);
+      return run;
+    },
+    async get(id: string) {
+      return state.runs.find((r) => r._id === id) ?? null;
+    },
+    async latestForProject(projectId: string) {
+      return state.runs.filter((r) => r.projectId === projectId).at(-1) ?? null;
+    },
+  };
+
+  const messages = {
+    async insert(input: { projectId: string; role: string; text: string; runId?: string | null }) {
+      return { _id: newId(), ...input, runId: input.runId ?? null, createdAt: new Date() };
+    },
+  };
+
+  const events = {
+    async insert(input: { projectId: string; type: string; payload: unknown }) {
+      return { _id: newId(), ...input, seq: 1, createdAt: new Date() };
+    },
+    async lastSeq() {
+      return 0;
+    },
+  };
+
+  const debugEvents = {
+    async insert(input: { projectId: string; runId: string; kind: string; name: string | null }) {
+      state.debugEvents.push(input);
+      return { _id: newId(), ...input, seq: state.debugEvents.length, at: new Date(), createdAt: new Date() };
+    },
+    async listByRun(runId: string) {
+      return state.debugEvents
+        .filter((e) => e.runId === runId)
+        .map((e, i) => ({
+          _id: `d${i}`,
+          ...e,
+          seq: i + 1,
+          input: null,
+          output: null,
+          at: new Date(),
+          createdAt: new Date(),
+        }));
+    },
+  };
+
+  const generations = {
+    async getByRunId(runId: string) {
+      return state.generations.find((g) => g.runId === runId) ?? null;
+    },
+    async latestForProject(projectId: string) {
+      return state.generations.filter((g) => g.projectId === projectId).at(-1) ?? null;
+    },
+  };
+
+  const collections = {
+    projects: {
+      async updateOne(filter: { _id: string }, update: { $set: Record<string, unknown> }) {
+        const project = state.projects.find((p) => p._id === filter._id);
+        if (!project) return { matchedCount: 0, modifiedCount: 0 };
+        Object.assign(project, update.$set);
+        return { matchedCount: 1, modifiedCount: 1 };
+      },
+    },
+  };
+
+  const objects = new Map<string, Buffer>();
+  const storage = {
+    async putObject(key: string, data: Buffer) {
+      objects.set(key, data);
+    },
+    async getObject(key: string) {
+      const data = objects.get(key);
+      if (!data) throw new Error(`missing ${key}`);
+      return Readable.from(data);
+    },
+    async statObject(key: string) {
+      const data = objects.get(key);
+      if (!data) throw new Error(`missing ${key}`);
+      return { size: data.length };
+    },
+    async getRange(key: string, start: number, end: number) {
+      const data = objects.get(key);
+      if (!data) throw new Error(`missing ${key}`);
+      return Readable.from(data.subarray(start, end + 1));
+    },
+  };
+
+  state.repos = {
+    collections,
+    projects,
+    runs,
+    messages,
+    events,
+    debugEvents,
+    generations,
+    credit: {
+      async getBalance() {
+        return state.balance;
+      },
+      async reserve(cost: number) {
+        state.balance -= cost;
+        return { balance: state.balance };
+      },
+      async refund(amount: number) {
+        state.balance += amount;
+        return { balance: state.balance };
+      },
+    },
+    async createGenerationWithReserve(input: {
+      runId: string;
+      estimatedCost: number;
+      stub?: boolean;
+      projectId: string;
+      templateSlug: string;
+      params: Generation['params'];
+      masterPrompt: string;
+      referenceImageIds: string[];
+      provider: Generation['provider'];
+      model: string;
+    }) {
+      if (input.estimatedCost > 0) state.balance -= input.estimatedCost;
+      const generation: Generation = {
+        _id: newId(),
+        projectId: input.projectId,
+        runId: input.runId,
+        templateSlug: input.templateSlug,
+        templateVersion: null,
+        provider: input.provider,
+        model: input.model,
+        agentModel: null,
+        masterPrompt: input.masterPrompt,
+        referenceImageIds: input.referenceImageIds,
+        params: input.params,
+        status: 'queued',
+        error: null,
+        estimatedCost: input.estimatedCost,
+        actualCost: null,
+        output: null,
+        providerJobId: null,
+        stub: input.stub ?? false,
+        createdAt: new Date(),
+        startedAt: null,
+        finishedAt: null,
+      };
+      state.generations.push(generation);
+      return { generation, balance: state.balance };
+    },
+  };
+  state.storage = storage;
+  return state;
+}
+
+const openApps: FastifyInstance[] = [];
+const TOKEN = 'test-token';
+
+function makeApp(state: State): FastifyInstance {
+  const ctx = {
+    config: {
+      WEB_ORIGIN: 'http://localhost:3000',
+      SERVICE_TOKEN: TOKEN,
+      RATE_VIDEO_PER_MIN: 100,
+      VIDEO_PRICING: { 'gemini:gemini-omni-1.1-flash': { perSec: 1 } },
+    },
+    logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), fatal: vi.fn(), child: vi.fn() },
+    db: { command: vi.fn() },
+    redis: {
+      ping: vi.fn(),
+      incr: vi.fn(async () => 1),
+      expire: vi.fn(async () => 1),
+      ttl: vi.fn(async () => 30),
+      publish: vi.fn(async (channel: string, payload: string) => {
+        state.publishes.push({ channel, payload: JSON.parse(payload) as Record<string, unknown> });
+        return 1;
+      }),
+    },
+    repos: state.repos,
+    storage: state.storage,
+    workspace: createWorkspace(workSpaceRoot),
+    queues: { agentRun: { add: state.agentRunAdd }, mediaVideo: { add: state.mediaVideoAdd } },
+  } as unknown as ApiContext;
+  const app = createServer(ctx);
+  openApps.push(app);
+  return app;
+}
+
+afterEach(async () => {
+  await Promise.all(openApps.splice(0).map((app) => app.close()));
+});
+
+const auth = { 'x-service-token': TOKEN };
+
+// --- tests ----------------------------------------------------------------------------
+
+describe('POST /api/admin/debug/runs', () => {
+  it('creates a debug project, copies the template sample image, submits with stub and queues the run', async () => {
+    const state = createState();
+    const app = makeApp(state);
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/admin/debug/runs',
+      payload: { templateSlug: 'counter-promo', inputValues: { storeName: 'Shop A' }, stub: true },
+    });
+    expect(res.statusCode).toBe(201);
+    const body = res.json() as { projectId: string; runId: string };
+    expect(body.runId).toBeTruthy();
+
+    const project = state.projects.find((p) => p._id === body.projectId)!;
+    expect(project).toMatchObject({ debug: true, stub: true, status: 'running' });
+    // The sample image from the template folder is the run's reference image.
+    expect(project.referenceImages).toHaveLength(1);
+    expect(project.referenceImages[0]).toMatchObject({ slot: 'product', mime: 'image/jpeg' });
+    // The debug marker keeps it out of any customer-facing copy of the note.
+    expect(project.note).toContain('[debug-run]');
+
+    expect(state.runs).toHaveLength(1);
+    expect(state.agentRunAdd).toHaveBeenCalledWith(
+      'agent.run',
+      expect.objectContaining({ runId: body.runId, projectId: body.projectId }),
+      expect.objectContaining({ jobId: body.runId }),
+    );
+    // A stub submit reserves nothing.
+    expect(state.balance).toBe(100);
+  });
+
+  it('400 when a required slot has no sample image in the template folder', async () => {
+    const state = createState();
+    const app = makeApp(state);
+    const dir = join(workSpaceRoot, 'templates', 'counter-promo');
+    const backup = await (await import('node:fs/promises')).readFile(join(dir, 'product.jpg'));
+    await rm(join(dir, 'product.jpg'));
+    try {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/admin/debug/runs',
+        payload: { templateSlug: 'counter-promo', inputValues: { storeName: 'Shop A' } },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error.message).toContain('ảnh mẫu');
+    } finally {
+      await writeFile(join(dir, 'product.jpg'), backup);
+    }
+  });
+});
+
+describe('debug project stays invisible to the customer API', () => {
+  it('GET /api/projects hides it, GET /api/projects/:id, video and images answer 404', async () => {
+    const state = createState();
+    const app = makeApp(state);
+    const created = (
+      await app.inject({
+        method: 'POST',
+        url: '/api/admin/debug/runs',
+        payload: { templateSlug: 'counter-promo', inputValues: { storeName: 'Shop A' } },
+      })
+    ).json() as { projectId: string; runId: string };
+
+    const list = await app.inject({ method: 'GET', url: '/api/projects' });
+    expect(list.statusCode).toBe(200);
+    expect(list.json().projects).toEqual([]);
+
+    const detail = await app.inject({ method: 'GET', url: `/api/projects/${created.projectId}` });
+    expect(detail.statusCode).toBe(404);
+
+    const video = await app.inject({ method: 'GET', url: `/api/projects/${created.projectId}/video` });
+    expect(video.statusCode).toBe(404);
+
+    const project = state.projects[0]!;
+    const image = await app.inject({
+      method: 'GET',
+      url: `/api/projects/${created.projectId}/images/${project.referenceImages[0]!.id}`,
+    });
+    expect(image.statusCode).toBe(404);
+  });
+
+  it('the public submit rejects a `stub` part', async () => {
+    const state = createState();
+    const app = makeApp(state);
+    const project = await state.repos.projects as { create: (i: unknown) => Promise<Project> };
+    const doc = await project.create({ title: 't', templateSlug: 'counter-promo', templateVersion: null });
+
+    const boundary = '----ugc-debug-boundary';
+    const chunks = [
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="stub"\r\n\r\ntrue\r\n`),
+      Buffer.from(`--${boundary}--\r\n`),
+    ];
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/projects/${doc._id}/submit`,
+      payload: Buffer.concat(chunks),
+      headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+    });
+    expect(res.statusCode).toBe(400);
+  });
+});
+
+describe('debug timeline', () => {
+  it('stores a debug event from the agent and lists it for a debug run only', async () => {
+    const state = createState();
+    const app = makeApp(state);
+    const created = (
+      await app.inject({
+        method: 'POST',
+        url: '/api/admin/debug/runs',
+        payload: { templateSlug: 'counter-promo', inputValues: { storeName: 'Shop A' } },
+      })
+    ).json() as { projectId: string; runId: string };
+
+    const posted = await app.inject({
+      method: 'POST',
+      url: '/internal/events',
+      headers: auth,
+      payload: {
+        projectId: created.projectId,
+        runId: created.runId,
+        type: 'debug',
+        payload: { kind: 'tool_call', name: 'mcp__app__generate_video', input: '{"prompt":"x"}', output: null, at: new Date().toISOString() },
+      },
+    });
+    expect(posted.statusCode).toBe(204);
+    expect(state.debugEvents).toHaveLength(1);
+    // The debug event goes to the admin channel only — never the project channel customers
+    // subscribe to (the earlier `project:` publish is `run.started` from the submit).
+    expect(state.publishes.at(-1)?.channel).toBe(`debug:${created.runId}`);
+    expect(
+      state.publishes.filter((p) => p.channel === `project:${created.projectId}`).map((p) => p.payload.type),
+    ).not.toContain('debug');
+
+    const listed = await app.inject({ method: 'GET', url: `/api/admin/debug/runs/${created.runId}/events` });
+    expect(listed.statusCode).toBe(200);
+    const body = ListDebugEventsResSchema.parse(listed.json());
+    expect(body.events[0]).toMatchObject({ kind: 'tool_call', name: 'mcp__app__generate_video' });
+
+    const status = await app.inject({ method: 'GET', url: `/api/admin/debug/runs/${created.runId}` });
+    expect(status.statusCode).toBe(200);
+    const parsed = DebugRunStatusDtoSchema.parse(status.json());
+    expect(parsed).toMatchObject({
+      projectId: created.projectId,
+      runId: created.runId,
+      projectStatus: 'running',
+    });
+    // The video route is admin-only (the public one 404s a debug project); null while no
+    // generation exists yet (the agent has not called generate_video in this test).
+    expect(parsed.videoUrl).toBeNull();
+    expect(parsed.generation).toBeNull();
+  });
+
+  it('refuses a debug event on a non-debug project (404, nothing stored)', async () => {
+    const state = createState();
+    const app = makeApp(state);
+    const projects = state.repos.projects as { create: (i: unknown) => Promise<Project> };
+    const doc = await projects.create({ title: 't', templateSlug: 'counter-promo', templateVersion: null });
+    const runs = state.repos.runs as { create: (i: unknown) => Promise<Run> };
+    const run = await runs.create({ _id: newId(), projectId: doc._id });
+    state.runs.push(run);
+    doc.status = 'running';
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/internal/events',
+      headers: auth,
+      payload: {
+        projectId: doc._id,
+        runId: run._id,
+        type: 'debug',
+        payload: { kind: 'step', name: 'x', input: null, output: null, at: new Date().toISOString() },
+      },
+    });
+    expect(res.statusCode).toBe(404);
+    expect(state.debugEvents).toHaveLength(0);
+  });
+});

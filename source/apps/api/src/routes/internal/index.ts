@@ -1,7 +1,7 @@
 // Internal routes (agent-service → api) — contracts/06-internal-api.md.
 // Registered with prefix `/internal`; every request must carry `X-Service-Token`.
 import { MEDIA_VIDEO_JOB_OPTIONS, QUEUE_MEDIA_VIDEO, SERVICE_TOKEN_HEADER, type RunEvent } from '@ugc/core';
-import { emitEvent } from '@ugc/shared';
+import { emitEvent, publish } from '@ugc/shared';
 import { estimateCost, hasPricing, listVideoModels } from '@ugc/providers';
 import type { FastifyPluginAsync, preHandlerHookHandler } from 'fastify';
 import { createGenerationsService, createQueuedGenerationCanceller } from '../../services/generations.js';
@@ -28,6 +28,8 @@ export function createInternalRoutes(ctx: ApiContext): FastifyPluginAsync {
     repos: ctx.repos,
     workspace: ctx.workspace,
     emit: (input) => emitEvent({ repos: ctx.repos, redis: ctx.redis }, input) as Promise<RunEvent>,
+    // T-911: debug timeline channel, admin-only subscribers.
+    publish: (channel, payload) => publish(ctx.redis, channel, payload),
     logger: {
       warn: (fields, message) => ctx.logger.warn(fields, message),
     },

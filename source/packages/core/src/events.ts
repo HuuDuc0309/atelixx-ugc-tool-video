@@ -1,7 +1,14 @@
 // Run events & SSE (contracts/08-events-sse.md).
 import { z } from 'zod';
 import { IdSchema, IsoDateTimeSchema } from './common.js';
-import { StatusStateSchema, StatusStepSchema, type StatusState, type StatusStep } from './enums.js';
+import { DEBUG_FIELD_MAX_CHARS } from './constants.js';
+import {
+  DebugEventKindSchema,
+  StatusStateSchema,
+  StatusStepSchema,
+  type StatusState,
+  type StatusStep,
+} from './enums.js';
 import { ErrorCodeSchema } from './errors.js';
 
 export const RunEventType = [
@@ -137,6 +144,50 @@ export function statusPayload(
 /** Redis Pub/Sub channel for a project's events. */
 export function projectEventsChannel(projectId: string): string {
   return `project:${projectId}`;
+}
+
+// --- Admin debug events (T-911) -------------------------------------------------------
+// A separate stream: `debug_events` collection + `debug:<runId>` channel. Never stored in
+// `run_events` nor published on `project:<id>`, so a customer never sees a debug run.
+
+/** One debug timeline entry. `input`/`output` are already-truncated JSON strings. */
+export const DebugEventPayloadSchema = z.object({
+  kind: DebugEventKindSchema,
+  /** Tool / skill / step / file name. */
+  name: z.string().max(200).nullable().default(null),
+  input: z.string().max(DEBUG_FIELD_MAX_CHARS).nullable().default(null),
+  output: z.string().max(DEBUG_FIELD_MAX_CHARS).nullable().default(null),
+  /** ISO 8601. */
+  at: IsoDateTimeSchema,
+});
+export type DebugEventPayload = z.infer<typeof DebugEventPayloadSchema>;
+
+/** Wire/stored debug event: envelope + payload fields flattened for the admin timeline. */
+export type DebugEvent<T extends DebugEventPayload = DebugEventPayload> = T & {
+  id: string;
+  projectId: string;
+  runId: string;
+  /** Increasing per run. */
+  seq: number;
+  createdAt: string;
+};
+
+/** Redis Pub/Sub channel for one debug run's timeline. */
+export function debugEventsChannel(runId: string): string {
+  return `debug:${runId}`;
+}
+
+/** Truncate an arbitrary value to a JSON string of at most `max` chars (debug fields). */
+export function debugJson(value: unknown, max: number = DEBUG_FIELD_MAX_CHARS): string | null {
+  if (value === undefined || value === null) return null;
+  let text: string;
+  try {
+    text = typeof value === 'string' ? value : JSON.stringify(value);
+  } catch {
+    text = String(value);
+  }
+  if (text === undefined) return null;
+  return text.length > max ? `${text.slice(0, max)}…` : text;
 }
 
 /** SSE frame for one event: `id: <seq>\nevent: <type>\ndata: <JSON>\n\n`. */

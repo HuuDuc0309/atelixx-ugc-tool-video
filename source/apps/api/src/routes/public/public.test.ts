@@ -870,6 +870,7 @@ describe('GET /api/projects/:id/video', () => {
       error: null,
       estimatedCost: 1,
       actualCost: null,
+      stub: false,
       output:
         status === 'succeeded'
           ? { key: `projects/${projectId}/generations/g1/video.mp4`, mime: 'video/mp4', durationSec: 8, sizeBytes: VIDEO.length }

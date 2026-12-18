@@ -76,6 +76,8 @@ type VideoModelInfo = {
   `VIDEO_PRICING`; tuyệt đối không trộn hai lớp.
 
 `listVideoModels()` trả metadata + `configured`.
+
+**v5 (T-911) — stub path:** worker `media.video` cho generation `stub: true` (chỉ từ lượt debug admin) dùng `FakeVideoProvider` thay adapter thật qua seam `getStubVideoProvider` (mặc định: fake với cùng model list của adapter). Không chạm `VIDEO_FAKE` env — stub bật theo từng generation, không theo process.
 `estimateCost(provider, model, durationSec, pricing?, resolution?)` = `rate(resolution) × durationSec`
 credit nội bộ, với `rate = byResolution[resolution] ?? perSec`; không có rate nào → `400 INVALID_PARAMS`.
 `getPricePerSec`/`hasPricing` nhận thêm `resolution?` cùng quy tắc.
