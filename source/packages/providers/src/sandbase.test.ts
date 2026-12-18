@@ -10,12 +10,12 @@ describe('SandbaseVideoProvider catalog-only guard', () => {
     const [model] = provider.models();
     expect(provider.isConfigured()).toBe(false);
     expect(model).toMatchObject({
-      provider: 'sandbase',
+      provider: 'tein',
       model: MAGI2_MODEL,
       available: false,
       prompt: { minChars: 1, maxChars: 15_000 },
-      output: { durations: { min: 4, max: 30 }, resolutions: ['1080p'], fps: [25] },
-      pricing: { provider: { formula: 'outputSeconds * 0.08 USD' } },
+      output: { durations: { min: 4, max: 30 }, resolutions: ['720p', '1080p', '1080p-uhd'], fps: null },
+      pricing: { provider: { formula: 'outputSeconds * rateByResolution' } },
     });
     expect(VideoModelInfoSchema.safeParse(model).success).toBe(true);
   });

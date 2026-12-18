@@ -43,7 +43,7 @@ export const DEFAULT_FAKE_MODELS: Readonly<Record<VideoProviderId, VideoModelInf
     { ...cloneModelInfo(WAN_MODEL_INFO), label: 'Wan 3 reference-to-video (fake)' },
     { ...cloneModelInfo(HAPPY_WAN_MODEL_INFO), label: 'Happy Wan reference-to-video (fake)' },
   ],
-  sandbase: [{ ...cloneModelInfo(MAGI2_MODEL_INFO), label: 'MAGI-2 reference-to-video (fake)' }],
+  tein: [{ ...cloneModelInfo(MAGI2_MODEL_INFO), label: 'MAGI-2 reference-to-video (fake)' }],
 };
 
 export type FakeVideoProviderOptions = {

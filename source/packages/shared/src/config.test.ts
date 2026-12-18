@@ -39,6 +39,7 @@ describe('ApiEnvSchema', () => {
     expect(env.VIDEO_PRICING).toEqual({ 'gemini:gemini-omni-1.1-flash': { perSec: 100 } });
     expect(env.VIDEO_FAKE).toBe(false);
     expect(env.GEMINI_API_KEY).toBeUndefined();
+    expect(env.TEIN_API_KEY).toBeUndefined();
     expect(env.CREDIT_PER_USD).toBe(1000);
   });
 
@@ -80,7 +81,7 @@ describe('ApiEnvSchema', () => {
 
   it('accepts empty-string optional keys (env file placeholders)', () => {
     const env = loadConfig(ApiEnvSchema, {
-      env: { ...API_OK, GEMINI_API_KEY: '', HIGGSFIELD_API_KEY: '', ROUTER_API_KEY: '' },
+      env: { ...API_OK, GEMINI_API_KEY: '', HIGGSFIELD_API_KEY: '', TEIN_API_KEY: '', ROUTER_API_KEY: '' },
     });
     expect(env.GEMINI_API_KEY).toBeUndefined();
   });

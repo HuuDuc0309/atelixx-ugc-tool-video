@@ -5,7 +5,7 @@ import type { VideoModelInfo } from './types.js';
 export const GEMINI_MODEL = 'gemini-omni-1.1-flash';
 export const WAN_MODEL = 'alibaba/wan-3.0/reference-to-video';
 export const HAPPY_WAN_MODEL = 'alibaba/happy-wan/reference-to-video';
-export const MAGI2_MODEL = 'sandai/magi-2/reference-to-video';
+export const MAGI2_MODEL = 'magi-2';
 
 const NOT_DOCUMENTED = 'Các giới hạn còn lại không được tài liệu công bố.';
 
@@ -186,81 +186,82 @@ export const HAPPY_WAN_MODEL_INFO: VideoModelInfo = {
 };
 
 export const MAGI2_MODEL_INFO: VideoModelInfo = {
-  provider: 'sandbase',
+  provider: 'tein',
   model: MAGI2_MODEL,
   label: 'MAGI-2 reference-to-video',
   inputMode: 'reference-to-video',
   durations: { min: 4, max: 30 },
   aspectRatios: ['9:16', '16:9'],
-  minRefImages: 1,
+  minRefImages: 0,
   maxRefImages: 10,
   prompt: { required: true, minChars: 1, maxChars: 15_000 },
   inputs: {
     images: {
       minCount: 0,
       maxCount: 10,
-      formats: ['PNG', 'JPEG', 'WebP', 'GIF'],
-      mimeTypes: null,
+      formats: ['PNG', 'JPEG', 'WebP'],
+      mimeTypes: ['image/png', 'image/jpeg', 'image/webp'],
       maxSizeMb: null,
       minDurationSec: null,
       maxDurationSec: null,
       totalMaxDurationSec: null,
       resolutions: null,
-      notes: ['Trang mâu thuẫn: 20 MiB ở uploader, dưới 30 MB ở mô tả; lưu null để không đoán.'],
+      notes: ['720p nhận tối đa 9 ảnh; adapter gửi ảnh dưới dạng base64 data URI.'],
     },
     videos: {
       minCount: 0,
       maxCount: 5,
       formats: ['MP4', 'MOV'],
       mimeTypes: null,
-      maxSizeMb: 200,
+      maxSizeMb: null,
       minDurationSec: 2,
       maxDurationSec: 30,
       totalMaxDurationSec: 30,
       resolutions: null,
-      notes: [],
+      notes: ['Luồng Abbott hiện không gửi video tham chiếu.'],
     },
     audio: {
       minCount: 0,
       maxCount: 5,
       formats: ['WAV', 'MP3'],
       mimeTypes: null,
-      maxSizeMb: 15,
-      minDurationSec: 2,
-      maxDurationSec: 30,
-      totalMaxDurationSec: 30,
+      maxSizeMb: null,
+      minDurationSec: null,
+      maxDurationSec: null,
+      totalMaxDurationSec: null,
       resolutions: null,
-      notes: [],
+      notes: ['Luồng Abbott hiện không gửi audio tham chiếu.'],
     },
   },
   output: {
     durations: { min: 4, max: 30 },
     aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
-    resolutions: ['1080p'],
-    fps: [25],
+    resolutions: ['720p', '1080p', '1080p-uhd'],
+    fps: null,
     audio: true,
-    maxOutputs: null,
-    notes: ['Output count không được công bố; ví dụ đọc outputs[0].url.'],
+    maxOutputs: 1,
+    notes: ['720p giới hạn 4–15 giây; adapter bật audio mặc định.'],
   },
   pricing: {
     provider: {
-      formula: 'outputSeconds * 0.08 USD',
-      rates: [{ amount: 0.08, currency: 'USD', unit: 'output-second', conditions: {} }],
-      notes: ['Audio đã gồm trong giá; reference không đổi giá; run thất bại không bị tính phí.'],
+      formula: 'outputSeconds * rateByResolution',
+      rates: [
+        { amount: 0.048, currency: 'USD', unit: 'second', conditions: { resolution: '720p' } },
+        { amount: 0.089, currency: 'USD', unit: 'second', conditions: { resolution: '1080p' } },
+        { amount: 0.13128, currency: 'USD', unit: 'second', conditions: { resolution: '1080p-uhd' } },
+      ],
+      notes: ['Ảnh/audio tham chiếu và audio đầu ra không tính thêm.'],
     },
     internal: { ...internalPricing },
   },
-  requiredEnv: [['SANDBASE_API_KEY']],
-  sourceUrl: 'https://www.sandbase.ai/models/sandai/magi-2/reference-to-video',
+  requiredEnv: [['TEIN_API_KEY']],
+  sourceUrl: 'https://tein.ai/models/magi/magi-2',
   notes: [
-    'Trang SandBase công bố unified API POST/GET https://api.sandbase.ai/v1/run với model sandai/magi-2/reference-to-video.',
-    'Higgsfield docs/network công bố path sand/magi-2/reference-to-video; request hợp lệ 5s với ảnh upload thành công vẫn trả 403 model_unavailable trước khi tạo request_id, trong khi Wan control trả 400 prompt is required.',
-    'Catalog-only trong M1: account hiện tại chưa được cấp quyền model; không có job/charge từ request xác minh.',
-    'Giới hạn đồng thời theo docs: 1 request/account.',
+    'Tein unified API: POST /v1/generate, GET /v1/jobs/{id}.',
+    'Docs Tein cho phép file tham chiếu là HTTPS URL hoặc base64 data; adapter dùng data URI để không cần mở MinIO ra public.',
   ],
-  available: false,
-  unavailableReason:
-    'Probe xác thực trả 403 model_unavailable; account chưa có quyền model nên chưa gọi paid API.',
+  available: true,
+  unavailableReason: null,
 };
 
 export function cloneModelInfo(model: VideoModelInfo): VideoModelInfo {

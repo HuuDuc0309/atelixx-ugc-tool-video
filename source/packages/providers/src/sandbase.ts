@@ -9,14 +9,17 @@ import type {
   GenerateVideoInput,
   GenerateVideoOutput,
   VideoModelInfo,
-  VideoProvider,
 } from './types.js';
 
-export class SandbaseVideoProvider implements VideoProvider {
+export class SandbaseVideoProvider {
   readonly id = 'sandbase' as const;
 
   models(): VideoModelInfo[] {
-    return [cloneModelInfo(MAGI2_MODEL_INFO)];
+    return [{
+      ...cloneModelInfo(MAGI2_MODEL_INFO),
+      available: false,
+      unavailableReason: 'Legacy SandBase adapter removed; use tein:magi-2',
+    }];
   }
 
   isConfigured(): boolean {

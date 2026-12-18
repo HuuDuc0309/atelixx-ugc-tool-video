@@ -7,8 +7,8 @@ import {
 } from './index.js';
 
 describe('VideoModelInfo capability schema', () => {
-  it('knows the sandbase provider', () => {
-    expect(VideoProviderId).toContain('sandbase');
+  it('knows the Tein provider', () => {
+    expect(VideoProviderId).toContain('tein');
   });
 
   it('represents undocumented limits as null, never 0', () => {
@@ -52,7 +52,7 @@ describe('VideoModelInfo capability schema', () => {
 
   it('catalog-only (available=false) models fail param checks', () => {
     const info = defineVideoModelInfo({
-      provider: 'sandbase',
+      provider: 'tein',
       model: 'm',
       label: 'M',
       durations: { min: 4, max: 30 },

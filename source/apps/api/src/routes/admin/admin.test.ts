@@ -771,14 +771,15 @@ describe('models, generations, credit', () => {
     // Adapters without env keys still list their models, flagged `configured: false`.
     expect(models.length).toBeGreaterThan(0);
     expect(models[0]).toMatchObject({ provider: expect.any(String), configured: expect.any(Boolean) });
-    // Catalog metadata is exposed: Happy Wan limits/pricing and MAGI-2 as unavailable.
+    // Catalog metadata is exposed: Happy Wan limits/pricing and Tein MAGI-2 availability.
     const happy = models.find((m) => m.model === 'alibaba/happy-wan/reference-to-video');
     expect(happy).toMatchObject({
       prompt: { maxChars: 25_000 },
       pricing: { provider: { rates: expect.any(Array) } },
     });
-    expect(models.find((m) => m.provider === 'sandbase')).toMatchObject({
-      available: false,
+    expect(models.find((m) => m.provider === 'tein')).toMatchObject({
+      model: 'magi-2',
+      available: true,
       configured: false,
     });
   });

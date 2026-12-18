@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ERROR_MESSAGES, type Generation, type Project, type RunEvent, type RunEventDoc } from '@ugc/core';
-import { FakeVideoProvider, type FakeMode } from '@ugc/providers';
+import { FakeVideoProvider, TeinVideoProvider, type FakeMode } from '@ugc/providers';
 import { UnrecoverableError } from 'bullmq';
 import { runMediaVideoJob, type Deps } from './media-video.js';
 
@@ -255,6 +255,46 @@ describe('runMediaVideoJob (offline)', () => {
     const g = fixture();
     await runMediaVideoJob(g.job, g.deps);
     expect(g.generate.mock.calls[0]?.[0]).not.toHaveProperty('resolution');
+  });
+
+  it('runs end-to-end with the real Tein adapter over a fake fetch and settles on the provider cost', async () => {
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    const calls: string[] = [];
+    const fetchImpl = (async (url: string, init: RequestInit = {}) => {
+      calls.push(`${init.method ?? 'GET'} ${url}`);
+      if (url === 'https://api.tein.ai/v1/generate') {
+        const body = JSON.parse(String(init.body));
+        expect(body).toMatchObject({ model: 'magi-2', mode: 'multi_reference', resolution: '720p', duration: 8 });
+        expect(body.images).toHaveLength(2);
+        return new Response(JSON.stringify({ id: 'gen-w1', status: 'queued' }), { status: 202 });
+      }
+      if (url === 'https://api.tein.ai/v1/jobs/gen-w1') {
+        return new Response(JSON.stringify({
+          id: 'gen-w1', status: 'succeeded', data: [{ url: 'https://media.example/w1.mp4' }], usage: { cost: 0.384 },
+        }), { status: 200 });
+      }
+      return new Response(Buffer.from('mp4'), { status: 200 });
+    }) as unknown as typeof fetch;
+    const tein = new TeinVideoProvider({
+      env: { TEIN_API_KEY: 'k' }, fetch: fetchImpl, pollIntervalMs: 0,
+      probe: async () => ({ hasVideo: true, durationSec: 8, width: 720, height: 1280 }),
+    });
+    const f = fixture();
+    Object.assign(f.generation, {
+      provider: 'tein', model: 'magi-2', params: { durationSec: 8, aspectRatio: '9:16', resolution: '720p' },
+    });
+    vi.mocked(f.deps.storage.getObject).mockImplementation(async () => Readable.from([png]));
+    f.deps.getVideoProvider = vi.fn(() => tein);
+    await runMediaVideoJob(f.job, f.deps);
+    expect(calls.filter((call) => call.startsWith('POST'))).toHaveLength(1);
+    expect(f.generation).toMatchObject({
+      status: 'succeeded', providerJobId: 'gen-w1', providerCost: { amount: 0.384, currency: 'USD' },
+    });
+    expect(f.generation.actualCost).toBeCloseTo(384, 6);
+    expect(f.deps.credit.finalize).toHaveBeenCalledWith(800, expect.closeTo(384, 6), expect.anything());
   });
 
   it('storage failure refunds without another paid call', async () => {

@@ -50,7 +50,7 @@ describe('registry', () => {
       'gemini:gemini-omni-1.1-flash',
       'higgsfield:alibaba/wan-3.0/reference-to-video',
       'higgsfield:alibaba/happy-wan/reference-to-video',
-      'sandbase:sandai/magi-2/reference-to-video',
+      'tein:magi-2',
     ]);
     expect(models.every((m) => m.configured === false)).toBe(true);
     expect(ListVideoModelsResSchema.safeParse({ models }).success).toBe(true);
@@ -87,21 +87,18 @@ describe('registry', () => {
     expect(wan?.pricing.internal.byResolution).toEqual({ '720p': 80 });
   });
 
-  it('MAGI-2 is catalog-only: unavailable, never configured, generate makes no request', async () => {
+  it('MAGI-2 availability follows TEIN_API_KEY', () => {
     vi.stubEnv('VIDEO_FAKE', '');
-    vi.stubEnv('SANDBASE_API_KEY', 'present-but-ignored');
-    const magi = listVideoModels().find((m) => m.provider === 'sandbase');
-    expect(magi).toMatchObject({ available: false, configured: false });
-    const err = await getVideoProvider('sandbase')
-      .generate({
-        model: 'sandai/magi-2/reference-to-video',
-        prompt: 'p',
-        referenceImages: [{ id: 'a', mime: 'image/jpeg', data: Buffer.from([1]) }],
-        durationSec: 5,
-        aspectRatio: '9:16',
-      })
-      .catch((e: unknown) => e);
-    expect(isProviderError(err) && err.retryable === false).toBe(true);
+    expect(listVideoModels().find((m) => m.provider === 'tein')).toMatchObject({
+      available: true,
+      configured: false,
+    });
+    resetVideoProviders();
+    vi.stubEnv('TEIN_API_KEY', 'configured');
+    expect(listVideoModels().find((m) => m.provider === 'tein')).toMatchObject({
+      available: true,
+      configured: true,
+    });
   });
 
   it('unconfigured placeholder generate() -> non-retryable ProviderError', async () => {
@@ -125,7 +122,7 @@ describe('registry', () => {
     expect(listVideoModels().map((m) => [m.model, m.configured])).toEqual([
       ['g-real', true],
       ['h-real', false],
-      ['sandai/magi-2/reference-to-video', false],
+      ['magi-2', false],
     ]);
     expect(findVideoModel('gemini', 'g-real')?.configured).toBe(true);
     expect(findVideoModel('gemini', 'nope')).toBeUndefined();
@@ -145,7 +142,7 @@ describe('registry', () => {
       ['g-real', true],
       ['alibaba/wan-3.0/reference-to-video', true],
       ['alibaba/happy-wan/reference-to-video', true],
-      ['sandai/magi-2/reference-to-video', false],
+      ['magi-2', true],
     ]);
     const out = await g.generate({
       model: 'g-real',

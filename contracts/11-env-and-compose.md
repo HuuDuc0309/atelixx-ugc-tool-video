@@ -33,7 +33,7 @@ MINIO_ACCESS_KEY=  MINIO_SECRET_KEY=  MINIO_BUCKET=media
 WORK_SPACE_DIR=/workspace
 SERVICE_TOKEN=
 DEFAULT_CREDIT_BALANCE=100000
-VIDEO_PRICING={"gemini:gemini-omni-1.1-flash":{"perSec":100},"higgsfield:alibaba/wan-3.0/reference-to-video":{"perSec":80},"higgsfield:alibaba/happy-wan/reference-to-video":{"perSec":200,"byResolution":{"480p":50,"720p":100,"1080p":200}}}   # mỗi key: perSec và/hoặc byResolution (credit/giây)
+VIDEO_PRICING={"gemini:gemini-omni-1.1-flash":{"perSec":100},"higgsfield:alibaba/wan-3.0/reference-to-video":{"perSec":80},"higgsfield:alibaba/happy-wan/reference-to-video":{"perSec":200,"byResolution":{"480p":50,"720p":100,"1080p":200}},"tein:magi-2":{"perSec":89,"byResolution":{"720p":48,"1080p":89,"1080p-uhd":131}}}   # mỗi key: perSec và/hoặc byResolution (credit/giây)
 CREDIT_PER_USD=1000             # v3: credit trên 1 USD, dùng khi provider trả cost thật (actualCost = USD × CREDIT_PER_USD); mặc định 1000
 RATE_VIDEO_CONCURRENCY=1
 RATE_VIDEO_PER_MIN=10
@@ -42,7 +42,7 @@ MAX_PROMPT_CHARS=4000
 MAX_REF_IMAGES=6
 GEMINI_API_KEY=                 # hoặc GOOGLE_APPLICATION_CREDENTIALS + VERTEX_PROJECT/VERTEX_LOCATION
 HIGGSFIELD_API_KEY=  HIGGSFIELD_SECRET=
-SANDBASE_API_KEY=                 # api only; MAGI-2 catalog-only cho tới khi account có entitlement
+TEIN_API_KEY=                    # api only; MAGI-2 qua api.tein.ai
 ROUTER_INTERNAL_URL=http://llm-router:20128
 ROUTER_API_KEY=                 # để proxy /v1/models cho Admin
 ```
@@ -61,7 +61,7 @@ AGENT_MODEL=                    # fallback model/combo trên 9router
 WORK_SPACE_DIR=/workspace
 CLAUDE_CONFIG_DIR=/claude-config
 ```
-Agent-service **không được** có `GEMINI_*`, `HIGGSFIELD_*`, `SANDBASE_*`, `MINIO_*`.
+Agent-service **không được** có `GEMINI_*`, `HIGGSFIELD_*`, `TEIN_*`, `MINIO_*`.
 
 ### web
 ```

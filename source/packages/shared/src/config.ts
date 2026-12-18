@@ -114,6 +114,7 @@ export const ApiEnvSchema = BaseEnvSchema.extend({
   VERTEX_LOCATION: optionalString,
   HIGGSFIELD_API_KEY: optionalString,
   HIGGSFIELD_SECRET: optionalString,
+  TEIN_API_KEY: optionalString,
 
   ROUTER_INTERNAL_URL: z.url(),
   ROUTER_API_KEY: optionalString,
@@ -129,8 +130,8 @@ export type ApiEnv = z.infer<typeof ApiEnvSchema>;
 // --- agent-service --------------------------------------------------------------------
 
 /**
- * agent-service env (contracts/11). Deliberately has **no** MINIO_*, GEMINI_*, HIGGSFIELD_*
- * keys — the agent never touches the video provider or storage directly.
+ * agent-service env (contracts/11). Deliberately has **no** MINIO_*, GEMINI_*, HIGGSFIELD_*,
+ * or TEIN_* keys — the agent never touches the video provider or storage directly.
  */
 export const AgentEnvSchema = BaseEnvSchema.extend({
   API_INTERNAL_URL: z.url(),
