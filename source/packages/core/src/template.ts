@@ -49,6 +49,11 @@ export const TemplateVideoSchema = z.object({
   provider: VideoProviderIdSchema,
   model: z.string().min(1),
   params: TemplateVideoParamsSchema,
+  /**
+   * Optional output resolution, one of the model's `output.resolutions`. Missing = provider
+   * default. Set by admin on the template; the agent never chooses it.
+   */
+  resolution: z.string().min(1).optional(),
 });
 export type TemplateVideo = z.infer<typeof TemplateVideoSchema>;
 
@@ -121,18 +126,19 @@ export type TemplateJsonInput = z.input<typeof TemplateSchema>;
 
 /**
  * Model-limit refine (contract 01): provider/model exists in adapter list and
- * durationSec/aspectRatio are within the model's limits. Returns problems (empty = OK).
+ * durationSec/aspectRatio/resolution are within the model's limits. Returns problems (empty = OK).
  */
 export function validateTemplateAgainstModels(
   template: Template,
   models: readonly VideoModelInfo[],
 ): string[] {
-  const { provider, model, params } = template.video;
+  const { provider, model, params, resolution } = template.video;
   const info = models.find((m) => m.provider === provider && m.model === model);
   if (!info) return [`video model ${provider}/${model} is not available`];
   return checkVideoParams(info, {
     durationSec: params.durationSec,
     aspectRatio: params.aspectRatio,
+    ...(resolution !== undefined ? { resolution } : {}),
   });
 }
 

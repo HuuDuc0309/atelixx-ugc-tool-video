@@ -355,6 +355,8 @@ export function TemplateEditor({ slug }: { slug: string }) {
   const selectedModel = findVideoModel(videoModels, draft.video.provider, draft.video.model);
   const durationChoices = durationOptions(selectedModel);
   const aspectChoices = selectedModel?.aspectRatios ?? [];
+  // Resolution is only offered when the model declares a list (the agent never picks it).
+  const resolutionChoices = selectedModel?.output.resolutions ?? [];
   const issueFor = (path: string): string | undefined => issues[path];
   const pendingIssues = loaded ? validateTemplateDraft(draft, videoModels).length : 0;
 
@@ -727,11 +729,16 @@ export function TemplateEditor({ slug }: { slug: string }) {
                       info && info.aspectRatios.includes(draft.video.params.aspectRatio)
                         ? draft.video.params.aspectRatio
                         : (info?.aspectRatios[0] ?? draft.video.params.aspectRatio);
+                    const resolution =
+                      draft.video.resolution && info?.output.resolutions?.includes(draft.video.resolution)
+                        ? draft.video.resolution
+                        : undefined;
                     update({
                       video: {
                         provider: provider as Template['video']['provider'],
                         model,
                         params: { durationSec, aspectRatio },
+                        ...(resolution ? { resolution } : {}),
                       },
                     });
                   }}
@@ -783,6 +790,27 @@ export function TemplateEditor({ slug }: { slug: string }) {
                   }
                 />
               </AdminField>
+              {resolutionChoices.length > 0 && (
+                <AdminField
+                  label="Độ phân giải"
+                  htmlFor="v-resolution"
+                  hint="Ảnh hưởng giá credit"
+                  error={issueFor('video.resolution')}
+                >
+                  <AdminSelect
+                    id="v-resolution"
+                    value={draft.video.resolution ?? ''}
+                    options={[
+                      { value: '', label: 'Mặc định của model' },
+                      ...resolutionChoices.map((r) => ({ value: r, label: r })),
+                    ]}
+                    onChange={(value) => {
+                      const { resolution: _drop, ...video } = draft.video;
+                      update({ video: value ? { ...video, resolution: value } : video });
+                    }}
+                  />
+                </AdminField>
+              )}
               <AdminField
                 label="Model viết prompt"
                 htmlFor="v-agent"

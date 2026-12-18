@@ -193,6 +193,30 @@ describe('HiggsfieldVideoProvider request flow', () => {
     expect(out.data).toHaveLength(4);
   });
 
+  it.each([
+    [HIGGSFIELD_MODEL, '1080p'],
+    [HAPPY_WAN_MODEL, '480p'],
+  ] as const)('sends the requested resolution to %s', async (model, resolution) => {
+    const { fetchImpl, calls } = backend();
+    await provider(fetchImpl).generate(baseInput({ model, resolution }));
+    const submit = calls.find((c) => c.url === `${HIGGSFIELD_API_BASE}/${model}`)!;
+    expect(JSON.parse(String(submit.init.body)).resolution).toBe(resolution);
+  });
+
+  it('rejects an unsupported resolution before any upload or submit', async () => {
+    const { fetchImpl, calls } = backend();
+    const err = await provider(fetchImpl)
+      .generate(baseInput({ resolution: '4k' }))
+      .catch((value: unknown) => value);
+    expect(isProviderError(err) && err.code === 'INVALID_PARAMS' && !err.retryable).toBe(true);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('does not report a provider cost (not exposed by the Higgsfield API)', async () => {
+    const out = await provider(backend().fetchImpl).generate(baseInput());
+    expect(out.providerCost ?? null).toBeNull();
+  });
+
   it('validates before any upload or paid submit', async () => {
     const { fetchImpl, calls } = backend();
     const p = provider(fetchImpl);

@@ -14,6 +14,7 @@ import {
 } from './enums.js';
 import { ErrorInfoSchema } from './errors.js';
 import { RunEventTypeSchema } from './events.js';
+import { ProviderCostSchema } from './provider.js';
 
 /** Collection names. */
 export const Collections = {
@@ -96,6 +97,8 @@ export type Run = z.infer<typeof RunSchema>;
 export const GenerationParamsSchema = z.object({
   durationSec: z.number().int(),
   aspectRatio: AspectRatioSchema,
+  /** From template.video.resolution; absent = provider default. */
+  resolution: z.string().min(1).optional(),
 });
 export type GenerationParams = z.infer<typeof GenerationParamsSchema>;
 
@@ -124,6 +127,8 @@ export const GenerationSchema = z.object({
   error: ErrorInfoSchema.nullable(),
   estimatedCost: z.number(),
   actualCost: z.number().nullable(),
+  /** Real cost reported by the provider (USD), for reconciliation. Absent/null = not reported. */
+  providerCost: ProviderCostSchema.nullable().optional(),
   output: GenerationOutputSchema.nullable(),
   providerJobId: z.string().nullable(),
   createdAt: DateSchema,

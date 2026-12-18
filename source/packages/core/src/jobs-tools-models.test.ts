@@ -12,6 +12,7 @@ import {
   defineVideoModelInfo,
   isDurationAllowed,
   pricingKey,
+  ProviderCostSchema,
   VideoPricingSchema,
 } from './provider.js';
 
@@ -151,5 +152,43 @@ describe('provider helpers', () => {
     expect(pricingKey('gemini', 'm')).toBe('gemini:m');
     expect(VideoPricingSchema.safeParse({ 'gemini:m': { perSec: 100 } }).success).toBe(true);
     expect(VideoPricingSchema.safeParse({ 'gemini:m': { perSec: -1 } }).success).toBe(false);
+  });
+  it('pricing accepts byResolution, with or without perSec, and needs at least one', () => {
+    const ok = (entry: unknown) => VideoPricingSchema.safeParse({ 'tein:m': entry }).success;
+    expect(ok({ byResolution: { '720p': 48, '1080p': 89 } })).toBe(true);
+    expect(ok({ perSec: 89, byResolution: { '720p': 48 } })).toBe(true);
+    expect(ok({})).toBe(false);
+    expect(ok({ byResolution: { '720p': -1 } })).toBe(false);
+  });
+  it('checkVideoParams validates resolution only when the model lists resolutions', () => {
+    const params = { durationSec: 5, aspectRatio: '9:16' as const, refImageCount: 1 };
+    // defineVideoModelInfo leaves output.resolutions null -> any resolution passes
+    expect(checkVideoParams(model, { ...params, resolution: '4k' })).toEqual([]);
+    const listed = defineVideoModelInfo({
+      provider: 'higgsfield',
+      model: 'wan3',
+      label: 'Wan 3',
+      durations: [5, 10],
+      aspectRatios: ['9:16'],
+      maxRefImages: 6,
+      minRefImages: 1,
+      output: {
+        durations: [5, 10],
+        aspectRatios: ['9:16'],
+        resolutions: ['720p', '1080p'],
+        fps: null,
+        audio: null,
+        maxOutputs: null,
+        notes: [],
+      },
+    });
+    expect(checkVideoParams(listed, { ...params, resolution: '1080p' })).toEqual([]);
+    expect(checkVideoParams(listed, params)).toEqual([]);
+    expect(checkVideoParams(listed, { ...params, resolution: '4k' })[0]).toMatch(/resolution 4k/);
+  });
+  it('ProviderCostSchema accepts USD amounts only', () => {
+    expect(ProviderCostSchema.safeParse({ amount: 0.5, currency: 'USD' }).success).toBe(true);
+    expect(ProviderCostSchema.safeParse({ amount: -1, currency: 'USD' }).success).toBe(false);
+    expect(ProviderCostSchema.safeParse({ amount: 1, currency: 'VND' }).success).toBe(false);
   });
 });

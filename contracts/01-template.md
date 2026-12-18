@@ -56,6 +56,8 @@ const TemplateSchema = z.object({
       durationSec: z.number().int().min(1).max(30),
       aspectRatio: z.enum(AspectRatio).default('9:16'),
     }),
+    // v3: tuỳ chọn. Thiếu = mặc định của provider. Admin chọn; agent KHÔNG chọn (không có trong tool generate_video).
+    resolution: z.string().min(1).optional(),   // vd '720p'; thuộc VideoModelInfo.output.resolutions
   }),
   agent: z.object({
     model: z.string().nullable().default(null), // tên model/combo trên 9router; null → config/agent.json
@@ -68,7 +70,7 @@ const TemplateSchema = z.object({
 
 **Refine khi lưu (api trả `422 TEMPLATE_INVALID`):**
 - `key` không trùng trong cùng template; tổng `imageSlots[].max` ≤ `MAX_REF_IMAGES`.
-- `video.provider/model` có trong catalog, `available=true`; `durationSec`, `aspectRatio` nằm trong giới hạn app của model (`10-video-provider.md`). Model catalog-only vẫn hiện Admin nhưng không lưu được vào template chạy thật.
+- `video.provider/model` có trong catalog, `available=true`; `durationSec`, `aspectRatio` nằm trong giới hạn app của model (`10-video-provider.md`); `resolution` (nếu có) phải thuộc `output.resolutions` khi model khai báo danh sách đó (model `resolutions: null` thì không kiểm tra). Resolution quyết định giá credit (`VIDEO_PRICING.byResolution`). Model catalog-only vẫn hiện Admin nhưng không lưu được vào template chạy thật.
 - `instructionsFile` tồn tại; mọi `skills`/`rules` tồn tại.
 
 ## Phần khách thấy vs phần nội bộ

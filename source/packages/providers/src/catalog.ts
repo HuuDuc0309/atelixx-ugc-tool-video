@@ -1,4 +1,4 @@
-// Static video model catalog (contracts/10-video-provider.md, CONTRACT_VERSION 2).
+// Static video model catalog (contracts/10-video-provider.md, CONTRACT_VERSION 3).
 // Every documented limit is copied from the cited sourceUrl; anything the docs do not state is `null`.
 import type { VideoModelInfo } from './types.js';
 
@@ -24,8 +24,9 @@ const unknownMedia = (minCount: number | null, maxCount: number | null) => ({
 
 const internalPricing = {
   unit: 'credit',
-  formula: 'perSec * durationSec',
+  formula: 'perSec(resolution) * durationSec',
   perSec: null,
+  byResolution: null,
   env: 'VIDEO_PRICING',
 } as const;
 
@@ -108,7 +109,7 @@ export const WAN_MODEL_INFO: VideoModelInfo = {
     fps: null,
     audio: true,
     maxOutputs: null,
-    notes: ['FPS và số output không được tài liệu công bố. App hiện gửi 720p, tắt audio.'],
+    notes: ['FPS và số output không được tài liệu công bố. App gửi 720p (mặc định) hoặc resolution của template, tắt audio.'],
   },
   pricing: {
     provider: {
@@ -160,7 +161,7 @@ export const HAPPY_WAN_MODEL_INFO: VideoModelInfo = {
     fps: null,
     audio: true,
     maxOutputs: null,
-    notes: ['FPS và số output không được tài liệu công bố. App hiện gửi 1080p, tắt audio.'],
+    notes: ['FPS và số output không được tài liệu công bố. App gửi 1080p (mặc định) hoặc resolution của template, tắt audio.'],
   },
   pricing: {
     provider: {

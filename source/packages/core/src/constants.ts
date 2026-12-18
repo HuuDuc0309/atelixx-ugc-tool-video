@@ -2,7 +2,7 @@
 // Values are defaults; apps may override some via env (see contracts/11) — env may only
 // tighten limits, core schemas use these defaults as the hard upper bound.
 
-export const CONTRACT_VERSION = 2;
+export const CONTRACT_VERSION = 3;
 
 // --- Limits (00-glossary) ---
 export const MAX_PROMPT_CHARS = 4000;
@@ -39,6 +39,8 @@ export const MEDIA_VIDEO_JOB_OPTIONS = {
 
 // --- Credit (02-data-model) ---
 export const DEFAULT_CREDIT_ACCOUNT_ID = 'default';
+/** Default env CREDIT_PER_USD: internal credit per 1 USD of provider cost (contracts/10, 11). */
+export const DEFAULT_CREDIT_PER_USD = 1000;
 
 // --- Storage (03-storage) ---
 /** File extension used in MinIO keys, by image mime. */

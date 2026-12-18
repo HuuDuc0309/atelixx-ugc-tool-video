@@ -48,10 +48,11 @@ Index: `{ projectId: 1, createdAt: -1 }`, `{ status: 1 }`.
   templateSlug: string; templateVersion: string | null;
   provider: 'gemini' | 'higgsfield'; model: string; agentModel: string | null;
   masterPrompt: string; referenceImageIds: string[];
-  params: { durationSec: number; aspectRatio: '9:16' | '16:9' };
+  params: { durationSec: number; aspectRatio: '9:16' | '16:9'; resolution?: string }; // resolution: từ template.video.resolution, thiếu = mặc định provider
   status: 'queued' | 'running' | 'succeeded' | 'failed';
   error: { code: ErrorCode; message: string } | null;
   estimatedCost: number; actualCost: number | null;
+  providerCost?: { amount: number; currency: 'USD' } | null;   // v3: cost thật do provider trả về (đối soát); thiếu/null = provider không báo
   output: { key: string; mime: string; durationSec: number | null; sizeBytes: number } | null;
   providerJobId: string | null;
   createdAt: Date; startedAt: Date | null; finishedAt: Date | null;
@@ -106,7 +107,7 @@ Index: `{ path: 1, createdAt: -1 }`.
 | Reserve credit | `credit_accounts.findOneAndUpdate({_id, balance:{$gte:cost}}, {$inc:{balance:-cost}}, {returnDocument:'after'})` → `null` ⇒ `402 INSUFFICIENT_CREDIT`; sau đó insert ledger `reserve` |
 | 1 generation / run | insert `generations` — lỗi duplicate key trên `runId` ⇒ compensate credit (`$inc:+cost` + ledger `refund`) và trả `409 GENERATION_EXISTS` |
 | Hoàn credit | `$inc:{balance:+amount}` + ledger `refund` |
-| Chốt credit khi xong | ledger `deduct` (amount = 0 nếu `actualCost === estimatedCost`; nếu thực < tạm tính thì `$inc` hoàn chênh + ledger `refund`) |
+| Chốt credit khi xong | ledger `deduct` (amount = 0 nếu `actualCost === estimatedCost`; nếu thực < tạm tính thì `$inc` hoàn chênh + ledger `refund`; nếu thực > tạm tính thì **không trừ thêm** — chỉ giữ khoản đã reserve, ghi chú `over estimate, not charged` vào ledger; `generation.actualCost`/`providerCost` lưu số thật không bị cắt) |
 
 ## Seed (api chạy khi khởi động, idempotent)
 

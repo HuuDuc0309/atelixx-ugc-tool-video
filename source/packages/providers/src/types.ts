@@ -9,6 +9,7 @@ import type {
 
 export type {
   AspectRatio,
+  ProviderCost,
   ProviderErrorCode,
   VideoDurations,
   VideoModelInfo,

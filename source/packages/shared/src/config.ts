@@ -1,7 +1,7 @@
 // Env loading + zod validation (contracts/11-env-and-compose.md).
 // Every service calls `loadConfig(<Service>EnvSchema)` once at boot; a missing/invalid
 // variable fails fast with a message that names the offending variables.
-import { VideoPricingSchema, formatZodIssues } from '@ugc/core';
+import { DEFAULT_CREDIT_PER_USD, VideoPricingSchema, formatZodIssues } from '@ugc/core';
 import { z } from 'zod';
 
 export type EnvSource = Record<string, string | undefined>;
@@ -95,6 +95,11 @@ export const ApiEnvSchema = BaseEnvSchema.extend({
 
   DEFAULT_CREDIT_BALANCE: z.coerce.number().nonnegative().default(100000),
   VIDEO_PRICING: jsonOf(VideoPricingSchema, 'VIDEO_PRICING', {}),
+  /** Internal credit per 1 USD of provider cost (used when a provider reports its real cost). */
+  CREDIT_PER_USD: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.coerce.number().positive().default(DEFAULT_CREDIT_PER_USD),
+  ),
   RATE_VIDEO_CONCURRENCY: z.coerce.number().int().min(1).default(1),
   RATE_VIDEO_PER_MIN: z.coerce.number().int().min(1).default(10),
   RUN_STALE_MS: z.coerce.number().int().min(1).default(1_200_000),

@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isAppError } from '@ugc/core';
-import { estimateCost, getPricePerSec, hasPricing, loadVideoPricing } from './pricing.js';
+import {
+  estimateCost,
+  getPricePerSec,
+  hasPricing,
+  loadVideoPricing,
+  parseProviderCost,
+  providerCostToCredit,
+} from './pricing.js';
 
 const PRICING = {
   'gemini:gemini-omni-1.1-flash': { perSec: 100 },
@@ -52,6 +59,64 @@ describe('pricing', () => {
   it('rejects non-positive / non-integer duration', () => {
     expect(() => estimateCost('gemini', 'gemini-omni-1.1-flash', 0, PRICING)).toThrow();
     expect(() => estimateCost('gemini', 'gemini-omni-1.1-flash', 2.5, PRICING)).toThrow();
+  });
+
+  describe('byResolution', () => {
+    const MIXED = {
+      'tein:magi-2': { perSec: 89, byResolution: { '720p': 48, '1080p': 89 } },
+      'higgsfield:happy': { byResolution: { '480p': 50, '720p': 100 } },
+      'gemini:old': { perSec: 100 },
+    };
+
+    it('uses byResolution when the resolution is listed', () => {
+      expect(getPricePerSec('tein', 'magi-2', MIXED, '720p')).toBe(48);
+      expect(estimateCost('tein', 'magi-2', 10, MIXED, '1080p')).toBe(890);
+    });
+
+    it('falls back to perSec for a missing or unknown resolution', () => {
+      expect(getPricePerSec('tein', 'magi-2', MIXED)).toBe(89);
+      expect(getPricePerSec('tein', 'magi-2', MIXED, null)).toBe(89);
+      expect(getPricePerSec('tein', 'magi-2', MIXED, '480p')).toBe(89);
+      expect(getPricePerSec('tein', 'magi-2', MIXED, 'constructor')).toBe(89);
+    });
+
+    it('old-style {perSec} entries ignore the resolution', () => {
+      expect(estimateCost('gemini', 'old', 5, MIXED, '1080p')).toBe(500);
+      expect(hasPricing('gemini', 'old', MIXED, '720p')).toBe(true);
+    });
+
+    it('is unpriced when neither a matching resolution nor perSec exists', () => {
+      expect(hasPricing('higgsfield', 'happy', MIXED, '720p')).toBe(true);
+      expect(hasPricing('higgsfield', 'happy', MIXED, '1080p')).toBe(false);
+      expect(hasPricing('higgsfield', 'happy', MIXED)).toBe(false);
+      expect(() => estimateCost('higgsfield', 'happy', 5, MIXED, '1080p')).toThrow('chưa sẵn sàng');
+      expect(getPricePerSec('__proto__', 'x', MIXED)).toBeNull();
+    });
+
+    it('loads byResolution from env JSON and rejects an empty entry', () => {
+      const loaded = loadVideoPricing(JSON.stringify(MIXED));
+      expect(estimateCost('tein', 'magi-2', 2, loaded, '720p')).toBe(96);
+      expect(() => loadVideoPricing('{"tein:x":{}}')).toThrow(/VIDEO_PRICING invalid/);
+    });
+  });
+
+  describe('provider cost', () => {
+    it('converts USD to credit and removes float noise', () => {
+      expect(providerCostToCredit({ amount: 0.2, currency: 'USD' }, 1000)).toBe(200);
+      expect(providerCostToCredit({ amount: 0.07, currency: 'USD' }, 1000)).toBe(70);
+      expect(providerCostToCredit({ amount: 0.0123, currency: 'USD' }, 1000)).toBe(12.3);
+      expect(providerCostToCredit({ amount: 1, currency: 'USD' })).toBe(1000);
+      expect(providerCostToCredit({ amount: 0, currency: 'USD' }, 1000)).toBe(0);
+    });
+
+    it('parseProviderCost drops malformed reports', () => {
+      expect(parseProviderCost({ amount: 1.5, currency: 'USD' })).toEqual({ amount: 1.5, currency: 'USD' });
+      expect(parseProviderCost(null)).toBeNull();
+      expect(parseProviderCost(undefined)).toBeNull();
+      expect(parseProviderCost({ amount: -1, currency: 'USD' })).toBeNull();
+      expect(parseProviderCost({ amount: Number.NaN, currency: 'USD' })).toBeNull();
+      expect(parseProviderCost({ amount: 1, currency: 'EUR' })).toBeNull();
+    });
   });
 
   it('price 0 is a valid price', () => {

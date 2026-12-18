@@ -39,6 +39,24 @@ describe('ApiEnvSchema', () => {
     expect(env.VIDEO_PRICING).toEqual({ 'gemini:gemini-omni-1.1-flash': { perSec: 100 } });
     expect(env.VIDEO_FAKE).toBe(false);
     expect(env.GEMINI_API_KEY).toBeUndefined();
+    expect(env.CREDIT_PER_USD).toBe(1000);
+  });
+
+  it('parses CREDIT_PER_USD and VIDEO_PRICING byResolution', () => {
+    const env = loadConfig(ApiEnvSchema, {
+      env: {
+        ...API_OK,
+        CREDIT_PER_USD: '2000',
+        VIDEO_PRICING: '{"tein:magi-2":{"perSec":89,"byResolution":{"720p":48,"1080p":89}}}',
+      },
+    });
+    expect(env.CREDIT_PER_USD).toBe(2000);
+    expect(env.VIDEO_PRICING['tein:magi-2']?.byResolution).toEqual({ '720p': 48, '1080p': 89 });
+    expect(loadConfig(ApiEnvSchema, { env: { ...API_OK, CREDIT_PER_USD: '' } }).CREDIT_PER_USD).toBe(1000);
+    expect(() => loadConfig(ApiEnvSchema, { env: { ...API_OK, CREDIT_PER_USD: '0' } })).toThrow(ConfigError);
+    expect(() =>
+      loadConfig(ApiEnvSchema, { env: { ...API_OK, VIDEO_PRICING: '{"tein:m":{}}' } }),
+    ).toThrow(ConfigError);
   });
 
   it('coerces numbers and booleans from strings', () => {

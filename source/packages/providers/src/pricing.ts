@@ -1,11 +1,16 @@
 // Video pricing from env VIDEO_PRICING (contracts/10-video-provider.md).
-// estimateCost = perSec x durationSec (internal credit). No price -> 400 INVALID_PARAMS.
+// estimateCost = rate(resolution) x durationSec (internal credit), where
+// rate = byResolution[resolution] ?? perSec. No price -> 400 INVALID_PARAMS.
 import {
   AppError,
+  DEFAULT_CREDIT_PER_USD,
+  ProviderCostSchema,
   VideoPricingSchema,
   formatZodIssues,
   pricingKey,
+  type ProviderCost,
   type VideoPricing,
+  type VideoPricingEntry,
 } from '@ugc/core';
 
 /**
@@ -29,43 +34,88 @@ export function loadVideoPricing(
   return parsed.data;
 }
 
-/** Credit per second for `<provider>:<model>`, or null when the model has no price. */
+/** Raw VIDEO_PRICING entry for `<provider>:<model>`, or null. */
+export function getPricingEntry(
+  provider: string,
+  model: string,
+  pricing: VideoPricing = loadVideoPricing(),
+): VideoPricingEntry | null {
+  const key = pricingKey(provider, model);
+  return Object.hasOwn(pricing, key) ? (pricing[key] ?? null) : null;
+}
+
+/**
+ * Credit per second for `<provider>:<model>`, or null when the model has no price.
+ * `byResolution[resolution]` wins; an unknown/missing resolution falls back to `perSec`.
+ */
 export function getPricePerSec(
   provider: string,
   model: string,
   pricing: VideoPricing = loadVideoPricing(),
+  resolution?: string | null,
 ): number | null {
-  return pricing[pricingKey(provider, model)]?.perSec ?? null;
+  const entry = getPricingEntry(provider, model, pricing);
+  if (!entry) return null;
+  const byResolution = entry.byResolution;
+  if (resolution && byResolution && Object.hasOwn(byResolution, resolution)) {
+    return byResolution[resolution] ?? null;
+  }
+  return entry.perSec ?? null;
 }
 
 export function hasPricing(
   provider: string,
   model: string,
   pricing: VideoPricing = loadVideoPricing(),
+  resolution?: string | null,
 ): boolean {
-  return getPricePerSec(provider, model, pricing) !== null;
+  return getPricePerSec(provider, model, pricing, resolution) !== null;
 }
 
 /**
- * perSec x durationSec. Throws AppError('INVALID_PARAMS') when the model has no price
- * or durationSec is not a positive integer.
+ * rate(resolution) x durationSec. Throws AppError('INVALID_PARAMS') when the model has no
+ * price for that resolution (nor a `perSec` fallback) or durationSec is not a positive integer.
  */
 export function estimateCost(
   provider: string,
   model: string,
   durationSec: number,
   pricing: VideoPricing = loadVideoPricing(),
+  resolution?: string | null,
 ): number {
   if (!Number.isInteger(durationSec) || durationSec <= 0) {
     throw new AppError('INVALID_PARAMS', undefined, {
       errors: [`durationSec must be a positive integer (got ${durationSec})`],
     });
   }
-  const perSec = getPricePerSec(provider, model, pricing);
+  const perSec = getPricePerSec(provider, model, pricing, resolution);
   if (perSec === null) {
     throw new AppError('INVALID_PARAMS', 'Mẫu video này chưa sẵn sàng, vui lòng thử lại sau.', {
-      errors: [`no VIDEO_PRICING entry for ${pricingKey(provider, model)}`],
+      errors: [
+        `no VIDEO_PRICING entry for ${pricingKey(provider, model)}${resolution ? ` (resolution ${resolution})` : ''}`,
+      ],
     });
   }
   return perSec * durationSec;
+}
+
+/**
+ * Validate a provider-reported cost. Anything malformed (negative, NaN, non-USD) -> null so the
+ * caller falls back to the formula; a bad report must never fail a video that was already paid for.
+ */
+export function parseProviderCost(raw: unknown): ProviderCost | null {
+  const parsed = ProviderCostSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}
+
+/**
+ * Convert a provider USD cost to internal credit: `amount x creditPerUsd`, rounded to 6 decimals
+ * (credit is a Mongo double and `deduct` accepts fractions; rounding only removes float noise such
+ * as 0.07 x 1000 = 70.00000000000001, so an exact estimate never looks like an overrun).
+ */
+export function providerCostToCredit(
+  cost: ProviderCost,
+  creditPerUsd: number = DEFAULT_CREDIT_PER_USD,
+): number {
+  return Math.round(cost.amount * creditPerUsd * 1e6) / 1e6;
 }

@@ -9,6 +9,7 @@
 // Nothing moves credit before the rate-limit gate. `repos.createGenerationWithReserve`
 // (contract 02) uses a guarded atomic debit and compensates insert failures. The combined
 // debit/ledger/insert is NOT transactional; see the T-015 reconciliation blocker.
+// Resolution (template.video.resolution, optional) feeds both the model-limit check and the price.
 import {
   ApiPaths,
   AppError,
@@ -35,10 +36,10 @@ export type GenerationsServiceDeps = {
   repos: Pick<Repositories, 'projects' | 'runs' | 'generations' | 'credit' | 'createGenerationWithReserve'>;
   workspace: Pick<Workspace, 'getTemplate'>;
   rateLimiter: VideoRateLimiter;
-  /** `@ugc/providers.estimateCost` bound to the api config's VIDEO_PRICING. */
-  estimateCost: (provider: string, model: string, durationSec: number) => number;
-  /** Reject unpriced models before rate limiting (contract check order). */
-  hasPricing: (provider: string, model: string) => boolean;
+  /** `@ugc/providers.estimateCost` bound to the api config's VIDEO_PRICING (resolution optional). */
+  estimateCost: (provider: string, model: string, durationSec: number, resolution?: string) => number;
+  /** Reject unpriced models (for this resolution) before rate limiting (contract check order). */
+  hasPricing: (provider: string, model: string, resolution?: string) => boolean;
   /** `@ugc/providers.listVideoModels`. */
   listVideoModels: () => VideoModelListItem[];
   /** Atomic queued → failed only. Never take settlement ownership from a running worker. */
@@ -104,6 +105,8 @@ export function createGenerationsService(deps: GenerationsServiceDeps): Generati
     const { provider, model } = template.video;
     const durationSec = params.durationSec ?? template.video.params.durationSec;
     const aspectRatio = params.aspectRatio ?? template.video.params.aspectRatio;
+    // Resolution is a template (admin) setting; the agent cannot choose it.
+    const resolution = template.video.resolution;
 
     const modelInfo = listVideoModels().find((m) => m.provider === provider && m.model === model);
     if (!modelInfo) {
@@ -114,10 +117,11 @@ export function createGenerationsService(deps: GenerationsServiceDeps): Generati
     const problems = checkVideoParams(modelInfo, {
       durationSec,
       aspectRatio,
+      ...(resolution !== undefined ? { resolution } : {}),
       refImageCount: params.referenceImageIds.length,
     });
     if (problems.length > 0) throw new AppError('INVALID_PARAMS', undefined, { errors: problems });
-    if (!deps.hasPricing(provider, model)) throw new AppError('INVALID_PARAMS', MODEL_UNAVAILABLE);
+    if (!deps.hasPricing(provider, model, resolution)) throw new AppError('INVALID_PARAMS', MODEL_UNAVAILABLE);
 
     // --- global rate limit (no credit touched yet) -----------------------------------
     const decision = await rateLimiter.check();
@@ -126,7 +130,7 @@ export function createGenerationsService(deps: GenerationsServiceDeps): Generati
     }
 
     // --- price (a model without VIDEO_PRICING entry → 400) ---------------------------
-    const estimatedCost = estimateCost(provider, model, durationSec);
+    const estimatedCost = estimateCost(provider, model, durationSec, resolution);
 
     // --- guarded reserve + insert; repository compensates insert failures -----------
     const { generation } = await repos.createGenerationWithReserve({
@@ -139,7 +143,7 @@ export function createGenerationsService(deps: GenerationsServiceDeps): Generati
       agentModel: run.agentModel,
       masterPrompt: params.prompt,
       referenceImageIds: params.referenceImageIds,
-      params: { durationSec, aspectRatio },
+      params: { durationSec, aspectRatio, ...(resolution !== undefined ? { resolution } : {}) },
       estimatedCost,
       creditAccountId: project.creditAccountId,
     });

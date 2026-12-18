@@ -11,7 +11,7 @@
 // Prompt marker: "[fake:retryable]" / "[fake:fatal]" / "[fake:timeout]" anywhere in the prompt.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { checkVideoParams, type VideoProviderId } from '@ugc/core';
+import { checkVideoParams, type ProviderCost, type VideoProviderId } from '@ugc/core';
 import { ProviderError } from './errors.js';
 import {
   GEMINI_MODEL_INFO,
@@ -54,6 +54,8 @@ export type FakeVideoProviderOptions = {
   /** Fail only the first N calls, then succeed (default: env or always fail). */
   failTimes?: number;
   delayMs?: number;
+  /** Cost reported on success (simulates a provider that returns the real cost). Default: none. */
+  providerCost?: ProviderCost | null;
   /** Env source (default process.env, read at each call). */
   env?: NodeJS.ProcessEnv;
 };
@@ -112,6 +114,7 @@ export class FakeVideoProvider implements VideoProvider {
       {
         durationSec: input.durationSec,
         aspectRatio: input.aspectRatio,
+        ...(input.resolution !== undefined ? { resolution: input.resolution } : {}),
         refImageCount: input.referenceImages.length,
       },
     );
@@ -155,6 +158,7 @@ export class FakeVideoProvider implements VideoProvider {
       mime: 'video/mp4',
       durationSec: FAKE_SAMPLE_DURATION_SEC,
       providerJobId: `fake-${this.id}-${callNo}`,
+      ...(this.opts.providerCost ? { providerCost: this.opts.providerCost } : {}),
     };
   }
 }

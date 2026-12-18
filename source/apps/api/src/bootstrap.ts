@@ -90,6 +90,7 @@ export async function bootstrap(
       getVideoProvider,
       probe: probeVideo,
       credit: createCreditService(repos.credit),
+      creditPerUsd: config.CREDIT_PER_USD,
       publisher: {
         // The worker persists the envelope itself; only the Redis fanout happens here.
         publish: async (_runId, event): Promise<void> => {

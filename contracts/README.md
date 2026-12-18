@@ -1,4 +1,4 @@
-# Contracts — M1 (CONTRACT_VERSION = 2)
+# Contracts — M1 (CONTRACT_VERSION = 3)
 
 Bộ hợp đồng để nhiều agent code **song song** không lệch nhau. Code thật của các schema/type ở đây sẽ nằm trong `source/packages/core` (task **T-002**), và phải khớp 1-1 với tài liệu này.
 
@@ -38,3 +38,4 @@ Bộ hợp đồng để nhiều agent code **song song** không lệch nhau. Co
 | 1 | 17/12/2026 | T-902: model id Gemini `gemini-omni-1.1-flash-preview` (không tồn tại) → `gemini-omni-1.1-flash`; không đổi schema |
 | 1 | 17/12/2026 | T-905: admin files thêm `POST /files/mkdir`, `POST /files/rename`, `DELETE /files` cho thư mục rỗng; không đổi schema dữ liệu |
 | 2 | 18/12/2026 | T-906: mở rộng capability/pricing/source metadata; thêm Happy Wan; thêm provider `sandbase` + MAGI-2 catalog-only do `model_unavailable` |
+| 3 | 18/12/2026 | T-907: giá video động theo độ phân giải + dùng cost thật của provider. `template.video.resolution?` (Admin chọn, agent không chọn) → `generation.params.resolution?`; `VIDEO_PRICING` mỗi key `{perSec?, byResolution?}` (tương thích ngược); `VideoModelInfo.pricing.internal` thêm `byResolution`, formula `perSec(resolution) * durationSec`; `GenerateVideoInput.resolution?`, `GenerateVideoOutput.providerCost?`; `generation.providerCost?`; env api mới `CREDIT_PER_USD` (mặc định 1000); `actualCost > estimatedCost` vẫn giao video, chỉ trừ khoản đã reserve |

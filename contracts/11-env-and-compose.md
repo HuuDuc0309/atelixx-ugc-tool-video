@@ -33,7 +33,8 @@ MINIO_ACCESS_KEY=  MINIO_SECRET_KEY=  MINIO_BUCKET=media
 WORK_SPACE_DIR=/workspace
 SERVICE_TOKEN=
 DEFAULT_CREDIT_BALANCE=100000
-VIDEO_PRICING={"gemini:gemini-omni-1.1-flash":{"perSec":100},"higgsfield:alibaba/wan-3.0/reference-to-video":{"perSec":80},"higgsfield:alibaba/happy-wan/reference-to-video":{"perSec":200}}
+VIDEO_PRICING={"gemini:gemini-omni-1.1-flash":{"perSec":100},"higgsfield:alibaba/wan-3.0/reference-to-video":{"perSec":80},"higgsfield:alibaba/happy-wan/reference-to-video":{"perSec":200,"byResolution":{"480p":50,"720p":100,"1080p":200}}}   # mỗi key: perSec và/hoặc byResolution (credit/giây)
+CREDIT_PER_USD=1000             # v3: credit trên 1 USD, dùng khi provider trả cost thật (actualCost = USD × CREDIT_PER_USD); mặc định 1000
 RATE_VIDEO_CONCURRENCY=1
 RATE_VIDEO_PER_MIN=10
 RUN_STALE_MS=1200000

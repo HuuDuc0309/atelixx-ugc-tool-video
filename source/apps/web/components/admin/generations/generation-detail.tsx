@@ -116,7 +116,12 @@ export function GenerationDetail({ id, compact = false }: GenerationDetailProps)
         </div>
         <div>
           <dt className="text-muted">Chi phí</dt>
-          <dd className="text-text">{formatCost(detail.actualCost, detail.estimatedCost)} credit</dd>
+          <dd className="text-text">
+            {formatCost(detail.actualCost, detail.estimatedCost)} credit
+            {detail.providerCost && (
+              <span className="text-muted"> · NCC ${detail.providerCost.amount}</span>
+            )}
+          </dd>
         </div>
         <div>
           <dt className="text-muted">Thời gian</dt>
@@ -126,6 +131,7 @@ export function GenerationDetail({ id, compact = false }: GenerationDetailProps)
           <dt className="text-muted">Thông số</dt>
           <dd className="text-text">
             {detail.params.durationSec} giây · {detail.params.aspectRatio}
+            {detail.params.resolution ? ` · ${detail.params.resolution}` : ''}
           </dd>
         </div>
         <div>

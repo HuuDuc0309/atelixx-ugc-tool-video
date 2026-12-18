@@ -120,6 +120,20 @@ describe('template helpers', () => {
     expect(validateTemplateAgainstModels(long, [geminiModel])[0]).toMatch(/durationSec/);
   });
 
+  it('video.resolution is optional and checked against the model resolutions', () => {
+    expect(TemplateSchema.parse(validTemplate()).video.resolution).toBeUndefined();
+    const withRes = (resolution: string) =>
+      TemplateSchema.parse({ ...validTemplate(), video: { ...validTemplate().video, resolution } });
+    // model without a resolution list accepts anything
+    expect(validateTemplateAgainstModels(withRes('720p'), [geminiModel])).toEqual([]);
+    const listed = {
+      ...geminiModel,
+      output: { ...geminiModel.output, resolutions: ['720p'] },
+    };
+    expect(validateTemplateAgainstModels(withRes('720p'), [listed])).toEqual([]);
+    expect(validateTemplateAgainstModels(withRes('1080p'), [listed])[0]).toMatch(/resolution 1080p/);
+  });
+
   it('toPublicTemplateDto strips internal fields', () => {
     const dto = toPublicTemplateDto(TemplateSchema.parse(validTemplate()));
     expect(Object.keys(dto).sort()).toEqual([

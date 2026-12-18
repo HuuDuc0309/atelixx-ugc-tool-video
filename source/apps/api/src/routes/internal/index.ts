@@ -40,9 +40,10 @@ export function createInternalRoutes(ctx: ApiContext): FastifyPluginAsync {
       limit: ctx.config.RATE_VIDEO_PER_MIN,
     }),
     // Pricing comes from the parsed config (env VIDEO_PRICING), never from process.env here.
-    estimateCost: (provider, model, durationSec) =>
-      estimateCost(provider, model, durationSec, ctx.config.VIDEO_PRICING),
-    hasPricing: (provider, model) => hasPricing(provider, model, ctx.config.VIDEO_PRICING),
+    estimateCost: (provider, model, durationSec, resolution) =>
+      estimateCost(provider, model, durationSec, ctx.config.VIDEO_PRICING, resolution),
+    hasPricing: (provider, model, resolution) =>
+      hasPricing(provider, model, ctx.config.VIDEO_PRICING, resolution),
     listVideoModels,
     cancelQueued: createQueuedGenerationCanceller(ctx.repos),
     enqueueMediaVideo: async (job) => {

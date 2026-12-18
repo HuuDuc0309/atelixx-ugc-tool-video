@@ -5,6 +5,7 @@ import {
   type Generation,
   type GenerationOutput,
   type GenerationStatus,
+  type ProviderCost,
 } from '@ugc/core';
 import type { Filter } from 'mongodb';
 import type { DbCollections } from '../collections.js';
@@ -62,6 +63,7 @@ export function createGenerationsRepo(c: DbCollections) {
         error: null,
         estimatedCost: input.estimatedCost,
         actualCost: null,
+        providerCost: null,
         output: null,
         providerJobId: null,
         createdAt: new Date(),
@@ -120,10 +122,17 @@ export function createGenerationsRepo(c: DbCollections) {
      */
     markSucceeded(
       id: string,
-      result: { output: GenerationOutput; actualCost: number; providerJobId?: string | null },
+      result: {
+        output: GenerationOutput;
+        actualCost: number;
+        providerJobId?: string | null;
+        /** Real provider cost (USD) when reported; stored for admin reconciliation. */
+        providerCost?: ProviderCost | null;
+      },
     ): Promise<Generation | null> {
       const output = GenerationSchema.shape.output.parse(result.output);
       const actualCost = GenerationSchema.shape.actualCost.parse(result.actualCost);
+      const providerCost = GenerationSchema.shape.providerCost.parse(result.providerCost ?? null);
       return col.findOneAndUpdate(
         { _id: id, status: { $in: ['queued', 'running'] } },
         {
@@ -131,6 +140,7 @@ export function createGenerationsRepo(c: DbCollections) {
             status: 'succeeded',
             output,
             actualCost,
+            providerCost,
             error: null,
             finishedAt: new Date(),
             ...(result.providerJobId !== undefined ? { providerJobId: result.providerJobId } : {}),

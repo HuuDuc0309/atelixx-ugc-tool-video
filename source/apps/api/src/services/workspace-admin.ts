@@ -899,6 +899,7 @@ export function createWorkspaceAdmin(deps: WorkspaceAdminDeps): WorkspaceAdminSe
       error: generation.error,
       estimatedCost: generation.estimatedCost,
       actualCost: generation.actualCost,
+      providerCost: generation.providerCost ?? null,
       videoUrl:
         generation.status === 'succeeded' && generation.output
           ? ApiPaths.projectVideo(generation.projectId)

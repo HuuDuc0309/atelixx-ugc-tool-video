@@ -17,7 +17,7 @@
 ## Enums
 
 ```ts
-export const CONTRACT_VERSION = 2;
+export const CONTRACT_VERSION = 3;
 
 export const ProjectStatus    = ['draft', 'running', 'completed', 'failed'] as const;
 export const RunTrigger       = ['create'] as const;

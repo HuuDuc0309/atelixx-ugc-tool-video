@@ -8,7 +8,7 @@ import { VideoProviderId as VIDEO_PROVIDER_IDS } from '@ugc/core';
 import { BUILTIN_ADAPTERS } from './adapters.js';
 import { ProviderError } from './errors.js';
 import { DEFAULT_FAKE_MODELS, FakeVideoProvider } from './fake.js';
-import { getPricePerSec, loadVideoPricing } from './pricing.js';
+import { getPricePerSec, getPricingEntry, loadVideoPricing } from './pricing.js';
 import type {
   GenerateVideoOutput,
   VideoModelInfo,
@@ -122,6 +122,7 @@ export function listVideoModels(
         internal: {
           ...m.pricing.internal,
           perSec: getPricePerSec(m.provider, m.model, internalPricing),
+          byResolution: getPricingEntry(m.provider, m.model, internalPricing)?.byResolution ?? null,
         },
       },
       configured: configured && m.available,

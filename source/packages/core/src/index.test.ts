@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import * as core from './index.js';
 
 describe('@ugc/core entry', () => {
-  it('exposes CONTRACT_VERSION = 2 and package name', () => {
-    expect(core.CONTRACT_VERSION).toBe(2);
+  it('exposes CONTRACT_VERSION = 3 and package name', () => {
+    expect(core.CONTRACT_VERSION).toBe(3);
     expect(core.PACKAGE_NAME).toBe('@ugc/core');
   });
 

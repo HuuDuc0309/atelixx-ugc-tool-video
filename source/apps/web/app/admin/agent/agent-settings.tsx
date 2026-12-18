@@ -52,6 +52,16 @@ function providerPrice(model: AdminVideoModelDto): string {
   return pricing.formula ?? 'Nhà cung cấp chưa công bố';
 }
 
+function internalPrice(model: AdminVideoModelDto): string {
+  const { perSec, byResolution } = model.pricing.internal;
+  const parts: string[] = [];
+  if (byResolution) {
+    parts.push(...Object.entries(byResolution).map(([resolution, rate]) => `${resolution} ${rate}`));
+  }
+  if (perSec !== null) parts.push(byResolution ? `mặc định ${perSec}` : String(perSec));
+  return parts.length > 0 ? `${parts.join(' · ')} credit/giây` : '? credit/giây';
+}
+
 function promptLimit(model: AdminVideoModelDto): string {
   const { minChars, maxChars } = model.prompt;
   if (minChars === null && maxChars === null) return 'chưa công bố';
@@ -384,7 +394,7 @@ export function AgentSettings() {
                     <td className="py-2 pr-4 align-top text-text">
                       <div>{providerPrice(model)}</div>
                       <div className="text-muted">
-                        Nội bộ: {model.pricing.internal.perSec ?? '?'} credit/giây
+                        Nội bộ: {internalPrice(model)}
                       </div>
                     </td>
                     <td className="py-2 align-top">

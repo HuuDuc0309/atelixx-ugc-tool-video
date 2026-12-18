@@ -65,6 +65,26 @@ describe('registry', () => {
     expect(happy?.pricing.internal.perSec).toBe(200);
     expect(happy?.pricing.provider.rates?.[0]?.currency).toBe('USD');
     expect(models.find((m) => m.provider === 'gemini')?.pricing.internal.perSec).toBeNull();
+    expect(happy?.pricing.internal.byResolution).toBeNull();
+  });
+
+  it('exposes byResolution rates in the internal pricing metadata', () => {
+    vi.stubEnv('VIDEO_FAKE', '');
+    const models = listVideoModels({
+      'higgsfield:alibaba/happy-wan/reference-to-video': {
+        perSec: 200,
+        byResolution: { '480p': 50, '720p': 100, '1080p': 200 },
+      },
+      'higgsfield:alibaba/wan-3.0/reference-to-video': { byResolution: { '720p': 80 } },
+    });
+    const happy = models.find((m) => m.model === 'alibaba/happy-wan/reference-to-video');
+    expect(happy?.pricing.internal).toMatchObject({
+      perSec: 200,
+      byResolution: { '480p': 50, '720p': 100, '1080p': 200 },
+    });
+    const wan = models.find((m) => m.model === 'alibaba/wan-3.0/reference-to-video');
+    expect(wan?.pricing.internal.perSec).toBeNull();
+    expect(wan?.pricing.internal.byResolution).toEqual({ '720p': 80 });
   });
 
   it('MAGI-2 is catalog-only: unavailable, never configured, generate makes no request', async () => {

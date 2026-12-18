@@ -81,8 +81,11 @@ export const VideoPricingMetadataSchema = z.object({
   }),
   internal: z.object({
     unit: z.literal('credit'),
-    formula: z.literal('perSec * durationSec'),
+    formula: z.literal('perSec(resolution) * durationSec'),
+    /** Default rate (credit/s) used when the resolution has no `byResolution` entry. */
     perSec: z.number().nonnegative().nullable(),
+    /** Per-resolution rates (credit/s) from VIDEO_PRICING, or null when none are configured. */
+    byResolution: z.record(z.string(), z.number().nonnegative()).nullable(),
     env: z.literal('VIDEO_PRICING'),
   }),
 });
@@ -155,8 +158,9 @@ export function defineVideoModelInfo(
       provider: { formula: null, rates: null, notes: ['not documented'] },
       internal: {
         unit: 'credit',
-        formula: 'perSec * durationSec',
+        formula: 'perSec(resolution) * durationSec',
         perSec: null,
+        byResolution: null,
         env: 'VIDEO_PRICING',
       },
     },
@@ -175,8 +179,20 @@ export type GenerateVideoInput<TData extends Uint8Array = Uint8Array> = {
   referenceImages: { id: string; mime: string; data: TData }[];
   durationSec: number;
   aspectRatio: AspectRatio;
+  /**
+   * Optional output resolution (e.g. '720p'), chosen by the template, never by the agent.
+   * Missing = provider default. Adapters that cannot set it ignore it.
+   */
+  resolution?: string;
   signal?: AbortSignal;
 };
+
+/** Real cost reported by the provider for one generation (USD). */
+export const ProviderCostSchema = z.object({
+  amount: z.number().finite().nonnegative(),
+  currency: z.literal('USD'),
+});
+export type ProviderCost = z.infer<typeof ProviderCostSchema>;
 
 export type GenerateVideoOutput<TData extends Uint8Array = Uint8Array> = {
   data: TData;
@@ -184,6 +200,8 @@ export type GenerateVideoOutput<TData extends Uint8Array = Uint8Array> = {
   /** Measured with ffprobe when available. */
   durationSec: number | null;
   providerJobId: string | null;
+  /** Real provider cost when the provider reports it; absent/null = unknown (api falls back to the formula). */
+  providerCost?: ProviderCost | null;
 };
 
 export interface VideoProvider<TData extends Uint8Array = Uint8Array> {
@@ -198,11 +216,20 @@ export interface VideoProvider<TData extends Uint8Array = Uint8Array> {
 export const ProviderErrorCode = ['PROVIDER_ERROR', 'TIMEOUT', 'INVALID_PARAMS'] as const;
 export type ProviderErrorCode = (typeof ProviderErrorCode)[number];
 
-/** Pricing entry in env VIDEO_PRICING, keyed by `<provider>:<model>`. */
-export const VideoPricingSchema = z.record(
-  z.string(),
-  z.object({ perSec: z.number().nonnegative() }),
-);
+/**
+ * Pricing entry in env VIDEO_PRICING, keyed by `<provider>:<model>`. `byResolution[resolution]`
+ * wins, otherwise `perSec`; at least one of the two must be present (credit per output second).
+ */
+export const VideoPricingEntrySchema = z
+  .object({
+    perSec: z.number().nonnegative().optional(),
+    byResolution: z.record(z.string().min(1), z.number().nonnegative()).optional(),
+  })
+  .refine((entry) => entry.perSec !== undefined || entry.byResolution !== undefined, {
+    message: 'needs perSec and/or byResolution',
+  });
+export type VideoPricingEntry = z.infer<typeof VideoPricingEntrySchema>;
+export const VideoPricingSchema = z.record(z.string(), VideoPricingEntrySchema);
 export type VideoPricing = z.infer<typeof VideoPricingSchema>;
 
 export function pricingKey(provider: string, model: string): string {
@@ -221,7 +248,12 @@ export function isDurationAllowed(durations: VideoDurations, durationSec: number
  */
 export function checkVideoParams(
   model: VideoModelInfo,
-  params: { durationSec: number; aspectRatio: AspectRatio; refImageCount?: number },
+  params: {
+    durationSec: number;
+    aspectRatio: AspectRatio;
+    resolution?: string;
+    refImageCount?: number;
+  },
 ): string[] {
   const problems: string[] = [];
   if (!model.available) {
@@ -240,6 +272,15 @@ export function checkVideoParams(
   if (!model.aspectRatios.includes(params.aspectRatio)) {
     problems.push(
       `aspectRatio ${params.aspectRatio} not allowed for ${model.provider}/${model.model}`,
+    );
+  }
+  if (
+    params.resolution !== undefined &&
+    model.output.resolutions !== null &&
+    !model.output.resolutions.includes(params.resolution)
+  ) {
+    problems.push(
+      `resolution ${params.resolution} not allowed for ${model.provider}/${model.model} (allowed: ${model.output.resolutions.join(', ')})`,
     );
   }
   if (params.refImageCount !== undefined) {

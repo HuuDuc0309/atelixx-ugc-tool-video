@@ -106,12 +106,19 @@ describe('FakeVideoProvider', () => {
       { referenceImages: [] },
       { model: 'nope' },
       { prompt: '  ' },
+      { resolution: '4k' },
     ];
     for (const c of cases) {
       const err = await catchErr(p.generate(input(c)));
       expect(err.code).toBe('INVALID_PARAMS');
       expect(err.retryable).toBe(false);
     }
+  });
+
+  it('accepts a listed resolution and reports a configured providerCost only', async () => {
+    expect((await new FakeVideoProvider().generate(input({ resolution: '720p' }))).providerCost).toBeUndefined();
+    const withCost = new FakeVideoProvider({ providerCost: { amount: 0.4, currency: 'USD' } });
+    expect((await withCost.generate(input())).providerCost).toEqual({ amount: 0.4, currency: 'USD' });
   });
 
   it('honours abort signal', async () => {

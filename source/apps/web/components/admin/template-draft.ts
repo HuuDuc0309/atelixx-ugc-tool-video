@@ -94,6 +94,7 @@ export function normalizeTemplateDraft(raw: unknown, fallbackSlug: string): Temp
           ? (aspectRatio as AspectRatio)
           : '9:16',
       },
+      ...(str(video.resolution) ? { resolution: str(video.resolution) } : {}),
     },
     agent: { model: str(record(r.agent).model) || null },
     instructionsFile: str(r.instructionsFile, 'instructions.md'),
@@ -275,7 +276,11 @@ export function validateTemplateDraft(
     if (!model.available) {
       push(issues, 'video.model', 'Model video này chưa khả dụng.');
     }
-    for (const problem of checkVideoParams(model, draft.video.params)) {
+    const resolution = draft.video.resolution;
+    for (const problem of checkVideoParams(model, {
+      ...draft.video.params,
+      ...(resolution ? { resolution } : {}),
+    })) {
       // Already reported above as 'Model video này chưa khả dụng.'.
       if (problem.includes(' is not available')) continue;
       if (problem.startsWith('durationSec')) {
@@ -286,6 +291,8 @@ export function validateTemplateDraft(
         );
       } else if (problem.startsWith('aspectRatio')) {
         push(issues, 'video.params.aspectRatio', 'Tỉ lệ khung không hợp lệ cho model này.');
+      } else if (problem.startsWith('resolution')) {
+        push(issues, 'video.resolution', 'Độ phân giải không hợp lệ cho model này.');
       } else {
         push(issues, 'video.params', 'Thông số không hợp lệ cho model này.');
       }

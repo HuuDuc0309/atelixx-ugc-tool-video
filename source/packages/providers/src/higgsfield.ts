@@ -30,6 +30,8 @@ export const HIGGSFIELD_MODEL = WAN_MODEL;
 export { HAPPY_WAN_MODEL };
 export const HIGGSFIELD_API_BASE = 'https://api.higgsfield.ai';
 export const HIGGSFIELD_RESOLUTION = '720p';
+/** Happy Wan default resolution when the template sets none. */
+export const HAPPY_WAN_RESOLUTION = '1080p';
 export const HIGGSFIELD_POLL_INTERVAL_MS = 5_000;
 const REQUEST_TIMEOUT_MS = 60_000;
 const DOWNLOAD_TIMEOUT_MS = 120_000;
@@ -45,7 +47,7 @@ const DESCRIPTORS: readonly HiggsfieldDescriptor[] = [
     buildPayload: (input, imageUrls) => ({
       prompt: input.prompt,
       duration: input.durationSec,
-      resolution: HIGGSFIELD_RESOLUTION,
+      resolution: input.resolution ?? HIGGSFIELD_RESOLUTION,
       aspect_ratio: input.aspectRatio,
       generate_audio: false,
       image_urls: imageUrls,
@@ -56,7 +58,7 @@ const DESCRIPTORS: readonly HiggsfieldDescriptor[] = [
     buildPayload: (input, imageUrls) => ({
       prompt: input.prompt,
       duration: input.durationSec,
-      resolution: '1080p',
+      resolution: input.resolution ?? HAPPY_WAN_RESOLUTION,
       aspect_ratio: input.aspectRatio,
       generate_audio: false,
       mode: 'omni_reference',
@@ -148,6 +150,7 @@ export class HiggsfieldVideoProvider implements VideoProvider {
     const problems = checkVideoParams(info, {
       durationSec: input.durationSec,
       aspectRatio: input.aspectRatio,
+      ...(input.resolution !== undefined ? { resolution: input.resolution } : {}),
       refImageCount: input.referenceImages.length,
     });
     if (input.prompt.trim() === '') problems.push('prompt is empty');

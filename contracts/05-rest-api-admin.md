@@ -65,9 +65,10 @@ type GenerationLogDto = {
   id: string; projectId: string; templateSlug: string; templateVersion: string | null;
   provider: string; model: string; agentModel: string | null;
   masterPrompt: string; referenceImages: { id: string; slot: string; url: string }[];
-  params: { durationSec: number; aspectRatio: string };
+  params: { durationSec: number; aspectRatio: string; resolution?: string };
   status: string; error: { code: string; message: string } | null;
   estimatedCost: number; actualCost: number | null;
+  providerCost?: { amount: number; currency: 'USD' } | null;   // v3, USD, để đối soát
   videoUrl: string | null; createdAt: string; durationMs: number | null;
 };
 ```

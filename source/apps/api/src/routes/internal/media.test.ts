@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   Collections, CreateMediaJobResSchema, GetMediaJobResSchema, ProjectSchema, TemplateSchema,
-  type Generation, type LedgerEntry, type Run,
+  type Generation, type LedgerEntry, type Run, type VideoPricing,
 } from '@ugc/core';
 import { createRepositories } from '@ugc/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -83,7 +83,7 @@ function harness(balance = 100) {
   const logger = { warn: vi.fn(), error: vi.fn(), debug: vi.fn(), info: vi.fn() };
   const config = {
     SERVICE_TOKEN: 'test-token', WEB_ORIGIN: 'http://localhost:3000', RATE_VIDEO_PER_MIN: 100,
-    VIDEO_PRICING: { 'gemini:gemini-omni-1.1-flash': { perSec: 1 } },
+    VIDEO_PRICING: { 'gemini:gemini-omni-1.1-flash': { perSec: 1 } } as VideoPricing,
   };
   let count = 0;
   const incr = vi.fn(async () => ++count);
@@ -198,7 +198,7 @@ describe('internal media jobs', () => {
 
   it('unpriced and unknown models fail before consuming rate or credit', async () => {
     const h = harness();
-    h.config.VIDEO_PRICING = {} as typeof h.config.VIDEO_PRICING;
+    h.config.VIDEO_PRICING = {} as VideoPricing;
     expect((await h.post()).statusCode).toBe(400);
     h.template.video.model = 'unknown';
     expect((await h.post()).statusCode).toBe(400);
@@ -211,6 +211,55 @@ describe('internal media jobs', () => {
     const res = await h.post({ ...h.body, params: { ...h.body.params, durationSec: 5, aspectRatio: '16:9' } });
     expect(res.statusCode).toBe(202);
     expect(h.state.generations[0]).toMatchObject({ model: h.template.video.model, params: { durationSec: 5, aspectRatio: '16:9' }, estimatedCost: 5 });
+  });
+
+  it('prices by the template resolution and stores it in generation.params', async () => {
+    const h = harness();
+    h.template.video.resolution = '720p';
+    h.config.VIDEO_PRICING = {
+      'gemini:gemini-omni-1.1-flash': { perSec: 1, byResolution: { '720p': 3 } },
+    } as VideoPricing;
+    const res = await h.post();
+    expect(res.statusCode).toBe(202);
+    expect(res.json().estimatedCost).toBe(24); // 3 credit/s x 8s, not the perSec fallback
+    expect(h.state.generations[0]).toMatchObject({ params: { durationSec: 8, aspectRatio: '9:16', resolution: '720p' } });
+    expect(h.state.balance).toBe(76);
+  });
+
+  it('falls back to perSec when the resolution has no byResolution price', async () => {
+    const h = harness();
+    h.template.video.resolution = '720p';
+    h.config.VIDEO_PRICING = {
+      'gemini:gemini-omni-1.1-flash': { perSec: 2, byResolution: { '1080p': 9 } },
+    } as VideoPricing;
+    expect((await h.post()).json().estimatedCost).toBe(16);
+  });
+
+  it('400 before rate limit/credit when the resolution has no price and no perSec', async () => {
+    const h = harness();
+    h.template.video.resolution = '720p';
+    h.config.VIDEO_PRICING = {
+      'gemini:gemini-omni-1.1-flash': { byResolution: { '1080p': 9 } },
+    } as VideoPricing;
+    expect((await h.post()).statusCode).toBe(400);
+    expect(h.incr).not.toHaveBeenCalled();
+    expect(h.state).toMatchObject({ balance: 100, generations: [], ledger: [] });
+  });
+
+  it('400 when the template resolution is not supported by the model', async () => {
+    const h = harness();
+    h.template.video.resolution = '1080p'; // gemini catalog lists 720p only
+    const res = await h.post();
+    expect(res.statusCode).toBe(400);
+    expect(JSON.stringify(res.json())).toContain('resolution 1080p');
+    expect(h.incr).not.toHaveBeenCalled();
+    expect(h.state.ledger).toHaveLength(0);
+  });
+
+  it('template without resolution keeps old behaviour (no params.resolution)', async () => {
+    const h = harness();
+    expect((await h.post()).statusCode).toBe(202);
+    expect(h.state.generations[0]!.params).toEqual({ durationSec: 8, aspectRatio: '9:16' });
   });
 
   it('generation insert failure compensates the reserve', async () => {
@@ -244,7 +293,7 @@ describe('internal media jobs', () => {
 
   it('zero-price enqueue failure does not call refund(0)', async () => {
     const h = harness();
-    h.config.VIDEO_PRICING['gemini:gemini-omni-1.1-flash'].perSec = 0;
+    h.config.VIDEO_PRICING['gemini:gemini-omni-1.1-flash'] = { perSec: 0 };
     h.add.mockRejectedValue(new Error('queue unavailable'));
     expect((await h.post()).statusCode).toBe(500);
     expect(h.state.balance).toBe(100);

@@ -23,7 +23,7 @@ import {
 } from './enums.js';
 import { ErrorCodeSchema, ErrorInfoSchema } from './errors.js';
 import { AssistantMessagePayloadSchema, StatusPayloadSchema } from './events.js';
-import { VideoModelInfoSchema } from './provider.js';
+import { ProviderCostSchema, VideoModelInfoSchema } from './provider.js';
 import {
   AgentConfigSchema,
   PublicTemplateDtoSchema,
@@ -429,11 +429,17 @@ export const GenerationLogDtoSchema = z.object({
   agentModel: z.string().nullable(),
   masterPrompt: z.string(),
   referenceImages: z.array(ReferenceImageDtoSchema),
-  params: z.object({ durationSec: z.number().int(), aspectRatio: AspectRatioSchema }),
+  params: z.object({
+    durationSec: z.number().int(),
+    aspectRatio: AspectRatioSchema,
+    resolution: z.string().optional(),
+  }),
   status: GenerationStatusSchema,
   error: ErrorInfoSchema.nullable(),
   estimatedCost: z.number(),
   actualCost: z.number().nullable(),
+  /** Real provider cost (USD) when reported, for reconciliation. */
+  providerCost: ProviderCostSchema.nullable().optional(),
   videoUrl: z.string().nullable(),
   createdAt: z.string(),
   /** finishedAt - startedAt (ms), null if not finished. */

@@ -184,6 +184,79 @@ describe('runMediaVideoJob (offline)', () => {
     }
   });
 
+  describe('provider-reported cost', () => {
+    const reported = (providerCost: unknown) => async () =>
+      ({ data: Buffer.from('mp4'), mime: 'video/mp4', durationSec: 2, providerJobId: 'job-9', providerCost }) as never;
+
+    it('uses providerCost x CREDIT_PER_USD (default 1000) instead of the formula and stores it', async () => {
+      const f = fixture(); f.generate.mockImplementationOnce(reported({ amount: 0.3, currency: 'USD' }));
+      await runMediaVideoJob(f.job, f.deps);
+      expect(f.generation).toMatchObject({ status: 'succeeded', actualCost: 300, providerCost: { amount: 0.3, currency: 'USD' } });
+      expect(f.deps.credit.finalize).toHaveBeenCalledWith(800, 300, expect.objectContaining({ generationId: f.generation._id }));
+      expect(f.ledger).toEqual([{ type: 'reserve', amount: -800 }, { type: 'deduct', amount: 0 }, { type: 'refund', amount: 500 }]);
+    });
+
+    it('honours a custom creditPerUsd and removes float noise', async () => {
+      const f = fixture(); f.generate.mockImplementationOnce(reported({ amount: 0.07, currency: 'USD' }));
+      await runMediaVideoJob(f.job, { ...f.deps, creditPerUsd: 1000 });
+      expect(f.generation.actualCost).toBe(70);
+      const g = fixture(); g.generate.mockImplementationOnce(reported({ amount: 0.1, currency: 'USD' }));
+      await runMediaVideoJob(g.job, { ...g.deps, creditPerUsd: 2000 });
+      expect(g.generation.actualCost).toBe(200);
+    });
+
+    it('falls back to the formula when no cost is reported', async () => {
+      for (const value of [undefined, null]) {
+        const f = fixture(); f.generate.mockImplementationOnce(reported(value));
+        await runMediaVideoJob(f.job, f.deps);
+        expect(f.generation.actualCost).toBe(200);
+        expect(f.generation.providerCost ?? null).toBeNull();
+      }
+    });
+
+    it('ignores a malformed cost (never fails a paid video) and uses the formula', async () => {
+      const f = fixture(); f.generate.mockImplementationOnce(reported({ amount: -5, currency: 'USD' }));
+      await runMediaVideoJob(f.job, f.deps);
+      expect(f.generation).toMatchObject({ status: 'succeeded', actualCost: 200 });
+      expect(f.generation.providerCost ?? null).toBeNull();
+      expect(f.deps.logger.warn).toHaveBeenCalledWith(expect.anything(), 'Ignoring malformed provider cost');
+    });
+
+    it('cost above the reservation still delivers the video, calls the provider once and settles once', async () => {
+      const f = fixture(); f.generate.mockImplementationOnce(reported({ amount: 1.2, currency: 'USD' }));
+      await runMediaVideoJob(f.job, f.deps);
+      expect(f.provider.calls).toBe(0); // generate was stubbed; the spy saw exactly one call
+      expect(f.generate).toHaveBeenCalledTimes(1);
+      expect(f.generation).toMatchObject({ status: 'succeeded', actualCost: 1200, providerCost: { amount: 1.2, currency: 'USD' } });
+      expect(f.deps.credit.finalize).toHaveBeenCalledOnce();
+      expect(f.deps.credit.finalize).toHaveBeenCalledWith(800, 1200, expect.anything());
+      expect(f.deps.credit.refund).not.toHaveBeenCalled();
+      expect(f.deps.repos.generations.markFailed).not.toHaveBeenCalled();
+      expect(f.ledger).toEqual([{ type: 'reserve', amount: -800 }, { type: 'deduct', amount: 0 }]);
+      expect(f.deps.logger.warn).toHaveBeenCalledWith(expect.objectContaining({ estimatedCost: 800, actualCost: 1200 }), expect.stringContaining('exceeds reservation'));
+      expect(f.published.map((e) => e.type)).toEqual(['status', 'artifact.created']);
+    });
+
+    it('settlement failure after a reported cost cannot refund or regenerate', async () => {
+      const f = fixture(); f.generate.mockImplementationOnce(reported({ amount: 1.2, currency: 'USD' }));
+      vi.mocked(f.deps.credit.finalize).mockRejectedValue(new Error('db down'));
+      await expect(runMediaVideoJob(f.job, f.deps)).rejects.toBeInstanceOf(UnrecoverableError);
+      await runMediaVideoJob(f.job, { ...f.deps, attemptsMade: 1 });
+      expect(f.generate).toHaveBeenCalledTimes(1);
+      expect(f.generation.status).toBe('succeeded');
+      expect(f.deps.credit.refund).not.toHaveBeenCalled();
+    });
+  });
+
+  it('passes the generation resolution to the provider and omits it when unset', async () => {
+    const f = fixture(); f.generation.params = { durationSec: 8, aspectRatio: '9:16', resolution: '720p' };
+    await runMediaVideoJob(f.job, f.deps);
+    expect(f.generate.mock.calls[0]?.[0]).toMatchObject({ resolution: '720p' });
+    const g = fixture();
+    await runMediaVideoJob(g.job, g.deps);
+    expect(g.generate.mock.calls[0]?.[0]).not.toHaveProperty('resolution');
+  });
+
   it('storage failure refunds without another paid call', async () => {
     const f = fixture(); vi.mocked(f.deps.storage.putObject).mockRejectedValue(new Error('private endpoint'));
     await expect(runMediaVideoJob(f.job, f.deps)).rejects.toBeInstanceOf(UnrecoverableError);

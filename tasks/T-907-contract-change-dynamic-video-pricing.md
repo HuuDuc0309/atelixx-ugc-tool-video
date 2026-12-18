@@ -4,7 +4,7 @@ title: "Contract-change: giá video động theo độ phân giải + dùng cost
 phase: P1
 track: backend
 type: contract-change
-status: in_progress
+status: review
 assignee: subagent (opus)
 depends_on: [T-906]
 contracts: [00-overview, 01-data-model, 10-video-provider, 11-env-and-compose]
@@ -50,14 +50,31 @@ Mỗi key `<provider>:<model>` nhận một trong hai dạng (hoặc cả hai):
 `contracts/**` (chỉ các file liên quan + README changelog), `env/api.env.example`, `source/packages/core/src/**`, `source/packages/providers/src/{pricing,higgsfield,types,catalog,fake}.ts` (+ test), `source/packages/shared/src/config.ts`, `source/apps/api/src/{services/generations.ts,workers/media-video.ts,routes/admin/**,routes/internal/**}` (+ test), `source/packages/db/**` nếu cần field mới, `source/apps/web/{components/admin/template-editor.tsx,components/admin/agent-settings.tsx,lib/template-draft.ts,lib/mock/**}`.
 
 ## Definition of Done
-- [ ] Contract 00/01/10/11 + changelog mô tả đúng; `CONTRACT_VERSION` = 3.
-- [ ] Tra giá theo resolution + fallback `perSec`; test: có/không có `byResolution`, resolution lạ, thiếu cả hai.
-- [ ] Worker: dùng `providerCost` khi có, fallback công thức khi không; test cả hai nhánh + trường hợp `actualCost > estimatedCost`.
-- [ ] Template/editor chọn được resolution (chỉ khi model có danh sách); validate theo model.
-- [ ] Tương thích ngược: `VIDEO_PRICING` kiểu cũ `{perSec}` và template cũ không có `resolution` vẫn chạy.
-- [ ] build + typecheck + test pass (core, providers, shared, api; web typecheck).
+- [x] Contract 00/01/10/11 (+02, 05) + changelog mô tả đúng; `CONTRACT_VERSION` = 3.
+- [x] Tra giá theo resolution + fallback `perSec`; test: có/không có `byResolution`, resolution lạ, thiếu cả hai.
+- [x] Worker: dùng `providerCost` khi có, fallback công thức khi không; test cả hai nhánh + trường hợp `actualCost > estimatedCost`.
+- [x] Template/editor chọn được resolution (chỉ khi model có danh sách); validate theo model.
+- [x] Tương thích ngược: `VIDEO_PRICING` kiểu cũ `{perSec}` và template cũ không có `resolution` vẫn chạy.
+- [x] build + typecheck + test pass (core, providers, shared, api, db; web typecheck + test components/admin; agent-service typecheck).
 - [ ] Đức duyệt contract-change.
 
 ## Ghi chú
 - Hạn chế: chỉ 1 subagent chạy một lúc; không commit (PM commit); không đụng `CLAUDE.md` và `work_space/.claude/skills/video-prompt-writing/SKILL.md` đang sửa dở.
 - T-908 (adapter Tein MAGI-2) phụ thuộc task này.
+
+## Log (18/12/2026, subagent opus)
+Quyết định triển khai:
+- **Vị trí field**: `template.video.resolution?` (cùng cấp `provider/model/params`, đúng đặc tả), lưu xuống `generation.params.resolution?`. Không thêm vào tool `generate_video` hay `CreateMediaJobReq` (agent không chọn; api đọc từ template).
+- **Tra giá**: `byResolution[resolution] ?? perSec ?? chưa có giá`. Resolution lạ (không có trong `byResolution`) rơi về `perSec`; thiếu cả hai → 400 như cũ. Dùng `Object.hasOwn` tránh key prototype. `VIDEO_PRICING` entry refine "ít nhất 1 trong 2".
+- **Metadata catalog**: `pricing.internal.formula = 'perSec(resolution) * durationSec'`, thêm `byResolution: Record|null` (registry điền từ env). Admin bảng model hiển thị `720p 48 · 1080p 89 · mặc định 89 credit/giây`.
+- **Adapter**: Higgsfield truyền `input.resolution ?? default` (Wan 720p, Happy Wan 1080p — export `HAPPY_WAN_RESOLUTION`) và validate resolution trước upload/submit; Gemini bỏ qua; Fake validate + có option `providerCost` để test.
+- **providerCost -> actualCost**: `actualCost = amount x CREDIT_PER_USD` (env mới, mặc định 1000, `DEFAULT_CREDIT_PER_USD` trong core). **Không làm tròn nguyên** vì `credit.deduct`/`reserve`/balance nhận số lẻ (assertAmount chỉ yêu cầu finite >= 0; công thức fallback cũng ra số lẻ); chỉ làm tròn 6 chữ số thập phân để bỏ nhiễu float (0.07 x 1000 = 70.00000000000001 -> 70, tránh báo "vượt ước tính" giả). `providerCost` sai định dạng (âm/NaN/không phải USD) bị bỏ qua + warn, dùng công thức cũ (không bao giờ làm hỏng video đã trả tiền).
+- **actualCost > estimatedCost**: giữ nguyên hành vi `deduct` hiện có — KHÔNG trừ thêm quá khoản đã reserve (balance không được âm, không thể trừ thêm một cách guarded sau khi đã giao video). Video vẫn giao, provider chỉ gọi 1 lần, không refund. `generation.actualCost` + `generation.providerCost` lưu số thật (không cắt) để đối soát, ledger note ghi `over estimate, not charged`, worker log warn. Hệ quả: chênh lệch do provider tăng giá sau khi reserve là khoản lỗ của hệ thống.
+- **Settlement**: cấu trúc "settlement ngoài catch" giữ nguyên; thêm test provider cost vượt ước tính + finalize lỗi không gọi provider lần 2/không refund.
+- **DB**: `generations.insert` ghi `providerCost: null`; `markSucceeded` nhận/lưu `providerCost`.
+- **Web**: select "Độ phân giải" trong `template-editor.tsx` chỉ hiện khi model khai báo `output.resolutions` (tuỳ chọn "Mặc định của model", đổi model thì giữ nếu hợp lệ, bỏ nếu không); `template-draft.ts` normalize + validate (`video.resolution`); `generation-detail.tsx` hiện resolution + chi phí NCC (USD) nếu có; bảng model admin (`app/admin/agent/agent-settings.tsx`, không phải `components/admin/agent-settings.tsx` như ghi trong phạm vi) hiện giá theo resolution. Không viết test frontend mới.
+- `env/api.env.example`: Happy Wan `perSec:200` (khớp mặc định 1080p) + `byResolution {480p:50,720p:100,1080p:200}`; Wan 3 giữ `perSec:80`; thêm `CREDIT_PER_USD=1000`. `env/api.env` thật PM tự cập nhật.
+Điểm chưa chắc / cần Đức xem:
+- Chưa có adapter nào trả `providerCost` (T-908 Tein sẽ điền) nên nhánh providerCost chỉ được kiểm bằng test unit/fake.
+- Template có `resolution` mà admin đổi sang model khác: editor tự bỏ resolution không hợp lệ, nhưng file template.json sửa tay vẫn bị validate khi lưu (422) / khi tạo job (400).
+- Model có `byResolution` nhưng không `perSec` và template không đặt resolution -> 400 "chưa sẵn sàng" (cố ý, vì không biết mặc định provider).

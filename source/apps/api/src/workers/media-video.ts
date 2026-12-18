@@ -2,6 +2,7 @@ import { buffer } from 'node:stream/consumers';
 import {
   ApiPaths,
   DEFAULT_CREDIT_ACCOUNT_ID,
+  DEFAULT_CREDIT_PER_USD,
   DEFAULT_ERROR_MESSAGES,
   GenerationSchema,
   GenerateVideoToolInputSchema,
@@ -14,12 +15,15 @@ import {
   type ErrorInfo,
   type Generation,
   type MediaVideoJob,
+  type ProviderCost,
   type RunEvent,
 } from '@ugc/core';
 import { toRunEvent, type GenerationsRepo, type Repositories } from '@ugc/db';
 import {
   isProviderError,
+  parseProviderCost,
   ProviderError,
+  providerCostToCredit,
   type GenerateVideoOutput,
   type VideoProbe,
   type VideoProvider,
@@ -78,6 +82,8 @@ export type Deps = {
   /** Wire @ugc/providers.probeVideo; null means ffprobe is unavailable (fail closed). */
   probe(data: Uint8Array): Promise<VideoProbe | null>;
   credit: CreditService;
+  /** env CREDIT_PER_USD: credit per USD when the provider reports its real cost. Default 1000. */
+  creditPerUsd?: number;
   publisher: EventPublisher;
   logger: {
     error(fields: Record<string, unknown>, message: string): void;
@@ -104,6 +110,7 @@ export async function runMediaVideoJob(job: MediaVideoJob, deps: Deps): Promise<
   let output: NonNullable<Generation['output']>;
   let actualCost: number;
   let providerJobId: string | null;
+  let providerCost: ProviderCost | null = null;
 
   try {
     if (attemptsMade >= attempts) throw new ProviderError('Attempt budget exhausted', 'PROVIDER_ERROR', false);
@@ -143,11 +150,22 @@ export async function runMediaVideoJob(job: MediaVideoJob, deps: Deps): Promise<
       durationSec,
       sizeBytes: result.data.length,
     });
-    // Preserve the reservation's unit price even if admin changes pricing while queued.
-    // ffprobe duration can be fractional; estimateCost intentionally only accepts integer requests.
-    actualCost = durationSec === null
-      ? generation.estimatedCost
-      : generation.estimatedCost * (durationSec / generation.params.durationSec);
+    // Real provider cost wins when the adapter reports one (USD x CREDIT_PER_USD, kept fractional:
+    // credit is a double and `deduct` accepts fractions). A malformed report must never fail a
+    // video that is already paid for, so it is dropped and the formula below is used instead.
+    providerCost = parseProviderCost(result.providerCost);
+    if (result.providerCost != null && providerCost === null) {
+      deps.logger.warn({ ...context, providerCost: result.providerCost }, 'Ignoring malformed provider cost');
+    }
+    if (providerCost) {
+      actualCost = providerCostToCredit(providerCost, deps.creditPerUsd ?? DEFAULT_CREDIT_PER_USD);
+    } else {
+      // Fallback: preserve the reservation's unit price even if admin changes pricing while queued.
+      // ffprobe duration can be fractional; estimateCost intentionally only accepts integer requests.
+      actualCost = durationSec === null
+        ? generation.estimatedCost
+        : generation.estimatedCost * (durationSec / generation.params.durationSec);
+    }
     providerJobId = GenerationSchema.shape.providerJobId.parse(result.providerJobId);
     await deps.storage.putObject(output.key, result.data, output.mime);
   } catch (err) {
@@ -173,8 +191,22 @@ export async function runMediaVideoJob(job: MediaVideoJob, deps: Deps): Promise<
 
   // Deliberately outside the provider catch: persistence/credit/event failures MUST NOT
   // trigger another paid provider call, a failed transition, or a full refund after success.
-  const succeeded = await deps.repos.generations.markSucceeded(generationId, { output, actualCost, providerJobId });
+  const succeeded = await deps.repos.generations.markSucceeded(generationId, {
+    output,
+    actualCost,
+    providerJobId,
+    providerCost,
+  });
   if (!succeeded) return;
+  if (actualCost > generation.estimatedCost) {
+    // The video is delivered regardless. credit.deduct never charges beyond the reservation
+    // (balance must not go negative), so the overrun is absorbed; actualCost/providerCost are
+    // stored uncapped and the ledger note records "over estimate" for reconciliation.
+    deps.logger.warn(
+      { ...context, estimatedCost: generation.estimatedCost, actualCost, providerCost },
+      'Generation cost exceeds reservation; charging the reserved amount only',
+    );
+  }
   try {
     await deps.credit.finalize(generation.estimatedCost, actualCost, { accountId, runId: generation.runId, generationId });
     await emit(deps, generation, { type: 'status', payload: statusPayload('video', 'done') });

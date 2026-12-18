@@ -2,7 +2,7 @@
 
 Chỉ **api** dùng (`@ugc/providers`). Key model video chỉ có trong env của api.
 
-## Interface (CONTRACT_VERSION = 2)
+## Interface (CONTRACT_VERSION = 3)
 
 `VideoModelInfo` giữ các field selector cũ (`durations`, `aspectRatios`, `minRefImages`,
 `maxRefImages`) để template hiện tại không vỡ, đồng thời thêm catalog metadata:
@@ -55,7 +55,10 @@ type VideoModelInfo = {
       notes: string[];
     };
     internal: {
-      unit: 'credit'; formula: 'perSec * durationSec'; perSec: number | null; env: 'VIDEO_PRICING';
+      unit: 'credit'; formula: 'perSec(resolution) * durationSec';
+      perSec: number | null;                          // mức mặc định (credit/giây)
+      byResolution: Record<string, number> | null;    // v3: mức theo độ phân giải, null = không cấu hình
+      env: 'VIDEO_PRICING';
     };
   };
   requiredEnv: string[][];       // mỗi inner array là 1 phương án env đầy đủ
@@ -72,8 +75,46 @@ type VideoModelInfo = {
 - `pricing.provider` là giá công khai của nhà cung cấp. `pricing.internal` là credit app, lấy
   `VIDEO_PRICING`; tuyệt đối không trộn hai lớp.
 
-Các type generate/interface/error giữ nguyên contract v1. `listVideoModels()` trả metadata +
-`configured`; `estimateCost()` vẫn là `perSec × durationSec` credit nội bộ.
+`listVideoModels()` trả metadata + `configured`.
+`estimateCost(provider, model, durationSec, pricing?, resolution?)` = `rate(resolution) × durationSec`
+credit nội bộ, với `rate = byResolution[resolution] ?? perSec`; không có rate nào → `400 INVALID_PARAMS`.
+`getPricePerSec`/`hasPricing` nhận thêm `resolution?` cùng quy tắc.
+
+### Generate input/output (v3)
+
+```ts
+type GenerateVideoInput = {
+  model: string; prompt: string;
+  referenceImages: { id: string; mime: string; data: Uint8Array }[];
+  durationSec: number; aspectRatio: AspectRatio;
+  resolution?: string;      // v3: từ template.video.resolution; thiếu = mặc định provider. Adapter không hỗ trợ thì bỏ qua.
+  signal?: AbortSignal;
+};
+type GenerateVideoOutput = {
+  data: Uint8Array; mime: 'video/mp4'; durationSec: number | null; providerJobId: string | null;
+  providerCost?: { amount: number; currency: 'USD' } | null;  // v3: cost thật nếu provider báo; adapter nào chưa có thì bỏ qua/null
+};
+```
+
+- Resolution do **Admin chọn trên template**, không phải agent: tool `generate_video` và
+  `POST /internal/media/jobs` không nhận `resolution`; api đọc từ template, lưu `generation.params.resolution`.
+- Higgsfield: Wan 3 mặc định 720p, Happy Wan mặc định 1080p khi thiếu `resolution`; Gemini bỏ qua (luôn 720p).
+- `checkVideoParams(model, { …, resolution? })` báo lỗi khi `model.output.resolutions` có danh sách mà
+  `resolution` không thuộc danh sách.
+
+### Cost thật của provider → credit cuối (v3)
+
+Worker `media.video` sau khi sinh video xong:
+1. `providerCost` hợp lệ (số hữu hạn ≥ 0, `USD`) → `actualCost = providerCost.amount × CREDIT_PER_USD`
+   (env api, mặc định `1000`), **không làm tròn thành số nguyên** (credit là double, `deduct` nhận số lẻ);
+   chỉ làm tròn 6 chữ số thập phân để bỏ nhiễu float (`0.07 × 1000 → 70`).
+2. Không có / không hợp lệ (bị bỏ qua + warn log, không làm hỏng video đã trả tiền) → fallback công thức cũ:
+   `estimatedCost × durationSec thực / durationSec yêu cầu` (giữ nguyên đơn giá lúc reserve).
+3. `actualCost < estimatedCost` → hoàn phần chênh. `actualCost > estimatedCost` → **vẫn giao video**, khách chỉ bị
+   trừ đúng khoản đã reserve (`deduct` không trừ thêm để balance không âm); `generation.actualCost` và
+   `generation.providerCost` lưu số thật, ledger ghi `over estimate, not charged`, worker log `warn`.
+4. Thứ tự settlement không đổi: `markSucceeded` → `credit.finalize` → emit, **ngoài** `catch` của provider —
+   lỗi lưu/trừ tiền/emit không bao giờ gọi provider lần 2 hay refund sau khi đã có video.
 
 ## Catalog đã xác minh
 
@@ -113,9 +154,18 @@ Nguồn canonical:
 {
   "gemini:gemini-omni-1.1-flash": { "perSec": 100 },
   "higgsfield:alibaba/wan-3.0/reference-to-video": { "perSec": 80 },
-  "higgsfield:alibaba/happy-wan/reference-to-video": { "perSec": 200 }
+  "higgsfield:alibaba/happy-wan/reference-to-video": {
+    "perSec": 200,
+    "byResolution": { "480p": 50, "720p": 100, "1080p": 200 }
+  }
 }
 ```
 
-Model không có internal pricing → không cho gen (`400 INVALID_PARAMS`). MAGI-2 không thêm pricing
+Mỗi key nhận `perSec`, `byResolution` hoặc cả hai (ít nhất một; zod refine). Tra giá:
+`byResolution[resolution]` nếu có → ngược lại `perSec` → không có gì = chưa có giá. Dạng cũ `{ "perSec": n }`
+và template không có `resolution` vẫn chạy như cũ. Với model có `byResolution` mà template không đặt
+`resolution`, `perSec` phải khớp mặc định của provider (Happy Wan: 1080p = 200).
+Gợi ý quy đổi: `credit/giây = USD/giây × CREDIT_PER_USD` (Happy Wan $0.05/$0.10/$0.20 × 1000).
+
+Model không có internal pricing (cho resolution đó) → không cho gen (`400 INVALID_PARAMS`). MAGI-2 không thêm pricing
 nội bộ khi còn catalog-only.
