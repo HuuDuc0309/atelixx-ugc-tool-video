@@ -209,17 +209,44 @@ describe('processAgentRun', () => {
       logger,
       runAgent: async ({ debug }) => {
         expect(debug).toBeDefined();
+        debug!.prompt('system prompt', 'system');
         debug!.prompt('user prompt');
+        debug!.thinking('hmm');
+        debug!.toolCall('Read', { file_path: 'x' }, 'toolu_1');
+        debug!.toolResult('Read', 'body', { toolUseId: 'toolu_1' });
         debug!.assistant('Video của bạn đã sẵn sàng.');
+        debug!.usage({
+          subtype: 'success',
+          isError: false,
+          numTurns: 1,
+          durationMs: 10,
+          durationApiMs: 5,
+          totalCostUsd: 0,
+          stopReason: null,
+          tokens: { input: 1, output: 1, cacheRead: 0, cacheCreation: 0 },
+          modelUsage: {},
+        });
         return { assistantMessage: 'Video của bạn đã sẵn sàng.', agentModel: 'chang-chanh' };
       },
       createMcp: () => ({ mcpServers: {}, allowedTools: [] }),
     });
 
     const kinds = debugEvents.map((e) => (e.payload as { kind: string }).kind);
-    expect(kinds).toContain('prompt');
-    expect(kinds).toContain('assistant');
+    // T-913: the real observer maps every call, in order, with the pairing id.
+    expect(kinds.slice(1, 8)).toEqual([
+      'prompt',
+      'prompt',
+      'thinking',
+      'tool_call',
+      'tool_result',
+      'assistant',
+      'usage',
+    ]);
     expect(kinds).toContain('step');
+    const pair = debugEvents
+      .map((e) => e.payload as { kind: string; toolUseId: string | null })
+      .filter((p) => p.kind === 'tool_call' || p.kind === 'tool_result');
+    expect(pair.map((p) => p.toolUseId)).toEqual(['toolu_1', 'toolu_1']);
     // The final step records the finished run so the screen can stop its spinner.
     expect(debugEvents.at(-1)).toMatchObject({
       type: 'debug',

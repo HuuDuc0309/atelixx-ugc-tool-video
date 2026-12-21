@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEBUG_FIELD_MAX_CHARS } from './constants.js';
+import { DEBUG_FIELD_MAX_CHARS, DEBUG_TRUNCATED_MARK } from './constants.js';
 import { DebugEventKind } from './enums.js';
 import {
   DebugEventPayloadSchema,
@@ -8,7 +8,10 @@ import {
   RunEventType,
   STATUS_MESSAGES,
   debugEventsChannel,
+  DebugSessionInfoSchema,
+  DebugUsageInfoSchema,
   debugJson,
+  truncateDebugText,
   formatSseEvent,
   parseRunEventPayload,
   projectEventsChannel,
@@ -103,7 +106,15 @@ describe('debug events (T-911)', () => {
   it('DebugEventPayloadSchema accepts every kind and defaults name/input/output to null', () => {
     for (const kind of DebugEventKind) {
       const parsed = DebugEventPayloadSchema.parse({ kind, at: base.createdAt });
-      expect(parsed).toEqual({ kind, name: null, input: null, output: null, at: base.createdAt });
+      expect(parsed).toEqual({
+        kind,
+        name: null,
+        input: null,
+        output: null,
+        toolUseId: null,
+        isError: false,
+        at: base.createdAt,
+      });
     }
     expect(
       DebugEventPayloadSchema.safeParse({ kind: 'nope', at: base.createdAt }).success,
@@ -123,12 +134,37 @@ describe('debug events (T-911)', () => {
     expect(debugJson('plain')).toBe('plain');
     expect(debugJson(null)).toBeNull();
     expect(debugJson(undefined)).toBeNull();
-    const long = debugJson('x'.repeat(DEBUG_FIELD_MAX_CHARS + 10), 10);
-    expect(long).toBe(`${'x'.repeat(10)}…`);
+    // Cut text keeps within the cap and ends with the explicit marker (T-913).
+    const long = debugJson('x'.repeat(DEBUG_FIELD_MAX_CHARS + 10), 30)!;
+    expect(long).toHaveLength(30);
+    expect(long.endsWith(DEBUG_TRUNCATED_MARK)).toBe(true);
+    expect(debugJson('x'.repeat(DEBUG_FIELD_MAX_CHARS))).toHaveLength(DEBUG_FIELD_MAX_CHARS);
+    expect(truncateDebugText('short', 100)).toBe('short');
     // A circular object must not throw.
     const circular: Record<string, unknown> = {};
     circular.self = circular;
     expect(typeof debugJson(circular)).toBe('string');
+  });
+
+  it('keeps toolUseId / isError on a tool_result payload (T-913)', () => {
+    const parsed = DebugEventPayloadSchema.parse({
+      kind: 'tool_result',
+      name: 'Read',
+      output: 'file body',
+      toolUseId: 'toolu_01',
+      isError: true,
+      at: base.createdAt,
+    });
+    expect(parsed).toMatchObject({ toolUseId: 'toolu_01', isError: true });
+  });
+
+  it('DebugSessionInfo / DebugUsageInfo parse tolerant JSON with defaults (T-913)', () => {
+    const session = DebugSessionInfoSchema.parse({ model: 'm', tools: ['Read'], mcpServers: [{ name: 'app' }] });
+    expect(session).toMatchObject({ model: 'm', tools: ['Read'], skills: [], stub: false });
+    expect(session.mcpServers).toEqual([{ name: 'app', status: '' }]);
+
+    const usage = DebugUsageInfoSchema.parse({ numTurns: 3, durationMs: 1200, totalCostUsd: 0.0123 });
+    expect(usage).toMatchObject({ numTurns: 3, isError: false, tokens: { input: 0, output: 0 } });
   });
 
   it('debugEventsChannel is separate from the customer project channel', () => {

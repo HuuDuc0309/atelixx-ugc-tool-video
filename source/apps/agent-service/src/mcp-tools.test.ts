@@ -8,6 +8,7 @@ import {
 } from '@ugc/core';
 import { createLogger } from '@ugc/shared/agent';
 import { describe, expect, it, vi } from 'vitest';
+import { createDebugEmitter } from './debug-events.js';
 import type { InternalClient } from './internal-client.js';
 import { APP_ALLOWED_TOOLS, createAppMcp, createAppTools } from './mcp-tools.js';
 import type { JobContext } from './worker.js';
@@ -240,5 +241,49 @@ describe('generate_video', () => {
     const second = (await callGenerateVideo(tools)) as { error: { code: string } };
     expect(second.error.code).toBe('GENERATION_EXISTS');
     expect(created).toHaveLength(1); // no second media job created
+  });
+});
+
+describe('generate_video debug steps (T-913)', () => {
+  it('logs the job once per status change (not per poll) and leaves tool_call/tool_result to the SDK stream', async () => {
+    const statuses: GetMediaJobRes['status'][] = ['queued', 'queued', 'running', 'running', 'succeeded'];
+    let i = 0;
+    const { client, events } = makeClient({
+      getMediaJob: vi.fn(async (): Promise<GetMediaJobRes> => {
+        const status = statuses[Math.min(i++, statuses.length - 1)]!;
+        return {
+          jobId: 'gen1',
+          status,
+          result: status === 'succeeded' ? { videoUrl: '/v', durationSec: 8 } : null,
+          error: null,
+        };
+      }),
+    });
+    const debug = createDebugEmitter(client, { projectId, runId, debug: true }, logger);
+    const tools = createAppTools({
+      client,
+      jobCtx: makeJobCtx(),
+      logger,
+      pollIntervalMs: 1,
+      sleep: async () => {},
+      debug,
+      stub: true,
+    });
+
+    expect((await callGenerateVideo(tools)).ok).toBe(true);
+    await debug.flush();
+
+    const debugPayloads = events
+      .filter((e) => e.type === 'debug')
+      .map((e) => e.payload as { kind: string; name: string | null; output: string | null });
+    expect(debugPayloads.every((p) => p.kind === 'step')).toBe(true);
+    expect(debugPayloads.map((p) => p.name)).toEqual([
+      'media_job_created',
+      'media_job_status',
+      'media_job_status',
+      'media_job_status',
+    ]);
+    expect(debugPayloads.slice(1).map((p) => JSON.parse(p.output!).status)).toEqual(['queued', 'running', 'succeeded']);
+    expect(JSON.parse(debugPayloads[0]!.output!)).toMatchObject({ stub: true, estimatedCost: 800 });
   });
 });

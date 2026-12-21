@@ -76,9 +76,13 @@ export type ProjectsService = {
   createProject(body: unknown): Promise<CreateProjectRes>;
   /**
    * T-911: create + submit an admin debug project. Same submit path as the customer, with
-   * `debug: true` and the reference images copied from the template folder.
+   * `debug: true`. T-913: `uploads` (multipart `images[<slot>]`) are the reference images;
+   * any required slot without an upload falls back to the template folder's sample image.
    */
-  createDebugRun(body: unknown): Promise<{ projectId: string; runId: string }>;
+  createDebugRun(
+    body: unknown,
+    uploads?: SubmissionImageInput[],
+  ): Promise<{ projectId: string; runId: string }>;
   listProjects(query: unknown): Promise<ListProjectsRes>;
   getProject(id: string): Promise<GetProjectRes>;
   submitProject(id: string, submission: SubmissionInput): Promise<SubmitProjectRes>;
@@ -257,48 +261,72 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
 
   // --- T-911: admin debug run ---------------------------------------------------------
 
-  /** Sample images of a template folder, one per declared slot (first allowed file). */
-  async function templateReferenceImages(template: Template): Promise<SubmissionImageInput[]> {
+  /** Sample image of a template folder for one slot (`<slotKey>.(jpg|png|webp)`), or null. */
+  async function templateSampleImage(
+    template: Template,
+    slotKey: string,
+  ): Promise<SubmissionImageInput | null> {
     const files = await workspace.listTemplateFiles(template.slug);
     const extFor = (mime: (typeof ALLOWED_IMAGE_MIME)[number]): string => MIME_TO_EXT[mime];
-    const pick = async (slotKey: string): Promise<SubmissionImageInput | null> => {
-      const file = files.find(
-        (f) =>
-          f.path.startsWith(`${slotKey}.`) &&
-          ALLOWED_IMAGE_MIME.some((mime) => f.path.endsWith(`.${extFor(mime)}`)),
-      );
-      if (!file) return null;
-      const mime = ALLOWED_IMAGE_MIME.find((m) => file.path.endsWith(`.${extFor(m)}`))!;
-      const data = await workspace.readBinary(`templates/${template.slug}/${file.path}`);
-      return { slot: slotKey, mime, data };
-    };
-    const images: SubmissionImageInput[] = [];
+    const file = files.find(
+      (f) =>
+        f.path.startsWith(`${slotKey}.`) &&
+        ALLOWED_IMAGE_MIME.some((mime) => f.path.endsWith(`.${extFor(mime)}`)),
+    );
+    if (!file) return null;
+    const mime = ALLOWED_IMAGE_MIME.find((m) => file.path.endsWith(`.${extFor(m)}`))!;
+    const data = await workspace.readBinary(`templates/${template.slug}/${file.path}`);
+    return { slot: slotKey, mime, data };
+  }
+
+  /**
+   * Reference images of a debug run: every uploaded image as-is, plus the sample image for each
+   * required slot (`min > 0`) that got no upload. A required slot with neither → 400 naming
+   * every missing slot (the admin screen blocks this before sending).
+   */
+  async function debugReferenceImages(
+    template: Template,
+    uploads: SubmissionImageInput[],
+  ): Promise<SubmissionImageInput[]> {
+    const images = [...uploads];
+    const missing: { key: string; label: string }[] = [];
     for (const slot of template.inputSchema.imageSlots) {
       if (slot.min <= 0) continue;
-      const image = await pick(slot.key);
-      if (!image) {
-        throw new AppError(
-          'INVALID_PARAMS',
-          `Mẫu chưa có ảnh mẫu cho ô "${slot.label}". Thêm ảnh vào thư mục mẫu trước khi chạy thử.`,
-          { errors: [`missing sample image templates/${template.slug}/${slot.key}.(jpg|png|webp)`] },
-        );
-      }
-      images.push(image);
+      if (uploads.some((u) => u.slot === slot.key)) continue;
+      const sample = await templateSampleImage(template, slot.key);
+      if (sample) images.push(sample);
+      else missing.push({ key: slot.key, label: slot.label });
+    }
+    if (missing.length > 0) {
+      const labels = missing.map((m) => `"${m.label}"`).join(', ');
+      throw new AppError(
+        'INVALID_PARAMS',
+        `Thiếu ảnh cho ô ${labels}. Tải ảnh lên hoặc thêm ảnh mẫu vào thư mục mẫu trước khi chạy thử.`,
+        {
+          errors: missing.map(
+            (m) => `images.${m.key}: no upload and no sample image templates/${template.slug}/${m.key}.(jpg|png|webp)`,
+          ),
+        },
+      );
     }
     return images;
   }
 
-  async function createDebugRun(body: unknown): Promise<{ projectId: string; runId: string }> {
+  async function createDebugRun(
+    body: unknown,
+    uploads: SubmissionImageInput[] = [],
+  ): Promise<{ projectId: string; runId: string }> {
     const req = CreateDebugRunReqSchema.parse(body ?? {});
     // Disabled templates are still runnable from the admin debug screen (operator's choice).
     const template = await workspace.getTemplate(req.templateSlug);
+    // Resolve the images first: a 400 must not leave an orphan debug project behind.
+    const images = await debugReferenceImages(template, uploads);
     const project = await repos.projects.create({
       title: projectTitle(template.name),
       templateSlug: template.slug,
       templateVersion: await workspace.getTemplateVersion(template.slug),
       debug: true,
     });
-    const images = await templateReferenceImages(template);
     // Keep the marker + the operator's note inside the customer note limit.
     const room = Math.max(0, MAX_NOTE_CHARS - DEBUG_NOTE.length - 1);
     const note = req.note.trim() === '' ? DEBUG_NOTE : `${DEBUG_NOTE} ${req.note.slice(0, room)}`;

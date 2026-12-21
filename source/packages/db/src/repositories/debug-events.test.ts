@@ -63,6 +63,8 @@ describe('debug events repo', () => {
       name: 'mcp__app__generate_video',
       input: null,
       output: '{"ok":true}',
+      toolUseId: 'toolu_1',
+      isError: false,
       at: new Date().toISOString(),
     });
 
@@ -71,7 +73,21 @@ describe('debug events repo', () => {
     expect(DebugEventDocSchema.safeParse(second).success).toBe(true);
 
     const wire = toDebugEvent(second);
-    expect(wire).toMatchObject({ runId, seq: 2, kind: 'tool_result', output: '{"ok":true}' });
+    expect(wire).toMatchObject({
+      runId,
+      seq: 2,
+      kind: 'tool_result',
+      output: '{"ok":true}',
+      toolUseId: 'toolu_1',
+      isError: false,
+    });
+    // A tool_call stored without the T-913 fields reads back as null / false.
+    expect(toDebugEvent(first)).toMatchObject({ toolUseId: null, isError: false });
+    // A legacy row (no fields at all) maps to the same defaults.
+    const legacy = { ...first } as Record<string, unknown>;
+    delete legacy.toolUseId;
+    delete legacy.isError;
+    expect(toDebugEvent(legacy as unknown as typeof first)).toMatchObject({ toolUseId: null, isError: false });
     expect(typeof wire.createdAt).toBe('string');
   });
 

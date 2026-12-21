@@ -321,17 +321,65 @@ export function createMockApi(): ApiClient {
   };
 }
 
-/** A small demo timeline so the /debug screen can be demoed without the api. */
+/** A small demo timeline so the /debug screen can be demoed without the api (T-913 shapes). */
 function mockDebugEvents(runId: string): DebugEventDto[] {
-  const base = new Date().toISOString();
-  const entries: { kind: DebugEventDto['kind']; name: string | null; input: string | null; output: string | null }[] = [
-    { kind: 'prompt', name: null, input: 'Template: Review tại cửa hàng…', output: null },
-    { kind: 'step', name: 'init', input: null, output: '{"tools":["Skill","Read"],"skills":["video-prompt-writing"]}' },
-    { kind: 'file', name: 'video-prompt-writing', input: null, output: '{"tool":"Skill"}' },
-    { kind: 'tool_call', name: 'mcp__app__generate_video', input: '{"prompt":"Vertical UGC…"}', output: null },
-    { kind: 'step', name: 'media_job_status', input: null, output: '{"status":"succeeded"}' },
-    { kind: 'tool_result', name: 'mcp__app__generate_video', input: null, output: '{"ok":true,"videoUrl":"/api/projects/p/video"}' },
-    { kind: 'assistant', name: null, input: null, output: 'Video của bạn đã sẵn sàng.' },
+  const start = Date.now();
+  type Entry = Pick<DebugEventDto, 'kind'> & Partial<Omit<DebugEventDto, 'kind'>>;
+  const entries: Entry[] = [
+    { kind: 'step', name: 'run_started', output: '{"agentModel":"chang-chanh","stub":true}' },
+    { kind: 'prompt', name: 'system', input: 'You are the master-prompt engine for the video model…' },
+    { kind: 'prompt', name: 'user', input: 'Template: Review tại cửa hàng (counter-promo)\nThông tin khách:\n- Tên cửa hàng: Shop A' },
+    {
+      kind: 'session',
+      name: 'init',
+      output: JSON.stringify({
+        model: 'chang-chanh',
+        cwd: '/workspace',
+        tools: ['Skill', 'Read', 'Glob', 'Grep', 'mcp__app__generate_video'],
+        skills: ['video-prompt-writing'],
+        mcpServers: [{ name: 'app', status: 'connected' }],
+        permissionMode: 'dontAsk',
+        claudeCodeVersion: '2.1.0',
+        stub: true,
+      }),
+    },
+    { kind: 'thinking', output: 'I need the template instructions first, then write one prompt.' },
+    { kind: 'tool_call', name: 'Read', input: '{"file_path":"templates/counter-promo/instructions.md"}', toolUseId: 'toolu_mock_1' },
+    { kind: 'tool_result', name: 'Read', output: '# Hướng dẫn\nQuay cảnh nhân viên giới thiệu sản phẩm…', toolUseId: 'toolu_mock_1' },
+    { kind: 'assistant', output: 'Writing the master prompt now.' },
+    { kind: 'tool_call', name: 'mcp__app__generate_video', input: '{"prompt":"Vertical UGC…","referenceImageIds":["img-1"]}', toolUseId: 'toolu_mock_2' },
+    { kind: 'step', name: 'media_job_created', output: '{"jobId":"gen1","estimatedCost":0,"stub":true}' },
+    { kind: 'step', name: 'media_job_status', output: '{"jobId":"gen1","status":"succeeded","stub":true}' },
+    { kind: 'tool_result', name: 'mcp__app__generate_video', output: '{"ok":true,"videoUrl":"/api/projects/p/video","durationSec":8}', toolUseId: 'toolu_mock_2' },
+    { kind: 'assistant', output: 'Video của bạn đã sẵn sàng.' },
+    {
+      kind: 'usage',
+      name: 'result',
+      output: JSON.stringify({
+        subtype: 'success',
+        isError: false,
+        numTurns: 3,
+        durationMs: 8400,
+        durationApiMs: 7600,
+        totalCostUsd: 0.0123,
+        stopReason: 'end_turn',
+        tokens: { input: 5200, output: 640, cacheRead: 1200, cacheCreation: 300 },
+        modelUsage: {},
+      }),
+    },
+    { kind: 'step', name: 'run_finished', output: '{"status":"completed"}' },
   ];
-  return entries.map((entry, i) => ({ id: `${runId}-${i}`, projectId: 'mock', runId, seq: i + 1, ...entry, createdAt: base }));
+  return entries.map((entry, i) => ({
+    id: `${runId}-${i}`,
+    projectId: 'mock',
+    runId,
+    seq: i + 1,
+    name: null,
+    input: null,
+    output: null,
+    toolUseId: null,
+    isError: false,
+    createdAt: new Date(start + i * 400).toISOString(),
+    ...entry,
+  }));
 }

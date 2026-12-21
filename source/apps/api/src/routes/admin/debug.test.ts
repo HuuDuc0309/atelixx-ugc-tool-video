@@ -72,7 +72,16 @@ type State = {
   projects: Project[];
   runs: Run[];
   generations: Generation[];
-  debugEvents: { projectId: string; runId: string; kind: string; name: string | null }[];
+  debugEvents: {
+    projectId: string;
+    runId: string;
+    kind: string;
+    name: string | null;
+    input?: string | null;
+    output?: string | null;
+    toolUseId?: string | null;
+    isError?: boolean;
+  }[];
   publishes: { channel: string; payload: Record<string, unknown> }[];
   repos: Record<string, unknown>;
   storage: Record<string, unknown>;
@@ -183,7 +192,7 @@ function createState(): State {
   };
 
   const debugEvents = {
-    async insert(input: { projectId: string; runId: string; kind: string; name: string | null }) {
+    async insert(input: State['debugEvents'][number]) {
       state.debugEvents.push(input);
       return { _id: newId(), ...input, seq: state.debugEvents.length, at: new Date(), createdAt: new Date() };
     },
@@ -194,8 +203,10 @@ function createState(): State {
           _id: `d${i}`,
           ...e,
           seq: i + 1,
-          input: null,
-          output: null,
+          input: e.input ?? null,
+          output: e.output ?? null,
+          toolUseId: e.toolUseId ?? null,
+          isError: e.isError === true,
           at: new Date(),
           createdAt: new Date(),
         }));
@@ -402,6 +413,148 @@ describe('POST /api/admin/debug/runs', () => {
   });
 });
 
+// --- multipart (T-913) ----------------------------------------------------------------
+
+const BOUNDARY = '----ugc-debug-run-boundary';
+
+function multipartBody(
+  fields: Record<string, string>,
+  files: { name: string; filename: string; type: string; data: Buffer }[] = [],
+): Buffer {
+  const parts: Buffer[] = [];
+  for (const [name, value] of Object.entries(fields)) {
+    parts.push(
+      Buffer.from(`--${BOUNDARY}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`),
+    );
+  }
+  for (const file of files) {
+    parts.push(
+      Buffer.from(
+        `--${BOUNDARY}\r\nContent-Disposition: form-data; name="${file.name}"; filename="${file.filename}"\r\nContent-Type: ${file.type}\r\n\r\n`,
+      ),
+      file.data,
+      Buffer.from('\r\n'),
+    );
+  }
+  parts.push(Buffer.from(`--${BOUNDARY}--\r\n`));
+  return Buffer.concat(parts);
+}
+
+const multipartHeaders = { 'content-type': `multipart/form-data; boundary=${BOUNDARY}` };
+const UPLOADED_IMAGE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 9, 9, 9]);
+
+describe('POST /api/admin/debug/runs (multipart, T-913)', () => {
+  const fields = {
+    templateSlug: 'counter-promo',
+    inputValues: JSON.stringify({ storeName: 'Shop A' }),
+    note: 'thử upload',
+    stub: 'true',
+  };
+
+  it('uses the uploaded image of a slot instead of the sample file', async () => {
+    const state = createState();
+    const app = makeApp(state);
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/admin/debug/runs',
+      headers: multipartHeaders,
+      payload: multipartBody(fields, [
+        { name: 'images[product]', filename: 'mine.png', type: 'image/png', data: UPLOADED_IMAGE },
+      ]),
+    });
+    expect(res.statusCode).toBe(201);
+    const project = state.projects.find((p) => p._id === res.json().projectId)!;
+    expect(project).toMatchObject({ debug: true, stub: true, status: 'running' });
+    // The upload, not the jpg sample from the template folder.
+    expect(project.referenceImages).toHaveLength(1);
+    expect(project.referenceImages[0]).toMatchObject({ slot: 'product', mime: 'image/png', size: UPLOADED_IMAGE.length });
+    expect(project.note).toContain('[debug-run]');
+    expect(project.note).toContain('thử upload');
+    expect(project.inputValues).toEqual({ storeName: 'Shop A' });
+  });
+
+  it('falls back to the sample image when the slot has no upload', async () => {
+    const state = createState();
+    const app = makeApp(state);
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/admin/debug/runs',
+      headers: multipartHeaders,
+      payload: multipartBody({ ...fields, stub: 'false' }),
+    });
+    expect(res.statusCode).toBe(201);
+    const project = state.projects.find((p) => p._id === res.json().projectId)!;
+    expect(project.referenceImages[0]).toMatchObject({ slot: 'product', mime: 'image/jpeg' });
+    expect(project.stub).toBe(false);
+  });
+
+  it('400 naming the missing slot when there is no upload and no sample (no project left behind)', async () => {
+    const state = createState();
+    const app = makeApp(state);
+    const dir = join(workSpaceRoot, 'templates', 'counter-promo');
+    const backup = await (await import('node:fs/promises')).readFile(join(dir, 'product.jpg'));
+    await rm(join(dir, 'product.jpg'));
+    try {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/admin/debug/runs',
+        headers: multipartHeaders,
+        payload: multipartBody(fields),
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error.message).toContain('Ảnh sản phẩm');
+      expect(state.projects).toHaveLength(0);
+    } finally {
+      await writeFile(join(dir, 'product.jpg'), backup);
+    }
+  });
+
+  it('400 for a file part that is not images[<slot>] and for a non-image upload', async () => {
+    const state = createState();
+    const app = makeApp(state);
+    const stray = await app.inject({
+      method: 'POST',
+      url: '/api/admin/debug/runs',
+      headers: multipartHeaders,
+      payload: multipartBody(fields, [
+        { name: 'file', filename: 'x.png', type: 'image/png', data: UPLOADED_IMAGE },
+      ]),
+    });
+    expect(stray.statusCode).toBe(400);
+
+    const notImage = await app.inject({
+      method: 'POST',
+      url: '/api/admin/debug/runs',
+      headers: multipartHeaders,
+      payload: multipartBody(fields, [
+        { name: 'images[product]', filename: 'x.pdf', type: 'application/pdf', data: UPLOADED_IMAGE },
+      ]),
+    });
+    expect(notImage.statusCode).toBe(400);
+  });
+
+  it('accepts more files than the app-wide multipart cap (several slots)', async () => {
+    const state = createState();
+    const app = makeApp(state);
+    // 3 uploads for a slot with max 3 (+ nothing else): still under the cap, proves the
+    // per-request override does not break the normal path; 4 → slot max error from submit.
+    const files = Array.from({ length: 4 }, (_, i) => ({
+      name: 'images[product]',
+      filename: `p${i}.png`,
+      type: 'image/png',
+      data: UPLOADED_IMAGE,
+    }));
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/admin/debug/runs',
+      headers: multipartHeaders,
+      payload: multipartBody(fields, files),
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.code).toBe('INVALID_PARAMS');
+  });
+});
+
 describe('debug project stays invisible to the customer API', () => {
   it('GET /api/projects hides it, GET /api/projects/:id, video and images answer 404', async () => {
     const state = createState();
@@ -489,6 +642,31 @@ describe('debug timeline', () => {
     expect(listed.statusCode).toBe(200);
     const body = ListDebugEventsResSchema.parse(listed.json());
     expect(body.events[0]).toMatchObject({ kind: 'tool_call', name: 'mcp__app__generate_video' });
+
+    // T-913: pairing id + error flag survive the round trip (stored, listed).
+    await app.inject({
+      method: 'POST',
+      url: '/internal/events',
+      headers: auth,
+      payload: {
+        projectId: created.projectId,
+        runId: created.runId,
+        type: 'debug',
+        payload: {
+          kind: 'tool_result',
+          name: 'Read',
+          output: 'x'.repeat(60_000),
+          toolUseId: 'toolu_42',
+          isError: true,
+          at: new Date().toISOString(),
+        },
+      },
+    });
+    const again = ListDebugEventsResSchema.parse(
+      (await app.inject({ method: 'GET', url: `/api/admin/debug/runs/${created.runId}/events` })).json(),
+    );
+    expect(again.events.at(-1)).toMatchObject({ kind: 'tool_result', toolUseId: 'toolu_42', isError: true });
+    expect(again.events.at(-1)!.output).toHaveLength(60_000);
 
     const status = await app.inject({ method: 'GET', url: `/api/admin/debug/runs/${created.runId}` });
     expect(status.statusCode).toBe(200);

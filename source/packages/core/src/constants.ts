@@ -2,7 +2,7 @@
 // Values are defaults; apps may override some via env (see contracts/11) — env may only
 // tighten limits, core schemas use these defaults as the hard upper bound.
 
-export const CONTRACT_VERSION = 5;
+export const CONTRACT_VERSION = 6;
 
 // --- Limits (00-glossary) ---
 export const MAX_PROMPT_CHARS = 4000;
@@ -17,8 +17,14 @@ export const ALLOWED_PREVIEW_MIME = ['video/mp4', 'video/webm'] as const;
 export type PreviewMime = (typeof ALLOWED_PREVIEW_MIME)[number];
 export const MEDIA_POLL_INTERVAL_MS = 2000;
 export const MEDIA_JOB_TIMEOUT_MS = 900_000;
-/** Max characters kept per debug-event input/output field (contracts/09, T-911). */
-export const DEBUG_FIELD_MAX_CHARS = 4096;
+/** Max characters kept per debug-event input/output field (contracts/09, T-911; 4 KB → 64 KB in T-913). */
+export const DEBUG_FIELD_MAX_CHARS = 65_536;
+/** Max total characters (input + output) of one debug run's timeline (T-913). Over it → marker, rest dropped. */
+export const DEBUG_RUN_MAX_CHARS = 2_000_000;
+/** Max debug events per run (T-913); also the read cap of the timeline endpoint. */
+export const DEBUG_RUN_MAX_EVENTS = 1_500;
+/** Appended to any debug text cut by a cap, so a truncated log is never mistaken for a full one (T-913). */
+export const DEBUG_TRUNCATED_MARK = '…[truncated]';
 /** Project note identifying an admin debug run (T-911). */
 export const PROJECT_DEBUG_NOTE = '[debug-run]';
 export const SSE_HEARTBEAT_MS = 15_000;

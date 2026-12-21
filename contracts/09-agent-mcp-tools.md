@@ -34,21 +34,28 @@ query({
 - Không dùng `resume` (mỗi project 1 lượt).
 - Tên option phải đối chiếu lại với version SDK cài thực tế (T-020 ghi vào `source/apps/agent-service/SDK_NOTES.md`). Nếu SDK đổi tên → sửa wrapper, **không** đổi hành vi.
 
-## Debug events (v5, T-911)
+## Debug events (v5 T-911, mở rộng v6 T-913)
 
-Khi `ctx.project.debug === true` (lượt chạy thử admin), agent-service phát thêm **debug event** qua `POST /internal/events type: 'debug'`:
+Khi `ctx.project.debug === true` (lượt chạy thử admin), agent-service phát thêm **debug event** qua `POST /internal/events type: 'debug'`. Mục đích: admin đọc được toàn bộ phiên (agent đọc gì → nghĩ gì → gọi tool gì → viết prompt gì → video ra sao).
 
-| kind | Nguồn | Nội dung |
-|---|---|---|
-| `prompt` | worker trước `query()` | user prompt đã build từ ctx |
-| `step` | worker / MCP tools | `run_started`, `init` (tools/skills/model), `result`, `media_job_created`, `media_job_status`, `run_finished` |
-| `assistant` | SDK stream (block `text` của assistant) | tin nhắn của agent |
-| `tool_call` | SDK stream (`tool_use`: `Read`, `Glob`, `Grep`, `Skill`, MCP tools) + wrap handler MCP | tên tool + args |
-| `tool_result` | SDK stream (user block `tool_result`) / wrap handler MCP | kết quả tool |
-| `file` | SDK stream (`tool_use` đọc file/skill) | path file hoặc tên skill |
-| `error` | MCP tool lỗi / SDK result lỗi / run lỗi | output lỗi |
+| kind | Nguồn | `name` | `input` | `output` |
+|---|---|---|---|---|
+| `prompt` | SDK wrapper trước `query()` | `system` \| `user` (null = user, event v5) | toàn văn prompt | — |
+| `session` (v6) | SDK `system/init` | `init` | — | JSON `DebugSessionInfo`: `model, cwd, tools[], skills[], mcpServers[{name,status}], permissionMode, claudeCodeVersion, stub` |
+| `assistant` | SDK stream (block `text`) — **mọi** đoạn, không chỉ đoạn cuối | — | — | text |
+| `thinking` (v6) | SDK stream (block `thinking` / `redacted_thinking`) | — | — | text (chỉ khi model/router có phát) |
+| `tool_call` | SDK stream (`tool_use` của `Read`/`Glob`/`Grep`/`Skill`/MCP) | tên tool | args JSON đầy đủ | — |
+| `tool_result` | SDK stream (user block `tool_result`) | tên tool (tra theo `tool_use_id`) | — | nội dung đã flatten thành text (block `text` nối bằng `\n`, ảnh → `[image]`) |
+| `file` | SDK stream (`Read`/`Glob`/`Grep`/`Skill`) | path / skill | — | `{"tool": ...}` (trùng thông tin `tool_call`, UI v6 bỏ qua) |
+| `step` | worker / MCP tools | `run_started`, `query`, `media_job_created`, `media_job_status`, `run_finished`, `debug_truncated`… | — | JSON chi tiết |
+| `usage` (v6) | SDK `result` (cả thành công lẫn lỗi) | `result` | — | JSON `DebugUsageInfo`: `subtype, isError, numTurns, durationMs, durationApiMs, totalCostUsd, stopReason, tokens{input,output,cacheRead,cacheCreation}, modelUsage{model→{inputTokens,outputTokens,cacheReadInputTokens,cacheCreationInputTokens,costUSD}}` |
+| `error` | SDK result lỗi / query ném lỗi / run lỗi | nơi lỗi | — | JSON/text lỗi |
 
-- `input`/`output` là JSON string đã cắt ≤ `DEBUG_FIELD_MAX_CHARS` (4096). `name` là tên tool/skill/file/step.
+- **Ghép cặp (v6):** payload thêm `toolUseId` (id `tool_use` của SDK). `tool_call` và `tool_result` cùng `toolUseId` → UI gộp thành 1 khối. Payload thêm `isError` (mặc định `false`): `tool_result` lỗi = `is_error` của SDK **hoặc** (tool MCP `mcp__*`) output là JSON có `error` mà không có `ok:true` (tool `app` không bao giờ throw). Event v5 không có 2 field này → đọc là `null`/`false`; UI ghép FIFO theo `name`.
+- **Nguồn duy nhất cho tool_call/tool_result (v6):** SDK stream. Handler MCP **không** phát lại `tool_call`/`tool_result` (tránh trùng, không có id); chỉ phát `step`: `media_job_created {jobId, estimatedCost, stub}`, `media_job_status {jobId, status, stub, error?, durationSec?}` (**mỗi lần đổi trạng thái**, không phải mỗi lần poll), `get_project_context_failed`.
+- **Thứ tự:** agent-service gửi event **tuần tự** (hàng đợi trong emitter, mỗi event chờ event trước xong) nên `seq` khớp thứ tự thật.
+- **Trần kích thước (v6):** `DEBUG_FIELD_MAX_CHARS = 65 536` ký tự / field (`input`, `output`); `DEBUG_RUN_MAX_CHARS = 2 000 000` tổng ký tự / run; `DEBUG_RUN_MAX_EVENTS = 1 500` event / run. Field vượt trần bị cắt và **kết thúc bằng `…[truncated]`** (`DEBUG_TRUNCATED_MARK`, độ dài sau cắt ≤ trần). Hết ngân sách run: event thường bị bỏ, **một** step `debug_truncated` báo "log dừng có chủ đích"; `usage`, `error`, `session`, `run_started`, `run_finished` vẫn được gửi (field cắt còn ≤ 2 000 ký tự, tối đa +50 event sau trần). Api validate từng field (zod `max(DEBUG_FIELD_MAX_CHARS)`); trần tổng do agent-service giữ. `GET .../events` trả tối đa `DEBUG_RUN_MAX_EVENTS + 100` event.
+- **Thinking:** mặc định **không đổi option SDK** — thinking chỉ hiện khi model/router tự phát block `thinking`. Muốn ép hiện (chỉ lượt debug): đặt env agent-service `AGENT_DEBUG_THINKING=on` (adaptive, `display: 'summarized'`) hoặc `=<số token>` (enabled + budget); tắt mặc định vì model/router không hỗ trợ có thể từ chối tham số. Run thật của khách **không bao giờ** nhận option này và không phát event debug.
 - Chỉ ghi collection `debug_events` (seq theo run) + publish Redis `debug:<runId>` — **không** đụng `run_events`/`project:<id>`, khách không bao giờ thấy.
 - Emit thất bại chỉ log warn, không phá run. Run thường (`debug: false`) không emit gì (emitter là no-op).
 - `generate_video` đọc `ctx.project.stub` và truyền `stub` vào `POST /internal/media/jobs` — api chỉ chấp nhận khi project debug.

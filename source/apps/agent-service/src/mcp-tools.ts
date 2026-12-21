@@ -110,16 +110,16 @@ export function createAppTools(params: CreateAppMcpServerParams): {
     TOOL_GET_PROJECT_CONTEXT,
     'Read the current project context (template, customer inputs, reference images, instructions, rules). Use it only if you need to re-check the input.',
     GetProjectContextInputShape,
-    async (args) => {
-      params.debug?.toolCall(TOOL_GET_PROJECT_CONTEXT, args);
+    async () => {
+      // T-913: the SDK stream already records this call + its result (paired by tool_use id),
+      // so the handler only logs a failure.
       try {
         const ctx: ProjectContextDto = await client.getContext(jobCtx.projectId);
-        params.debug?.toolResult(TOOL_GET_PROJECT_CONTEXT, ctx);
         return textResult(ctx);
       } catch (err) {
         log.warn({ err }, 'get_project_context failed');
         const error = toToolError(err);
-        params.debug?.toolResult(TOOL_GET_PROJECT_CONTEXT, { error }, true);
+        params.debug?.step('get_project_context_failed', { error });
         return textResult({ error });
       }
     },
@@ -130,13 +130,9 @@ export function createAppTools(params: CreateAppMcpServerParams): {
     'Create the video for this project from ONE English master prompt and the chosen reference image ids. Call this exactly once. Returns { ok, videoUrl, durationSec } or { error }.',
     GenerateVideoToolInputShape,
     async (input: GenerateVideoToolInput) => {
-      params.debug?.toolCall(TOOL_GENERATE_VIDEO, input);
+      // T-913: tool_use / tool_result come from the SDK stream (paired by tool_use id); this
+      // handler only adds the media-job steps below.
       const output = await runGenerateVideo(input);
-      params.debug?.toolResult(
-        TOOL_GENERATE_VIDEO,
-        output,
-        !('ok' in output),
-      );
       const parsed = GenerateVideoToolOutputSchema.safeParse(output);
       return textResult(parsed.success ? parsed.data : output);
     },
@@ -185,7 +181,7 @@ export function createAppTools(params: CreateAppMcpServerParams): {
       });
       jobId = res.jobId;
       jobCtx.generation.mediaJobId = jobId;
-      params.debug?.step('media_job_created', { jobId, estimatedCost: res.estimatedCost });
+      params.debug?.step('media_job_created', { jobId, estimatedCost: res.estimatedCost, stub });
     } catch (err) {
       const error = toToolError(err);
       jobCtx.generation.error = { code: error.code, message: error.message };
@@ -195,6 +191,7 @@ export function createAppTools(params: CreateAppMcpServerParams): {
 
     // 3. Poll until terminal or the timeout budget runs out.
     const deadline = now() + jobTimeoutMs;
+    let lastReportedStatus: string | null = null;
     for (;;) {
       let job;
       try {
@@ -207,7 +204,17 @@ export function createAppTools(params: CreateAppMcpServerParams): {
       }
 
       jobCtx.generation.status = job.status;
-      params.debug?.step('media_job_status', { jobId, status: job.status });
+      // One step per status change (not per poll): a 15 min job would otherwise log ~450 steps.
+      if (job.status !== lastReportedStatus) {
+        lastReportedStatus = job.status;
+        params.debug?.step('media_job_status', {
+          jobId,
+          status: job.status,
+          stub,
+          ...(job.status === 'failed' && job.error ? { error: job.error } : {}),
+          ...(job.status === 'succeeded' ? { durationSec: job.result?.durationSec ?? null } : {}),
+        });
+      }
       if (job.status === 'succeeded') {
         const videoUrl = job.result?.videoUrl ?? '';
         return { ok: true, videoUrl, durationSec: job.result?.durationSec ?? null };

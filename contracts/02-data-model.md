@@ -69,11 +69,13 @@ Index: `{ runId: 1 }` **unique**, `{ projectId: 1 }`, `{ templateSlug: 1, model:
 ```
 Index: `{ projectId: 1, seq: 1 }` **unique**.
 
-### `debug_events` (v5, T-911)
+### `debug_events` (v5, T-911; v6, T-913)
 ```ts
 { _id: string; projectId: string; runId: string; seq: number;
-  kind: 'prompt'|'assistant'|'tool_call'|'tool_result'|'file'|'step'|'error';
-  name: string | null; input: string | null; output: string | null;   // JSON đã cắt ≤ 4 KB
+  kind: 'prompt'|'assistant'|'thinking'|'tool_call'|'tool_result'|'file'|'step'|'error'|'session'|'usage';
+  name: string | null; input: string | null; output: string | null;   // đã cắt ≤ 64 KB/field (v6; v5 là 4 KB)
+  toolUseId: string | null;   // v6: ghép tool_call ↔ tool_result (row cũ không có → đọc là null)
+  isError: boolean;           // v6: tool_result lỗi (row cũ → false)
   at: Date; createdAt: Date }
 ```
 Index: `{ runId: 1, seq: 1 }` **unique**. Chỉ đọc bởi admin; khách không bao giờ thấy.

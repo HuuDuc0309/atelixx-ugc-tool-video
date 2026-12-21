@@ -2,22 +2,82 @@
 // (no-op in M1, the real guard in M3+). Nothing here is reachable from the public API.
 //
 //   POST /debug/runs                 create + submit a debug project → { projectId, runId }
+//                                    (JSON body, or multipart/form-data with images[<slot>] files — T-913)
 //   GET  /debug/runs/:runId          project/run/generation status
 //   GET  /debug/runs/:runId/events   stored timeline
 //   GET  /debug/runs/:runId/stream   SSE timeline (replay then live)
-import type { DebugEvent } from '@ugc/core';
+import { AppError, MAX_IMAGE_BYTES, parseSubmitImageFieldName, type DebugEvent } from '@ugc/core';
 import type { Storage } from '@ugc/shared';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AdminDebugService } from '../../services/admin-debug.js';
+import type { SubmissionImageInput } from '../../services/projects.js';
 import { sendStorageObject } from '../public/media.js';
 
-/** Same write surface as the customer SSE (contract 08), bounded for slow admin clients. */
-const MAX_PENDING_BYTES = 1024 * 1024;
+/**
+ * Same write surface as the customer SSE (contract 08), bounded for slow admin clients.
+ * T-913: a full timeline replay can be ~2 MB (DEBUG_RUN_MAX_CHARS), written in one go on
+ * connect, so the bound is far above the customer stream's 1 MB.
+ */
+const MAX_PENDING_BYTES = 16 * 1024 * 1024;
+/** Per-request multipart cap: the app-wide limit (8 files) is too low for a template with several slots. */
+const MAX_DEBUG_FILES = 24;
 const HEARTBEAT_FRAME = ': ping\n\n';
 const HEARTBEAT_MS = 15_000;
 
 function sseFrame(event: DebugEvent): string {
   return `id: ${event.seq}\nevent: debug\ndata: ${JSON.stringify(event)}\n\n`;
+}
+
+function badBody(message: string, error: string): AppError {
+  return new AppError('INVALID_PARAMS', message, { errors: [error] });
+}
+
+/**
+ * multipart/form-data body of POST /debug/runs (T-913): text parts `templateSlug`,
+ * `inputValues` (JSON string), `note`, `stub` ("true"/"false") + `images[<slotKey>]` files.
+ * Returns the same shape as the JSON body plus the uploaded images.
+ */
+export async function readDebugRunMultipart(
+  req: FastifyRequest,
+): Promise<{ body: Record<string, unknown>; images: SubmissionImageInput[] }> {
+  const body: Record<string, unknown> = {};
+  const images: SubmissionImageInput[] = [];
+  for await (const part of req.parts({ limits: { files: MAX_DEBUG_FILES, fileSize: MAX_IMAGE_BYTES } })) {
+    if (part.type === 'file') {
+      const slot = parseSubmitImageFieldName(part.fieldname);
+      if (slot === null) {
+        throw badBody('Ảnh không đúng mục yêu cầu.', `unexpected file part "${part.fieldname}"`);
+      }
+      // Drain every stream: an unread part stalls the parser.
+      const data = await part.toBuffer();
+      if (part.file.truncated || data.length > MAX_IMAGE_BYTES) {
+        throw badBody('Mỗi ảnh tối đa 10 MB.', `images[${slot}]: ${part.filename} is too large`);
+      }
+      images.push({ slot, mime: part.mimetype, data });
+      continue;
+    }
+    const value = String(part.value ?? '');
+    switch (part.fieldname) {
+      case 'templateSlug':
+      case 'note':
+        body[part.fieldname] = value;
+        break;
+      case 'stub':
+        body.stub = value === 'true' || value === '1';
+        break;
+      case 'inputValues':
+        try {
+          body.inputValues = JSON.parse(value === '' ? '{}' : value);
+        } catch {
+          throw badBody('Dữ liệu gửi lên chưa đúng định dạng.', 'inputValues: not valid JSON');
+        }
+        break;
+      default:
+        // Unknown text parts are ignored (forward compatibility).
+        break;
+    }
+  }
+  return { body, images };
 }
 
 export function registerDebugRoutes(
@@ -31,8 +91,12 @@ export function registerDebugRoutes(
   const { storage, logger } = deps;
 
   app.post('/debug/runs', async (req, reply) => {
-    const result = await debug.createRun(req.body);
-    return reply.status(201).send(result);
+    if (req.isMultipart()) {
+      const { body, images } = await readDebugRunMultipart(req);
+      return reply.status(201).send(await debug.createRun(body, images));
+    }
+    // JSON branch (scripts/tests): reference images come from the template's sample files.
+    return reply.status(201).send(await debug.createRun(req.body));
   });
 
   app.get('/debug/runs/:runId', async (req) => {

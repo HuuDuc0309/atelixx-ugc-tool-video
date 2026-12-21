@@ -31,11 +31,11 @@ import {
   type DebugEventDto,
 } from '@ugc/core';
 import { ApiError, NETWORK_ERROR_MESSAGE, apiErrorFromResponse } from './api-error';
-import type { ApiClient, ListGenerationsParams } from './api-types';
+import type { ApiClient, DebugRunImage, ListGenerationsParams } from './api-types';
 import { API_URL, USE_MOCK } from './env';
 import { createMockApi } from './mock/mock-api';
 
-export type { ApiClient, AdminApi, ListGenerationsParams } from './api-types';
+export type { ApiClient, AdminApi, DebugRunImage, ListGenerationsParams } from './api-types';
 export { ApiError, isApiError, errorMessage } from './api-error';
 
 type FetchLike = typeof fetch;
@@ -71,6 +71,20 @@ export function mediaUrl(path: string | null | undefined, baseUrl: string = API_
 /** URL of a work_space image (admin GET /api/admin/files returns binary for images). */
 export function adminFileUrl(path: string, baseUrl: string = API_URL): string {
   return `${baseUrl}/api/admin/files${buildQuery({ path })}`;
+}
+
+/** multipart body of POST /api/admin/debug/runs (contracts/05, T-913). */
+export function debugRunForm(req: CreateDebugRunReq, images: DebugRunImage[]): FormData {
+  const form = new FormData();
+  form.set('templateSlug', req.templateSlug);
+  form.set('inputValues', JSON.stringify(req.inputValues ?? {}));
+  form.set('note', req.note ?? '');
+  form.set('stub', req.stub === false ? 'false' : 'true');
+  for (const image of images) {
+    const name = image.fileName ?? (image.file instanceof File ? image.file.name : 'image');
+    form.append(`images[${image.slot}]`, image.file, name);
+  }
+  return form;
 }
 
 export function createHttpApi(baseUrl: string = API_URL, fetchImpl?: FetchLike): ApiClient {
@@ -162,8 +176,13 @@ export function createHttpApi(baseUrl: string = API_URL, fetchImpl?: FetchLike):
         request('POST', '/api/admin/credit/adjust', AdjustCreditResSchema, req),
 
       // --- debug E2E (T-911) --------------------------------------------------------
-      createDebugRun: (req: CreateDebugRunReq) =>
-        request('POST', '/api/admin/debug/runs', CreateDebugRunResSchema, req),
+      createDebugRun: (req: CreateDebugRunReq, images?: DebugRunImage[]) =>
+        request(
+          'POST',
+          '/api/admin/debug/runs',
+          CreateDebugRunResSchema,
+          images === undefined ? req : debugRunForm(req, images),
+        ),
       listDebugEvents: (runId) =>
         request('GET', `/api/admin/debug/runs/${enc(runId)}/events`, ListDebugEventsResSchema),
       getDebugRun: (runId) =>

@@ -22,7 +22,7 @@ import {
 import type { Logger } from '@ugc/shared/agent';
 import { Worker, type ConnectionOptions } from 'bullmq';
 import type { SdkRuntimeConfig } from './config.js';
-import { createDebugEmitter, type DebugEmitter } from './debug-events.js';
+import { createDebugEmitter, createDebugObserver, type DebugEmitter } from './debug-events.js';
 import type { InternalClient } from './internal-client.js';
 import { createAppMcp } from './mcp-tools.js';
 import { buildSystemPrompt } from './prompts.js';
@@ -158,16 +158,9 @@ export async function processAgentRun(job: AgentRunJob, deps: AgentRunDeps): Pro
     { projectId, runId, debug: debugRun },
     log,
   );
+  // T-913: the SDK stream observer lives in debug-events.ts (richer kinds, ordered emits).
   const debugObserver: AgentDebugObserver | undefined = debugRun
-    ? {
-        prompt: (input) => void debugEmitter.emit({ kind: 'prompt', name: null, input, output: null }),
-        assistant: (text) => void debugEmitter.emit({ kind: 'assistant', name: null, input: null, output: text }),
-        toolCall: (name, input) => void debugEmitter.toolCall(name, input),
-        toolResult: (name, output, error) => void debugEmitter.toolResult(name, output, error),
-        file: (path, summary) => void debugEmitter.emit({ kind: 'file', name: path, input: null, output: debugJsonSafe(summary) }),
-        step: (name, output) => void debugEmitter.emit({ kind: 'step', name, input: null, output: debugJsonSafe(output) }),
-        error: (name, output) => void debugEmitter.emit({ kind: 'error', name, input: null, output: debugJsonSafe(output) }),
-      }
+    ? createDebugObserver(debugEmitter)
     : undefined;
 
   try {

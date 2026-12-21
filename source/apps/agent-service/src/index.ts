@@ -22,7 +22,13 @@ export {
   GENERATE_VIDEO_TOOL,
   GET_PROJECT_CONTEXT_TOOL,
 } from './mcp-tools.js';
-export { createDebugEmitter, type DebugEmitter, type DebugContext } from './debug-events.js';
+export {
+  createDebugEmitter,
+  createDebugObserver,
+  type DebugEmitter,
+  type DebugContext,
+  type DebugLimits,
+} from './debug-events.js';
 export { SYSTEM_PROMPT, buildSystemPrompt } from './prompts.js';
 export { processAgentRun, createAgentRunWorker } from './worker.js';
 export type { AgentServiceConfig, SdkRuntimeConfig } from './config.js';

@@ -3,6 +3,7 @@ import {
   AdjustCreditReqSchema,
   CreateMediaJobReqSchema,
   CreateProjectReqSchema,
+  DebugEventDtoSchema,
   FinishRunReqSchema,
   GetMediaJobResSchema,
   InternalEventReqSchema,
@@ -240,5 +241,33 @@ describe('internal request schemas', () => {
         error: { code: 'RATE_LIMITED', message: 'x', retryAfterSec: 30 },
       }).success,
     ).toBe(true);
+  });
+});
+
+describe('DebugEventDtoSchema (T-913)', () => {
+  const row = {
+    id: UUID_A,
+    projectId: UUID_B,
+    runId: UUID_B,
+    seq: 1,
+    kind: 'tool_result',
+    name: 'Read',
+    input: null,
+    output: 'x'.repeat(60_000),
+    createdAt: '2026-12-21T00:00:00.000Z',
+  };
+
+  it('accepts a 60 KB field and defaults toolUseId/isError for rows written before T-913', () => {
+    const parsed = DebugEventDtoSchema.parse(row);
+    expect(parsed.toolUseId).toBeNull();
+    expect(parsed.isError).toBe(false);
+    expect(parsed.output).toHaveLength(60_000);
+  });
+
+  it('accepts the new kinds and rejects a field above the cap', () => {
+    for (const kind of ['thinking', 'session', 'usage'] as const) {
+      expect(DebugEventDtoSchema.safeParse({ ...row, kind, output: 'x' }).success).toBe(true);
+    }
+    expect(DebugEventDtoSchema.safeParse({ ...row, output: 'x'.repeat(65_537) }).success).toBe(false);
   });
 });

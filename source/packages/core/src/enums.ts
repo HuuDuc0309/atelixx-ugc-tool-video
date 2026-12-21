@@ -42,15 +42,22 @@ export const StatusState = ['running', 'done', 'error'] as const;
 export type StatusState = (typeof StatusState)[number];
 export const StatusStateSchema = z.enum(StatusState);
 
-/** Admin debug timeline event kinds (T-911, contracts/09). Never sent to customers. */
+/**
+ * Admin debug timeline event kinds (T-911, contracts/09). Never sent to customers.
+ * T-913 adds `thinking` (model reasoning block), `session` (SDK init: model/cwd/tools/…) and
+ * `usage` (SDK result: turns, duration, tokens, cost).
+ */
 export const DebugEventKind = [
   'prompt',
   'assistant',
+  'thinking',
   'tool_call',
   'tool_result',
   'file',
   'step',
   'error',
+  'session',
+  'usage',
 ] as const;
 export type DebugEventKind = (typeof DebugEventKind)[number];
 export const DebugEventKindSchema = z.enum(DebugEventKind);

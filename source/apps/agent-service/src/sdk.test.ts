@@ -1,8 +1,15 @@
 import type { ProjectContextDto } from '@ugc/core';
 import { createLogger } from '@ugc/shared/agent';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SdkRuntimeConfig } from './config.js';
-import { runAgent, type AgentQuery, type AgentSdkMessage } from './sdk.js';
+import {
+  debugThinkingFromEnv,
+  runAgent,
+  toolResultText,
+  type AgentDebugObserver,
+  type AgentQuery,
+  type AgentSdkMessage,
+} from './sdk.js';
 
 const logger = createLogger({ service: 'agent-service-test', level: 'silent' });
 
@@ -157,5 +164,201 @@ describe('runAgent', () => {
     };
     await expect(runAgent({ ...base, queryImpl: impl, sleep: async () => {} })).rejects.toThrow(/boom/);
     expect(attempts).toBe(1);
+  });
+});
+
+/** Records every observer call as `[method, ...args]` so a test can assert the exact stream mapping. */
+function recorder(): { observer: AgentDebugObserver; calls: unknown[][] } {
+  const calls: unknown[][] = [];
+  const rec =
+    (name: string) =>
+    (...args: unknown[]): void => {
+      calls.push([name, ...args]);
+    };
+  const observer: AgentDebugObserver = {
+    prompt: rec('prompt'),
+    session: rec('session'),
+    assistant: rec('assistant'),
+    thinking: rec('thinking'),
+    toolCall: rec('toolCall'),
+    toolResult: rec('toolResult'),
+    file: rec('file'),
+    step: rec('step'),
+    error: rec('error'),
+    usage: rec('usage'),
+  };
+  return { observer, calls };
+}
+
+describe('runAgent debug observer (T-913)', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const debugCtx: ProjectContextDto = {
+    ...ctx,
+    project: { ...ctx.project, debug: true, stub: true },
+  };
+
+  it('reports system + user prompt, session init, thinking, paired tool calls and usage', async () => {
+    const { impl } = makeQuery([
+      {
+        type: 'system',
+        subtype: 'init',
+        model: 'chang-chanh',
+        cwd: '/workspace',
+        tools: ['Read', 'mcp__app__generate_video'],
+        skills: ['video-prompt-writing'],
+        mcp_servers: [{ name: 'app', status: 'connected' }],
+        permissionMode: 'dontAsk',
+        claude_code_version: '2.1.0',
+      },
+      {
+        type: 'assistant',
+        message: {
+          content: [
+            { type: 'thinking', thinking: 'I should read the instructions first.' },
+            { type: 'text', text: 'Reading.' },
+            { type: 'tool_use', id: 'toolu_A', name: 'Read', input: { file_path: 'templates/t/instructions.md' } },
+          ],
+        },
+      },
+      // A user message whose content is a plain string (resume / prompt echo) must not crash.
+      { type: 'user', message: { content: 'echo of the prompt' } },
+      {
+        type: 'user',
+        message: {
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'toolu_A',
+              content: [{ type: 'text', text: 'line 1' }, { type: 'text', text: 'line 2' }],
+            },
+          ],
+        },
+      },
+      {
+        type: 'assistant',
+        message: {
+          content: [
+            { type: 'tool_use', id: 'toolu_B', name: 'mcp__app__generate_video', input: { prompt: 'p', referenceImageIds: ['i'] } },
+          ],
+        },
+      },
+      {
+        type: 'user',
+        message: {
+          content: [
+            { type: 'tool_result', tool_use_id: 'toolu_B', content: '{"error":{"code":"TIMEOUT","message":"x"}}' },
+          ],
+        },
+      },
+      {
+        type: 'result',
+        subtype: 'success',
+        result: 'Xong.',
+        is_error: false,
+        num_turns: 3,
+        duration_ms: 4200,
+        duration_api_ms: 3900,
+        total_cost_usd: 0.0123,
+        usage: { input_tokens: 100, output_tokens: 50, cache_read_input_tokens: 20, cache_creation_input_tokens: 5 },
+        modelUsage: { 'chang-chanh': { inputTokens: 100, outputTokens: 50, cacheReadInputTokens: 20, cacheCreationInputTokens: 5, costUSD: 0.0123 } },
+      },
+    ]);
+    const { observer, calls } = recorder();
+    await runAgent({ ...base, ctx: debugCtx, queryImpl: impl, debug: observer });
+
+    expect(calls[0]).toEqual(['prompt', 'sys', 'system']);
+    expect(calls[1]).toEqual(['prompt', 'do the thing', 'user']);
+    const names = calls.map((c) => c[0]);
+    expect(names).toContain('session');
+    const session = calls.find((c) => c[0] === 'session')![1] as Record<string, unknown>;
+    expect(session).toMatchObject({
+      model: 'chang-chanh',
+      cwd: '/workspace',
+      permissionMode: 'dontAsk',
+      claudeCodeVersion: '2.1.0',
+      stub: true,
+      mcpServers: [{ name: 'app', status: 'connected' }],
+    });
+
+    expect(calls.find((c) => c[0] === 'thinking')).toEqual(['thinking', 'I should read the instructions first.']);
+    expect(calls.find((c) => c[0] === 'assistant')).toEqual(['assistant', 'Reading.']);
+
+    const toolCalls = calls.filter((c) => c[0] === 'toolCall');
+    expect(toolCalls).toEqual([
+      ['toolCall', 'Read', { file_path: 'templates/t/instructions.md' }, 'toolu_A'],
+      ['toolCall', 'mcp__app__generate_video', { prompt: 'p', referenceImageIds: ['i'] }, 'toolu_B'],
+    ]);
+    const results = calls.filter((c) => c[0] === 'toolResult');
+    // Block arrays are flattened to text and paired by id; the MCP JSON error is flagged.
+    expect(results[0]).toEqual(['toolResult', 'Read', 'line 1\nline 2', { error: false, toolUseId: 'toolu_A' }]);
+    expect(results[1]).toEqual([
+      'toolResult',
+      'mcp__app__generate_video',
+      '{"error":{"code":"TIMEOUT","message":"x"}}',
+      { error: true, toolUseId: 'toolu_B' },
+    ]);
+
+    const usage = calls.find((c) => c[0] === 'usage')![1] as Record<string, unknown>;
+    expect(usage).toMatchObject({
+      subtype: 'success',
+      isError: false,
+      numTurns: 3,
+      durationMs: 4200,
+      durationApiMs: 3900,
+      totalCostUsd: 0.0123,
+      tokens: { input: 100, output: 50, cacheRead: 20, cacheCreation: 5 },
+    });
+    expect((usage.modelUsage as Record<string, unknown>)['chang-chanh']).toMatchObject({ costUSD: 0.0123 });
+  });
+
+  it('reports usage (isError) and an error for a failed result', async () => {
+    const { impl } = makeQuery([
+      { type: 'result', subtype: 'error_max_turns', errors: ['too many'], num_turns: 20, total_cost_usd: 0.5 },
+    ]);
+    const { observer, calls } = recorder();
+    await expect(runAgent({ ...base, ctx: debugCtx, queryImpl: impl, debug: observer })).rejects.toThrow();
+    const usage = calls.find((c) => c[0] === 'usage')![1] as Record<string, unknown>;
+    expect(usage).toMatchObject({ subtype: 'error_max_turns', isError: true, numTurns: 20 });
+    expect(calls.some((c) => c[0] === 'error' && c[1] === 'result')).toBe(true);
+  });
+
+  it('a normal run changes nothing: no observer calls and no thinking option even if the env is set', async () => {
+    vi.stubEnv('AGENT_DEBUG_THINKING', 'on');
+    const { impl, calls } = makeQuery([{ type: 'result', subtype: 'success', result: 'ok' }]);
+    await runAgent({ ...base, queryImpl: impl });
+    const { options } = calls[0] as { options: Record<string, unknown> };
+    expect(options.thinking).toBeUndefined();
+  });
+
+  it('a debug run leaves SDK options untouched unless AGENT_DEBUG_THINKING asks for thinking', async () => {
+    const off = makeQuery([{ type: 'result', subtype: 'success', result: 'ok' }]);
+    await runAgent({ ...base, ctx: debugCtx, queryImpl: off.impl, debug: recorder().observer });
+    expect((off.calls[0] as { options: Record<string, unknown> }).options.thinking).toBeUndefined();
+
+    vi.stubEnv('AGENT_DEBUG_THINKING', 'on');
+    const on = makeQuery([{ type: 'result', subtype: 'success', result: 'ok' }]);
+    await runAgent({ ...base, ctx: debugCtx, queryImpl: on.impl, debug: recorder().observer });
+    expect((on.calls[0] as { options: Record<string, unknown> }).options.thinking).toEqual({
+      type: 'adaptive',
+      display: 'summarized',
+    });
+  });
+
+  it('debugThinkingFromEnv parses off / on / a token budget', () => {
+    expect(debugThinkingFromEnv(undefined)).toBeUndefined();
+    expect(debugThinkingFromEnv('off')).toBeUndefined();
+    expect(debugThinkingFromEnv('0')).toBeUndefined();
+    expect(debugThinkingFromEnv('on')).toEqual({ type: 'adaptive', display: 'summarized' });
+    expect(debugThinkingFromEnv('4096')).toEqual({ type: 'enabled', budgetTokens: 4096, display: 'summarized' });
+  });
+
+  it('toolResultText flattens strings, text/image blocks and other values', () => {
+    expect(toolResultText('plain')).toBe('plain');
+    expect(toolResultText([{ type: 'text', text: 'a' }, { type: 'image' }])).toBe('a\n[image]');
+    expect(toolResultText(undefined)).toBe('');
+    expect(toolResultText({ a: 1 })).toBe('{"a":1}');
   });
 });

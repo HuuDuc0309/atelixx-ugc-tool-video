@@ -1,7 +1,7 @@
 // Run events & SSE (contracts/08-events-sse.md).
 import { z } from 'zod';
 import { IdSchema, IsoDateTimeSchema } from './common.js';
-import { DEBUG_FIELD_MAX_CHARS } from './constants.js';
+import { DEBUG_FIELD_MAX_CHARS, DEBUG_TRUNCATED_MARK } from './constants.js';
 import {
   DebugEventKindSchema,
   StatusStateSchema,
@@ -150,17 +150,85 @@ export function projectEventsChannel(projectId: string): string {
 // A separate stream: `debug_events` collection + `debug:<runId>` channel. Never stored in
 // `run_events` nor published on `project:<id>`, so a customer never sees a debug run.
 
-/** One debug timeline entry. `input`/`output` are already-truncated JSON strings. */
+/**
+ * One debug timeline entry. `input`/`output` are already-truncated strings (JSON for tool
+ * input / structured outputs, plain text for prompts / assistant / thinking / tool results).
+ *
+ * Field use per `kind` (contracts/09, T-913):
+ * - `prompt`      `name` = 'system' | 'user' (null = user), `input` = full prompt text
+ * - `session`     `name` = 'init', `output` = JSON {@link DebugSessionInfo}
+ * - `assistant`   `output` = one assistant text block
+ * - `thinking`    `output` = one thinking block (only when the model emits it)
+ * - `tool_call`   `name` = tool, `input` = args JSON, `toolUseId` pairs it with its result
+ * - `tool_result` `name` = tool, `output` = result text, `toolUseId`, `isError`
+ * - `file`        `name` = path / skill read
+ * - `step`        `name` = step, `output` = JSON details
+ * - `usage`       `output` = JSON {@link DebugUsageInfo}
+ * - `error`       `name` = where, `output` = JSON/text
+ */
 export const DebugEventPayloadSchema = z.object({
   kind: DebugEventKindSchema,
   /** Tool / skill / step / file name. */
   name: z.string().max(200).nullable().default(null),
   input: z.string().max(DEBUG_FIELD_MAX_CHARS).nullable().default(null),
   output: z.string().max(DEBUG_FIELD_MAX_CHARS).nullable().default(null),
+  /** SDK `tool_use` id: pairs a `tool_call` with its `tool_result` (T-913). */
+  toolUseId: z.string().max(200).nullable().default(null),
+  /** `tool_result` the tool reported as failed (T-913). */
+  isError: z.boolean().default(false),
   /** ISO 8601. */
   at: IsoDateTimeSchema,
 });
 export type DebugEventPayload = z.infer<typeof DebugEventPayloadSchema>;
+/** What a producer may pass: defaulted fields optional. */
+export type DebugEventPayloadInput = z.input<typeof DebugEventPayloadSchema>;
+
+/** `output` of a `session` event (SDK `system/init`). Tolerant: every field has a default. */
+export const DebugSessionInfoSchema = z.object({
+  model: z.string().nullable().default(null),
+  cwd: z.string().nullable().default(null),
+  tools: z.array(z.string()).default([]),
+  skills: z.array(z.string()).default([]),
+  mcpServers: z.array(z.object({ name: z.string(), status: z.string().default('') })).default([]),
+  permissionMode: z.string().nullable().default(null),
+  claudeCodeVersion: z.string().nullable().default(null),
+  /** The run asked for the stub video (fake provider, no credit). */
+  stub: z.boolean().default(false),
+});
+export type DebugSessionInfo = z.infer<typeof DebugSessionInfoSchema>;
+
+/** `output` of a `usage` event (SDK `result`). Cost is the SDK's estimate in USD. */
+export const DebugUsageInfoSchema = z.object({
+  subtype: z.string().default('success'),
+  isError: z.boolean().default(false),
+  numTurns: z.number().nullable().default(null),
+  durationMs: z.number().nullable().default(null),
+  durationApiMs: z.number().nullable().default(null),
+  totalCostUsd: z.number().nullable().default(null),
+  stopReason: z.string().nullable().default(null),
+  tokens: z
+    .object({
+      input: z.number().default(0),
+      output: z.number().default(0),
+      cacheRead: z.number().default(0),
+      cacheCreation: z.number().default(0),
+    })
+    .default({ input: 0, output: 0, cacheRead: 0, cacheCreation: 0 }),
+  /** Per-model totals when the SDK reports them. */
+  modelUsage: z
+    .record(
+      z.string(),
+      z.object({
+        inputTokens: z.number().default(0),
+        outputTokens: z.number().default(0),
+        cacheReadInputTokens: z.number().default(0),
+        cacheCreationInputTokens: z.number().default(0),
+        costUSD: z.number().nullable().default(null),
+      }),
+    )
+    .default({}),
+});
+export type DebugUsageInfo = z.infer<typeof DebugUsageInfoSchema>;
 
 /** Wire/stored debug event: envelope + payload fields flattened for the admin timeline. */
 export type DebugEvent<T extends DebugEventPayload = DebugEventPayload> = T & {
@@ -177,7 +245,17 @@ export function debugEventsChannel(runId: string): string {
   return `debug:${runId}`;
 }
 
-/** Truncate an arbitrary value to a JSON string of at most `max` chars (debug fields). */
+/**
+ * Cut `text` to at most `max` chars, ending with {@link DEBUG_TRUNCATED_MARK} when it was cut
+ * (the result never exceeds `max`).
+ */
+export function truncateDebugText(text: string, max: number = DEBUG_FIELD_MAX_CHARS): string {
+  if (text.length <= max) return text;
+  const keep = Math.max(0, max - DEBUG_TRUNCATED_MARK.length);
+  return `${text.slice(0, keep)}${DEBUG_TRUNCATED_MARK}`.slice(0, max);
+}
+
+/** Serialize an arbitrary value to a string of at most `max` chars (debug fields). */
 export function debugJson(value: unknown, max: number = DEBUG_FIELD_MAX_CHARS): string | null {
   if (value === undefined || value === null) return null;
   let text: string;
@@ -187,7 +265,7 @@ export function debugJson(value: unknown, max: number = DEBUG_FIELD_MAX_CHARS): 
     text = String(value);
   }
   if (text === undefined) return null;
-  return text.length > max ? `${text.slice(0, max)}…` : text;
+  return truncateDebugText(text, max);
 }
 
 /** SSE frame for one event: `id: <seq>\nevent: <type>\ndata: <JSON>\n\n`. */

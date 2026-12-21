@@ -82,9 +82,13 @@ type GenerationLogDto = {
 Màn `/debug` của admin chạy **đúng luồng khách** (project → submit → `agent.run` → tool → `media.video` → video) và xem được agent đang làm gì. Chỉ admin; route công khai không có gì tương ứng.
 
 ### `POST /api/admin/debug/runs`
-- Body: `{ templateSlug, inputValues, note?, stub }` (`stub` mặc định `true`).
-- Tạo project `debug: true` (note có tiền tố `[debug-run]`), **copy ảnh mẫu** từ thư mục template (mỗi `imageSlot` có `min > 0` lấy file `<key>.(jpg|png|webp)` đầu tiên; thiếu → `400`), rồi submit như khách. `stub: true` → `projects.stub = true`, generation dùng fake provider, **không trừ credit**.
-- 201: `{ projectId, runId }` · 400 `INVALID_PARAMS` (thiếu ảnh mẫu/input sai).
+Hai dạng body:
+- **JSON** (script/test): `{ templateSlug, inputValues, note?, stub }` (`stub` mặc định `true`). Ảnh tham chiếu = ảnh mẫu trong thư mục template.
+- **multipart/form-data (v6, T-913 — màn `/debug` dùng dạng này):** `templateSlug`, `inputValues` (JSON string, như submit của khách), `note`, `stub` (`"true"`/`"false"`), `images[<slotKey>]` (file JPG/PNG/WEBP ≤ 10 MB, lặp lại được tới `slot.max`). Giới hạn multipart riêng của route: tối đa 24 file (giới hạn chung của app là 8). Part file không đúng `images[<slotKey>]` → 400.
+
+Xử lý (cả hai dạng): tạo project `debug: true` (note có tiền tố `[debug-run]`), gom ảnh tham chiếu, rồi submit như khách (`validateSubmission`). **Ảnh:** mọi ảnh upload được dùng nguyên; slot **bắt buộc** (`min > 0`) không có upload → rơi về ảnh mẫu `<slotKey>.(jpg|png|webp)` trong thư mục template; slot vừa không upload vừa không có ảnh mẫu → `400 INVALID_PARAMS`, message tiếng Việt nêu **tên mọi ô thiếu** (`Thiếu ảnh cho ô "…". Tải ảnh lên hoặc thêm ảnh mẫu …`), `errors[]` mỗi ô một dòng; kiểm tra xong **trước** khi tạo project (không để lại project rác). Màn admin chặn trước khi gửi bằng cùng luật. `stub: true` → `projects.stub = true`, generation dùng fake provider, **không trừ credit**.
+- 201: `{ projectId, runId }` · 400 `INVALID_PARAMS` (thiếu ảnh/input sai/part lạ/ảnh sai định dạng).
+- Danh sách template + cover/preview cho lưới chọn mẫu: màn admin dùng `GET /api/admin/templates` (đã có `cover`, `preview`, `inputSchema`, template tắt vẫn chạy thử được) + `GET /api/admin/files?path=templates/<slug>/<cover|preview>` (ảnh/video; Range) + `GET /api/admin/templates/:slug/files` (phát hiện ảnh mẫu). Không cần route mới.
 
 ### `GET /api/admin/debug/runs/:runId`
 - 200 `DebugRunStatusDto`:
@@ -102,10 +106,10 @@ Màn `/debug` của admin chạy **đúng luồng khách** (project → submit �
 - 200/206 video/mp4 (HTTP `Range`) — stream object video của lượt debug từ MinIO. 404 khi chưa succeeded.
 
 ### `GET /api/admin/debug/runs/:runId/events`
-- 200 `{ events: DebugEventDto[] }` (theo `seq`). `DebugEventDto = { id, projectId, runId, seq, kind, name, input, output, createdAt }`, `kind ∈ prompt|assistant|tool_call|tool_result|file|step|error`; `input`/`output` là JSON string đã cắt ≤ 4 KB.
+- 200 `{ events: DebugEventDto[] }` (theo `seq`, tối đa `DEBUG_RUN_MAX_EVENTS + 100`). `DebugEventDto = { id, projectId, runId, seq, kind, name, input, output, toolUseId, isError, createdAt }` (v6: thêm `toolUseId`, `isError`), `kind ∈ prompt|assistant|thinking|tool_call|tool_result|file|step|error|session|usage`; `input`/`output` là string đã cắt ≤ 64 KB (`DEBUG_FIELD_MAX_CHARS`, cắt thì kết thúc bằng `…[truncated]`). Ý nghĩa từng `kind` + trần tổng: xem `09-agent-mcp-tools.md` §Debug events.
 
 ### `GET /api/admin/debug/runs/:runId/stream` — SSE
-- Replay timeline đã lưu rồi stream realtime (`debug:<runId>`). Mỗi frame: `event: debug`, `id: <seq>`.
+- Replay timeline đã lưu rồi stream realtime (`debug:<runId>`). Mỗi frame: `event: debug`, `id: <seq>`. (v6: buffer ghi tối đa 16 MB trước khi cắt kết nối chậm — replay một run có thể ~2 MB.)
 
 ## Credit (M1 tối giản)
 

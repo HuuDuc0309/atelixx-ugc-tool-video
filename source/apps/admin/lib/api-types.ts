@@ -27,6 +27,9 @@ import type {
   WriteFileRes,
 } from '@ugc/core';
 
+/** One reference image picked on the debug screen (multipart `images[<slot>]`, T-913). */
+export type DebugRunImage = { slot: string; file: Blob; fileName?: string };
+
 export type ListGenerationsParams = {
   templateSlug?: string;
   model?: string;
@@ -73,8 +76,11 @@ export interface AdminApi {
   adjustCredit(req: AdjustCreditReq): Promise<AdjustCreditRes>;
 
   // --- debug E2E (T-911) ------------------------------------------------------------
-  /** POST /api/admin/debug/runs — create + submit a debug project. */
-  createDebugRun(req: CreateDebugRunReq): Promise<CreateDebugRunRes>;
+  /**
+   * POST /api/admin/debug/runs — create + submit a debug project. With `images` it is sent as
+   * multipart (slot without an upload falls back to the template's sample image); without it, JSON.
+   */
+  createDebugRun(req: CreateDebugRunReq, images?: DebugRunImage[]): Promise<CreateDebugRunRes>;
   /** GET /api/admin/debug/runs/:runId/events — stored timeline. */
   listDebugEvents(runId: string): Promise<ListDebugEventsRes>;
   /** GET /api/admin/debug/runs/:runId — project/run/generation status. */

@@ -4,7 +4,7 @@ title: "Contract-change: màn Chạy thử admin — nhập liệu như màn kh�
 phase: P1
 track: backend+web
 type: contract-change
-status: in_progress
+status: review
 assignee: subagent (opus)
 depends_on: [T-911]
 contracts: [05-rest-api-admin, 09-agent-mcp-tools]
@@ -52,12 +52,29 @@ Mục đích duy nhất: admin nhìn là hiểu agent đọc gì → nghĩ gì �
 `contracts/05-rest-api-admin.md`, `contracts/09-agent-mcp-tools.md`, `contracts/README.md`, `source/packages/core/src/**` (+ test), `source/packages/db/src/**` nếu cần (trần event), `source/apps/api/src/{routes/admin/debug.ts,services/admin-debug.ts,services/projects.ts}` (+ test), `source/apps/agent-service/src/{debug-events.ts,sdk.ts,mcp-tools.ts}` (+ test), `source/apps/admin/**`.
 
 ## Definition of Done
-- [ ] Chọn template từ lưới, upload ảnh theo ô, nhập text/ghi chú, bật/tắt stub, "Chạy thử" như khách.
-- [ ] Console hiện đủ: session init, system/user prompt, thinking (nếu model phát), mọi assistant message, tool_use + tool_result ghép cặp đầy đủ (không bị cắt ở 4 KB), job video, video, footer usage/cost/duration.
-- [ ] Debug run bình thường (không upload, dùng ảnh mẫu qua JSON) vẫn chạy; upload thiếu ô bắt buộc bị chặn rõ ràng.
-- [ ] Run thật của khách không đổi hành vi, không phát debug event, không tốn thêm token.
-- [ ] build + typecheck + test pass (core, db, api, agent-service, admin).
+- [x] Chọn template từ lưới, upload ảnh theo ô, nhập text/ghi chú, bật/tắt stub, "Chạy thử" như khách.
+  - Lưới card hover-preview (`template-picker.tsx`), dialog `run-dialog.tsx` (ô ảnh `image-slot.tsx` có tile "Ảnh mẫu" khi slot bắt buộc chưa upload mà thư mục mẫu có ảnh), chặn gửi bằng `validateSubmission` + nêu đúng ô thiếu.
+- [x] Console hiện đủ: session init, system/user prompt, thinking (nếu model phát), mọi assistant message, tool_use + tool_result ghép cặp đầy đủ (không bị cắt ở 4 KB), job video, video, footer usage/cost/duration.
+  - `agent-console.tsx` + `group-events.ts` (ghép theo `toolUseId`). Field tới 64 KB, trần run 2 MB / 1 500 event.
+- [x] Debug run bình thường (không upload, dùng ảnh mẫu qua JSON) vẫn chạy; upload thiếu ô bắt buộc bị chặn rõ ràng.
+  - Test api `debug.test.ts`: JSON, multipart upload, fallback ảnh mẫu, 400 nêu tên ô (không để project rác), part lạ / không phải ảnh.
+- [x] Run thật của khách không đổi hành vi, không phát debug event, không tốn thêm token.
+  - Emitter no-op khi `debug=false`; option `thinking` chỉ khi có observer debug **và** env `AGENT_DEBUG_THINKING` (mặc định tắt); test `sdk.test.ts` "a normal run changes nothing".
+- [x] build + typecheck + test pass (core, db, api, agent-service, admin).
+  - core 71 · db 34 · api 221 (+1 skipped) · agent-service 63 · admin 55 test pass; build core/db/api/agent-service/admin (Next, route `/debug` 13.9 kB) sạch.
 - [ ] Đức duyệt contract-change.
+
+## Log
+- 21/12/2026: subagent (opus) hiện thực T-913. Contract v6 (09 debug events mới, 05 multipart + DTO, 02 `debug_events`, README changelog).
+  - **core:** `DebugEventKind` + `thinking|session|usage`; payload/DTO/doc thêm `toolUseId` + `isError` (default `null`/`false`); `DebugSessionInfoSchema`/`DebugUsageInfoSchema`; `DEBUG_FIELD_MAX_CHARS` 64 KB, `DEBUG_RUN_MAX_CHARS` 2 000 000, `DEBUG_RUN_MAX_EVENTS` 1 500, `DEBUG_TRUNCATED_MARK`; `truncateDebugText` (cắt có marker, không vượt trần); `CONTRACT_VERSION = 6`.
+  - **db:** `debug-events` repo lưu/đọc 2 field mới (row cũ → `null`/`false`), đọc tối đa `DEBUG_RUN_MAX_EVENTS + 100`.
+  - **api:** `POST /api/admin/debug/runs` nhận multipart (`images[<slot>]`, tối đa 24 file/request); slot bắt buộc thiếu upload → ảnh mẫu → 400 nêu tên mọi ô thiếu, kiểm tra **trước** khi tạo project; nhánh JSON giữ nguyên. SSE debug buffer 1 MB → 16 MB (replay ~2 MB).
+  - **agent-service:** emitter gửi **tuần tự** + ngân sách run (field/tổng ký tự/số event, một step `debug_truncated`, `usage`/`error`/`session`/`run_started`/`run_finished` luôn qua); SDK stream phát `session` (init), `prompt` system + user, `thinking`, mọi `assistant`, `tool_call`/`tool_result` mang `toolUseId`, `usage` (turn, duration_ms, token, `total_cost_usd`, modelUsage); tool_result flatten block `text` → text; tool MCP trả `{error}` được đánh `isError`; handler MCP không phát lại tool_call/tool_result, `media_job_status` chỉ khi đổi trạng thái; sửa lỗi `user.message.content` là string làm throw.
+  - **thinking:** SDK có nhận block `thinking`/`redacted_thinking` trong `assistant` → console hiện nếu model/9router phát. Mặc định KHÔNG đổi option SDK (an toàn, giống run thật). Muốn ép: env agent-service `AGENT_DEBUG_THINKING=on|<budget>` (chỉ debug run) → `thinking: {type:'adaptive'|'enabled', display:'summarized'}`. **Chưa kiểm chứng** với 9router/combo `chang-chanh` (cần PM chạy thật xem có block thinking không; tham số có thể bị model/router từ chối nên để tắt mặc định).
+  - **admin:** `/debug` = lưới template → dialog nhập liệu → console toàn màn hình (`fixed inset-0`): header phiên, system/user prompt (collapse), thinking mờ, assistant, tool card (input JSON + kết quả ghép, lỗi đỏ, collapse "Xem hết" + copy), step job video, video player, footer (turn, thời lượng, token in/out/cache, chi phí LLM USD, video provider/model/stub, chi phí credit); lọc Thinking/Kết quả tool/Bước chạy; tự cuộn + "Dừng cuộn"; chép text/JSON; nút Chạy lại (giữ input) / Sửa input / Phiên mới. Console tách thành `AgentConsole` (props `events`, `status`, `title`, `actions`) để T-912 tái dùng. Không import chéo từ `apps/web` (card, image-slot, hook copy sang admin).
+  - **Ngoài Phạm vi (cần thiết, báo PM):** `source/apps/agent-service/src/worker.ts` (thay observer inline bằng `createDebugObserver` — observer cũ không có method mới), `contracts/02-data-model.md` (3 dòng `debug_events`), `source/packages/core/src/index.ts` + `index.test.ts` (version).
+  - File đổi chính: `contracts/{02,05,09,README}`, `packages/core/src/{constants,enums,events,models,dto,index}(+test)`, `packages/db/src/repositories/debug-events(+test)`, `apps/api/src/{routes/admin/debug,services/admin-debug,services/projects}(+test)`, `apps/agent-service/src/{debug-events,sdk,mcp-tools,worker,index}(+test)`, `apps/admin/{app/debug/debug-console.tsx,lib/api,api-types,mock/mock-api,use-reduced-motion,use-picked-image-urls,components/admin/debug/*}`.
+  - Test FE: chỉ 3 file nhỏ (group-events, debug-input — logic thuần; agent-console — smoke render), không test component còn lại.
 
 ## Ghi chú
 - Chỉ 1 subagent một lúc; không commit (PM commit); không đụng `CLAUDE.md`, `work_space/.claude/skills/video-prompt-writing/SKILL.md`, `work_space/rules/**`, `work_space/templates/**`. Không đọc/sửa `env/*.env` thật. KHÔNG chạy `docker compose up/restart` (PM tự làm). Không gọi provider trả tiền trong test.

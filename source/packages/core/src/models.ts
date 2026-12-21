@@ -187,6 +187,10 @@ export const DebugEventDocSchema = z.object({
   name: z.string().nullable(),
   input: z.string().nullable(),
   output: z.string().nullable(),
+  /** T-913: SDK tool_use id pairing tool_call/tool_result (rows written before T-913 lack it). */
+  toolUseId: z.string().nullable().default(null),
+  /** T-913: tool_result the tool reported as failed. */
+  isError: z.boolean().default(false),
   /** When the agent observed the step (payload.at). */
   at: DateSchema,
   createdAt: DateSchema,

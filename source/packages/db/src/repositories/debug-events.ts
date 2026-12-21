@@ -1,16 +1,20 @@
 // Admin debug timeline (T-911, contracts/09): one row per agent step of a debug run.
 // Own collection + own per-run seq so the customer `run_events` stream stays untouched.
 import {
+  DEBUG_RUN_MAX_EVENTS,
   DebugEventDocSchema,
   debugEventCounterId,
   type DebugEvent,
   type DebugEventDoc,
-  type DebugEventPayload,
+  type DebugEventPayloadInput,
 } from '@ugc/core';
 import type { DbCollections } from '../collections.js';
 import { clampLimit, newId } from '../util.js';
 
-export type InsertDebugEventInput = DebugEventPayload & { projectId: string; runId: string };
+/** Emitter cap + the few always-kept events that may follow it (agent-service debug-events.ts). */
+const READ_CAP = DEBUG_RUN_MAX_EVENTS + 100;
+
+export type InsertDebugEventInput = DebugEventPayloadInput & { projectId: string; runId: string };
 
 /** Mongo doc → wire event for Redis/SSE (ISO `createdAt`). */
 export function toDebugEvent(doc: DebugEventDoc): DebugEvent {
@@ -23,6 +27,9 @@ export function toDebugEvent(doc: DebugEventDoc): DebugEvent {
     name: doc.name,
     input: doc.input,
     output: doc.output,
+    // Rows written before T-913 have neither field.
+    toolUseId: doc.toolUseId ?? null,
+    isError: doc.isError === true,
     at: doc.at.toISOString(),
     createdAt: doc.createdAt.toISOString(),
   };
@@ -42,6 +49,8 @@ export function createDebugEventsRepo(c: DbCollections) {
         name: input.name,
         input: input.input,
         output: input.output,
+        toolUseId: input.toolUseId,
+        isError: input.isError,
         at: new Date(input.at),
       });
       const counterId = debugEventCounterId(input.runId);
@@ -61,12 +70,12 @@ export function createDebugEventsRepo(c: DbCollections) {
       return doc;
     },
 
-    /** Timeline of one run, ascending by seq. */
+    /** Timeline of one run, ascending by seq (default = the per-run event cap, T-913). */
     listByRun(runId: string, limit?: number): Promise<DebugEventDoc[]> {
       return col
         .find({ runId })
         .sort({ seq: 1 })
-        .limit(clampLimit(limit, 500, 2000))
+        .limit(clampLimit(limit, READ_CAP, READ_CAP))
         .toArray();
     },
   };

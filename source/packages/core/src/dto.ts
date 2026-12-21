@@ -468,13 +468,19 @@ export type GenerationDetailDto = z.infer<typeof GenerationDetailDtoSchema>;
 
 // --- admin debug E2E (T-911, contracts/05) ------------------------------------------
 
-/** POST /api/admin/debug/runs — admin only. `debug` is always true for these projects. */
+/**
+ * POST /api/admin/debug/runs — admin only. `debug` is always true for these projects.
+ * Two body forms (contracts/05): JSON (this schema; reference images = sample files of the
+ * template folder) or multipart/form-data (T-913: same fields, `inputValues` as a JSON string,
+ * `stub` as "true"/"false", plus `images[<slotKey>]` files; a slot without an upload falls
+ * back to its sample image).
+ */
 export const CreateDebugRunReqSchema = z.object({
   templateSlug: z.string().min(1),
   /** Same shape the customer submit sends (validated against the template). */
   inputValues: InputValuesSchema.default({}),
   note: z.string().max(MAX_NOTE_CHARS).default(''),
-  /** Reference images are read from the template folder (first image of each slot). */
+  /** Sample images of the template folder fill any slot the request did not upload. */
   stub: z.boolean().default(true),
 });
 export type CreateDebugRunReq = z.infer<typeof CreateDebugRunReqSchema>;
@@ -496,6 +502,9 @@ export const DebugEventDtoSchema = z.object({
   name: z.string().nullable(),
   input: z.string().max(DEBUG_FIELD_MAX_CHARS).nullable(),
   output: z.string().max(DEBUG_FIELD_MAX_CHARS).nullable(),
+  /** T-913: pairs a tool_call with its tool_result (null for other kinds / older rows). */
+  toolUseId: z.string().nullable().default(null),
+  isError: z.boolean().default(false),
   createdAt: z.string(),
 });
 export type DebugEventDto = z.infer<typeof DebugEventDtoSchema>;

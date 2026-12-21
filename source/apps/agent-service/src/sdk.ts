@@ -6,6 +6,8 @@ import {
   MCP_SERVER_NAME,
   TOOL_GENERATE_VIDEO,
   TOOL_GET_PROJECT_CONTEXT,
+  type DebugSessionInfo,
+  type DebugUsageInfo,
   type ProjectContextDto,
 } from '@ugc/core';
 import type { Logger } from '@ugc/shared/agent';
@@ -63,17 +65,24 @@ export type RunAgentResult = {
 export type RunAgent = (params: RunAgentParams) => Promise<RunAgentResult>;
 
 /**
- * T-911: debug observer fed from the SDK stream. All methods are best-effort and optional —
- * normal runs pass nothing and pay nothing.
+ * T-911/T-913: debug observer fed from the SDK stream. All methods are best-effort and
+ * optional — normal runs pass nothing and pay nothing.
  */
 export type AgentDebugObserver = {
-  prompt(input: string): void;
+  /** The system prompt and the user prompt the agent received. */
+  prompt(input: string, role?: 'system' | 'user'): void;
+  /** SDK `system/init`: model, cwd, tools, skills, MCP servers, permission mode. */
+  session(info: DebugSessionInfo): void;
   assistant(text: string): void;
-  toolCall(name: string, input: unknown): void;
-  toolResult(name: string, output: unknown, error?: boolean): void;
+  /** A `thinking` block (only when the model/router emits one). */
+  thinking(text: string): void;
+  toolCall(name: string, input: unknown, toolUseId?: string): void;
+  toolResult(name: string, output: unknown, meta?: { error?: boolean; toolUseId?: string }): void;
   file(path: string, summary: unknown): void;
   step(name: string, output?: unknown): void;
   error(name: string, output: unknown): void;
+  /** SDK `result`: turns, duration, tokens, cost. */
+  usage(info: DebugUsageInfo): void;
 };
 
 // --- minimal structural view of the SDK message stream (full union is huge) ----------
@@ -81,6 +90,7 @@ export type AgentDebugObserver = {
 type AssistantBlock = {
   type: string;
   text?: string;
+  thinking?: string;
   name?: string;
   input?: unknown;
   id?: string;
@@ -90,11 +100,47 @@ type AssistantBlock = {
 };
 /** User-role message blocks: tool results (and, on `resume`, prior turns). */
 type UserBlock = { type: string; tool_use_id?: string; content?: unknown; is_error?: boolean };
+type SdkUsage = {
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
+};
+type SdkModelUsage = {
+  inputTokens?: number;
+  outputTokens?: number;
+  cacheReadInputTokens?: number;
+  cacheCreationInputTokens?: number;
+  costUSD?: number;
+};
 export type AgentSdkMessage =
-  | { type: 'system'; subtype?: string; tools?: string[]; skills?: string[]; model?: string }
+  | {
+      type: 'system';
+      subtype?: string;
+      tools?: string[];
+      skills?: string[];
+      model?: string;
+      cwd?: string;
+      mcp_servers?: { name: string; status?: string }[];
+      permissionMode?: string;
+      claude_code_version?: string;
+    }
   | { type: 'assistant'; message: { content: AssistantBlock[] } }
-  | { type: 'user'; message: { content: UserBlock[] } }
-  | { type: 'result'; subtype: string; result?: string; errors?: string[] }
+  | { type: 'user'; message: { content: UserBlock[] | string } }
+  | {
+      type: 'result';
+      subtype: string;
+      result?: string;
+      errors?: string[];
+      is_error?: boolean;
+      num_turns?: number;
+      duration_ms?: number;
+      duration_api_ms?: number;
+      total_cost_usd?: number;
+      stop_reason?: string | null;
+      usage?: SdkUsage;
+      modelUsage?: Record<string, SdkModelUsage>;
+    }
   | { type: string };
 
 export type AgentQuery = (params: { prompt: string; options?: Options }) => AsyncIterable<AgentSdkMessage>;
@@ -126,6 +172,83 @@ function isRateLimited(blob: string): boolean {
   return /tpm limit|rate_limit|overloaded|\b503\b/i.test(blob);
 }
 
+/** Flatten a tool_result `content` (string | text/image blocks) to plain text for the log. */
+export function toolResultText(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((block) => {
+        const b = block as { type?: string; text?: unknown } | null;
+        if (b && b.type === 'text' && typeof b.text === 'string') return b.text;
+        if (b && b.type === 'image') return '[image]';
+        return JSON.stringify(block);
+      })
+      .join('\n');
+  }
+  if (content === undefined || content === null) return '';
+  return JSON.stringify(content);
+}
+
+/** The `app` MCP tools never throw: a failure comes back as `{ error: {...} }` JSON text. */
+function mcpTextIsError(text: string): boolean {
+  if (!text.startsWith('{')) return false;
+  try {
+    const parsed = JSON.parse(text) as { error?: unknown; ok?: unknown } | null;
+    return !!parsed && typeof parsed === 'object' && parsed.error !== undefined && parsed.ok !== true;
+  } catch {
+    return false;
+  }
+}
+
+/** SDK `result` message → the `usage` debug event payload (cost is the SDK's own estimate). */
+export function toUsageInfo(result: Extract<AgentSdkMessage, { type: 'result' }>): DebugUsageInfo {
+  const modelUsage: DebugUsageInfo['modelUsage'] = {};
+  for (const [model, u] of Object.entries(result.modelUsage ?? {})) {
+    modelUsage[model] = {
+      inputTokens: u.inputTokens ?? 0,
+      outputTokens: u.outputTokens ?? 0,
+      cacheReadInputTokens: u.cacheReadInputTokens ?? 0,
+      cacheCreationInputTokens: u.cacheCreationInputTokens ?? 0,
+      costUSD: typeof u.costUSD === 'number' ? u.costUSD : null,
+    };
+  }
+  const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  return {
+    subtype: result.subtype,
+    isError: result.is_error === true || result.subtype !== 'success',
+    numTurns: num(result.num_turns),
+    durationMs: num(result.duration_ms),
+    durationApiMs: num(result.duration_api_ms),
+    totalCostUsd: num(result.total_cost_usd),
+    stopReason: result.stop_reason ?? null,
+    tokens: {
+      input: result.usage?.input_tokens ?? 0,
+      output: result.usage?.output_tokens ?? 0,
+      cacheRead: result.usage?.cache_read_input_tokens ?? 0,
+      cacheCreation: result.usage?.cache_creation_input_tokens ?? 0,
+    },
+    modelUsage,
+  };
+}
+
+/**
+ * Debug-only thinking switch (T-913). By default the SDK options are untouched, so a debug run
+ * behaves exactly like a real one and thinking shows only if the model/router emits it. Set
+ * `AGENT_DEBUG_THINKING=on` (adaptive) or `=<budget tokens>` to ask for visible thinking on
+ * debug runs — off by default because a router/model that rejects the param would fail the run.
+ */
+export function debugThinkingFromEnv(
+  value: string | undefined = process.env.AGENT_DEBUG_THINKING,
+): Options['thinking'] | undefined {
+  const v = value?.trim().toLowerCase();
+  if (!v || v === 'off' || v === '0' || v === 'false') return undefined;
+  const budget = Number(v);
+  if (Number.isFinite(budget) && budget > 0) {
+    return { type: 'enabled', budgetTokens: Math.trunc(budget), display: 'summarized' };
+  }
+  return { type: 'adaptive', display: 'summarized' };
+}
+
 type AttemptOutcome = {
   ok: boolean;
   finalText: string;
@@ -154,7 +277,8 @@ export const runAgent: RunAgent = async (params) => {
   };
 
   // T-911: the master prompt input (what the agent received) + the final message, once.
-  params.debug?.prompt(params.prompt);
+  params.debug?.prompt(systemPrompt, 'system');
+  params.debug?.prompt(params.prompt, 'user');
   params.debug?.step('query', { systemPromptChars: systemPrompt.length, skills });
 
   let lastErrors: string[] = [];
@@ -216,6 +340,11 @@ async function runOnce(args: {
     },
     env,
   };
+  // T-913: only a debug run may ask for visible thinking (off unless AGENT_DEBUG_THINKING is set).
+  if (params.debug) {
+    const thinking = debugThinkingFromEnv();
+    if (thinking) options.thinking = thinking;
+  }
 
   const errors: string[] = [];
   let finalText = '';
@@ -231,11 +360,18 @@ async function runOnce(args: {
       switch (msg.type) {
         case 'system':
           if ('subtype' in msg && msg.subtype === 'init') {
-            logger.info(
-              { tools: msg.tools, skills: msg.skills, model: msg.model },
-              'agent sdk init',
-            );
-            params.debug?.step('init', { tools: msg.tools, skills: msg.skills, model: msg.model });
+            const init = msg as Extract<AgentSdkMessage, { type: 'system' }>;
+            logger.info({ tools: init.tools, skills: init.skills, model: init.model }, 'agent sdk init');
+            params.debug?.session({
+              model: init.model ?? null,
+              cwd: init.cwd ?? null,
+              tools: init.tools ?? [],
+              skills: init.skills ?? [],
+              mcpServers: (init.mcp_servers ?? []).map((m) => ({ name: m.name, status: m.status ?? '' })),
+              permissionMode: init.permissionMode ?? null,
+              claudeCodeVersion: init.claude_code_version ?? null,
+              stub: ctx.project.stub === true,
+            });
           }
           break;
         case 'assistant': {
@@ -244,10 +380,14 @@ async function runOnce(args: {
             if (block.type === 'text' && block.text && block.text.trim()) {
               finalText = block.text;
               params.debug?.assistant(block.text);
+            } else if (block.type === 'thinking') {
+              if (block.thinking && block.thinking.trim()) params.debug?.thinking(block.thinking);
+            } else if (block.type === 'redacted_thinking') {
+              params.debug?.thinking('[redacted thinking]');
             } else if (block.type === 'tool_use') {
               if (block.name?.startsWith('mcp__')) mcpToolUsed = true;
               if (block.id) toolNames.set(block.id, block.name ?? 'tool');
-              params.debug?.toolCall(block.name ?? 'tool', block.input);
+              params.debug?.toolCall(block.name ?? 'tool', block.input, block.id);
               // Read/Glob/Grep/Skill leave a file-level trace in the admin timeline.
               if (block.name && block.name !== 'Skill' && !block.name.startsWith('mcp__')) {
                 const input = (block.input ?? {}) as Record<string, unknown>;
@@ -266,17 +406,24 @@ async function runOnce(args: {
           break;
         }
         case 'user': {
-          // Tool results arrive as user-role blocks (SDK_NOTES): label them with the tool name.
+          // Tool results arrive as user-role blocks (SDK_NOTES): pair them with the tool_use by id.
           const user = msg as Extract<AgentSdkMessage, { type: 'user' }>;
+          if (!Array.isArray(user.message.content)) break;
           for (const block of user.message.content) {
             if (block.type !== 'tool_result') continue;
             const name = (block.tool_use_id && toolNames.get(block.tool_use_id)) || 'tool';
-            params.debug?.toolResult(name, block.content, block.is_error === true);
+            const text = toolResultText(block.content);
+            const failed = block.is_error === true || (name.startsWith('mcp__') && mcpTextIsError(text));
+            params.debug?.toolResult(name, text, {
+              error: failed,
+              ...(block.tool_use_id ? { toolUseId: block.tool_use_id } : {}),
+            });
           }
           break;
         }
         case 'result': {
           const result = msg as Extract<AgentSdkMessage, { type: 'result' }>;
+          params.debug?.usage(toUsageInfo(result));
           if (result.subtype === 'success') {
             ok = true;
             if (result.result && result.result.trim()) finalText = result.result;

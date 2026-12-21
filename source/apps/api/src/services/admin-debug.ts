@@ -17,7 +17,7 @@ import {
 } from '@ugc/core';
 import type { Repositories } from '@ugc/db';
 import { subscribe, type RedisClient, type Subscription } from '@ugc/shared';
-import type { ProjectsService } from './projects.js';
+import type { ProjectsService, SubmissionImageInput } from './projects.js';
 import type { RunsService } from './runs.js';
 
 export type AdminDebugDeps = {
@@ -30,8 +30,8 @@ export type AdminDebugDeps = {
 };
 
 export type AdminDebugService = {
-  /** POST /api/admin/debug/runs → create + submit a debug project. */
-  createRun(body: unknown): Promise<{ projectId: string; runId: string }>;
+  /** POST /api/admin/debug/runs → create + submit a debug project (T-913: optional uploaded images). */
+  createRun(body: unknown, uploads?: SubmissionImageInput[]): Promise<{ projectId: string; runId: string }>;
   /** GET /api/admin/debug/runs/:runId/events → the stored timeline. */
   listEvents(runId: string): Promise<{ events: DebugEvent[] }>;
   /** GET /api/admin/debug/runs/:runId → project/run/generation status for the screen. */
@@ -59,7 +59,7 @@ export function createAdminDebugService(deps: AdminDebugDeps): AdminDebugService
   }
 
   return {
-    createRun: (body) => deps.projects.createDebugRun(body),
+    createRun: (body, uploads) => deps.projects.createDebugRun(body, uploads),
 
     async listEvents(runId) {
       await debugRun(runId);
