@@ -1,0 +1,250 @@
+{
+ "_note": "One profile per template. check_script.py --type <key> reads it. ERROR flags are hard rules for that template; everything else is a WARN.",
+ "lead": {
+  "name": "Lead Video",
+  "durations": [
+   15,
+   20,
+   30
+  ],
+  "ratio": "9:16 (4:5 cho Meta feed)",
+  "platform": "tiktok",
+  "product_share": 0.4,
+  "first_shot_product": false,
+  "product_by": 5,
+  "packshot": true,
+  "end_product": true,
+  "lens": "warn",
+  "store": false,
+  "content": "claim_or_promo",
+  "needs_offer": true,
+  "cta_any": [
+   "đăng ký",
+   "điền",
+   "để lại thông tin",
+   "bấm nút",
+   "nhấn nút",
+   "form"
+  ],
+  "cta_ban": [
+   "giỏ hàng",
+   "góc trái"
+  ],
+  "max_rate": 3.2,
+  "allow_shots": []
+ },
+ "ugc": {
+  "name": "UGC",
+  "durations": [
+   15,
+   20,
+   30
+  ],
+  "ratio": "9:16",
+  "platform": "tiktok",
+  "product_share": 0.4,
+  "first_shot_product": false,
+  "product_by": 5,
+  "packshot": true,
+  "end_product": true,
+  "lens": "warn",
+  "store": false,
+  "content": "claim_or_promo",
+  "cta_any": [
+   "giỏ hàng",
+   "góc trái",
+   "nhắn",
+   "thử",
+   "săn",
+   "chốt",
+   "rinh"
+  ],
+  "cta_ban": [],
+  "max_rate": 3.3,
+  "allow_shots": [
+   "handheld",
+   "rung tay"
+  ],
+  "note": "Mom at home with her child; use cases: drinking, going out, school run, active play.",
+  "min_secs": {
+   "hook": 2,
+   "use": 2,
+   "packshot": 3,
+   "cta": 2
+  }
+ },
+ "retailer": {
+  "name": "Retailer",
+  "durations": [
+   10,
+   15,
+   20,
+   30
+  ],
+  "ratio": "9:16",
+  "platform": "tiktok",
+  "product_share": 0.5,
+  "first_shot_product": true,
+  "product_by": 3,
+  "packshot": true,
+  "end_product": true,
+  "lens": "warn",
+  "store": true,
+  "content": "claim_or_promo",
+  "cta_any": [
+   "giỏ hàng",
+   "góc trái",
+   "nhắn shop",
+   "ghé",
+   "chốt",
+   "săn",
+   "rinh",
+   "hốt",
+   "nhắn"
+  ],
+  "cta_ban": [],
+  "max_rate": 3.2,
+  "allow_shots": [],
+  "note": "Staff at the counter advise a shopper; cutaways of healthy kids playing (no product) between store shots.",
+  "min_secs": {
+   "open": 2,
+   "advise": 3,
+   "broll": 2,
+   "packshot": 3,
+   "cta": 2
+  }
+ },
+ "tvc": {
+  "name": "TVC",
+  "durations": [
+   6,
+   10,
+   15,
+   20,
+   30
+  ],
+  "ratio": "16:9 (cắt 9:16 / 1:1 từ bản gốc)",
+  "platform": "registry",
+  "product_share": 0.35,
+  "first_shot_product": false,
+  "product_by": 8,
+  "packshot": true,
+  "end_product": true,
+  "lens": "off",
+  "store": false,
+  "content": "claim",
+  "cta_any": [],
+  "cta_ban": [
+   "giỏ hàng",
+   "góc trái",
+   "nhắn shop"
+  ],
+  "max_rate": 3.0,
+  "allow_shots": [],
+  "legal_super": true
+ },
+ "promo": {
+  "name": "Promo",
+  "durations": [
+   10,
+   12,
+   15
+  ],
+  "ratio": "9:16",
+  "platform": "tiktok",
+  "product_share": 0.6,
+  "first_shot_product": true,
+  "product_by": 3,
+  "packshot": true,
+  "end_product": true,
+  "lens": "warn",
+  "store": false,
+  "content": "promo",
+  "cta_any": [
+   "giỏ hàng",
+   "góc trái",
+   "nhắn shop",
+   "ghé",
+   "chốt",
+   "săn",
+   "rinh",
+   "hốt",
+   "nhận",
+   "nhắn",
+   "trên live",
+   "vào live"
+  ],
+  "cta_ban": [],
+  "max_rate": 3.2,
+  "allow_shots": [],
+  "oneshot": true,
+  "note": "One continuous shot around the child's gift; the child drinks a single carton or the carton is beside the gift.",
+  "min_secs": {
+   "_beat": 2,
+   "_last": 3
+  }
+ },
+ "animation": {
+  "name": "Animation",
+  "durations": [
+   10,
+   15,
+   20,
+   30
+  ],
+  "ratio": "9:16 hoặc 16:9",
+  "platform": "tiktok",
+  "product_share": 0.3,
+  "first_shot_product": false,
+  "product_by": 8,
+  "packshot": true,
+  "end_product": true,
+  "lens": "off",
+  "store": false,
+  "content": "claim_or_promo",
+  "cta_any": [],
+  "cta_ban": [],
+  "max_rate": 3.0,
+  "allow_shots": []
+ },
+ "trend": {
+  "name": "Trend",
+  "durations": [
+   7,
+   10,
+   15,
+   20,
+   30
+  ],
+  "ratio": "9:16",
+  "platform": "tiktok",
+  "product_share": 0.4,
+  "first_shot_product": false,
+  "product_by": 3,
+  "packshot": true,
+  "end_product": true,
+  "lens": "warn",
+  "store": false,
+  "content": "claim_or_promo",
+  "needs_trend": true,
+  "cta_any": [
+   "giỏ hàng",
+   "góc trái",
+   "nhắn",
+   "săn",
+   "chốt",
+   "rinh",
+   "thử"
+  ],
+  "cta_ban": [],
+  "max_rate": 3.4,
+  "allow_shots": []
+ },
+ "_pace": {
+  "_note": "VO pacing shared by compose.py and check_script.py. shot_max: syllables per second inside one cut (the last cut loses `tail` seconds so the line ends before the button). total_max per type = max_rate.",
+  "shot_max": 3.5,
+  "shot_hard": 4.0,
+  "tail": 0.5,
+  "max_shot_secs": 5
+ }
+}

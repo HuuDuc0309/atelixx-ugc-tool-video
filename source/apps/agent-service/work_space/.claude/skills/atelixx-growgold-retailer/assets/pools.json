@@ -1,0 +1,434 @@
+{
+ "type": "retailer",
+ "default_format": "4pack",
+ "speaker": "NV: ",
+ "shop_fallback": [
+  "Shop em",
+  "Cửa hàng em"
+ ],
+ "calcium_share": 0.66,
+ "optional_slots": [
+  "season",
+  "proof"
+ ],
+ "templates": {
+  "15": {
+   "A": [
+    [
+     "open",
+     "hook",
+     3
+    ],
+    [
+     "broll",
+     "season",
+     3
+    ],
+    [
+     "advise",
+     "claim",
+     3
+    ],
+    [
+     "packshot",
+     "claim2",
+     3
+    ],
+    [
+     "cta",
+     "cta",
+     3
+    ]
+   ],
+   "B": [
+    [
+     "open",
+     "hook",
+     3
+    ],
+    [
+     "advise",
+     "claim",
+     4
+    ],
+    [
+     "broll",
+     "none",
+     2
+    ],
+    [
+     "packshot",
+     "claim2",
+     3
+    ],
+    [
+     "cta",
+     "cta",
+     3
+    ]
+   ],
+   "C": [
+    [
+     "open",
+     "hook",
+     3
+    ],
+    [
+     "broll",
+     "none",
+     2
+    ],
+    [
+     "advise",
+     "claim",
+     3
+    ],
+    [
+     "packshot",
+     "claim2",
+     4
+    ],
+    [
+     "cta",
+     "cta",
+     3
+    ]
+   ],
+   "D": [
+    [
+     "open",
+     "hook",
+     3
+    ],
+    [
+     "advise",
+     "claim",
+     3
+    ],
+    [
+     "broll",
+     "claim2",
+     3
+    ],
+    [
+     "packshot",
+     "proof",
+     3
+    ],
+    [
+     "cta",
+     "cta",
+     3
+    ]
+   ]
+  }
+ },
+ "lines": {
+  "hook": [
+   "Chị ơi, gờ râu gôn bản mới về rồi nè!",
+   "Bé hiếu động, chị thử A bot gờ râu gôn nha.",
+   "Bé đi mẫu giáo, chị chọn gờ râu gôn nè.",
+   "Mẹ nào ghé cũng hỏi gờ râu gôn đó chị.",
+   "Bé tuổi nhổ giò, chị thử gờ râu gôn nha.",
+   "Chọn sữa cho bé hả chị? Gờ râu gôn nè!",
+   "{DEAL} cho gờ râu gôn nè chị!",
+   "{SHOP} có gờ râu gôn bản mới nè chị!",
+   "Khách quen nhà em chốt gờ râu gôn hoài!",
+   "Sữa quốc dân gờ râu gôn về rồi nè chị!",
+   "Gờ râu gôn lo cả chiều cao lẫn trí não nè chị!"
+  ],
+  "proof": [
+   "Vị vani ngọt dịu, bé dễ uống.",
+   "Pha sẵn, bỏ balo mang đi học tiện.",
+   "Công thức đến từ Hoa Kỳ đó chị.",
+   "Mẹ nào mua thử cũng quay lại.",
+   "Nạp trăm phần Canxi, bé chỉ hấp thu chừng sáu mươi.",
+   "A bot Hoa Kỳ, hơn hai mươi lăm năm cùng mẹ Việt."
+  ],
+  "cta": [
+   "Săn ngay trong giỏ hàng nha!",
+   "Bấm giỏ hàng góc trái nha các mẹ!",
+   "Rinh lốc này trong giỏ hàng nha!",
+   "Nhắn {shop} để được tư vấn nha!",
+   "Giá hời trong giỏ hàng, săn liền nha!",
+   "Săn ngay giá tốt trong giỏ hàng nha!"
+  ]
+ },
+ "header": {
+  "Nhân vật": "Nhân viên nữ sau quầy (đồng phục đúng ảnh tham chiếu, tóc gọn) · mẹ khách trước quầy (quay lưng hoặc ba phần tư, không thoại) · bé ở cảnh phụ (trông rõ là bé mẫu giáo, khỏe, năng động)",
+  "Cảnh phụ": "Bé chơi đùa (không có sản phẩm), xen giữa cảnh quầy"
+ },
+ "music": [
+  "upbeat pop nhạc cụ 120 BPM, vui tươi",
+  "ukulele + clap 120 BPM, sáng",
+  "pop điện tử nhẹ 120 BPM, nảy"
+ ],
+ "look": "commercial sáng high-key; cửa hàng gọn sạch, kệ thẳng; máy gimbal / slider êm; cảnh phụ bé: nắng tự nhiên, màu tươi, máy theo ngang tầm bé",
+ "supers": "shot mở: tên sản phẩm · shot claim: claim ngắn cạnh lốc · khung cuối: logo + nút giỏ hàng ở 1/5 dưới",
+ "shots": {
+  "open": [
+   {
+    "id": "open_lift_palm",
+    "size": "MS",
+    "cams": [
+     "slider tiến chậm",
+     "gimbal tiến chậm"
+    ],
+    "action": "Nhân viên sau quầy nâng lốc 4 trên lòng bàn tay ngang ngực, nhìn thẳng ống kính mời chào; mẹ khách đứng trước quầy, quay lưng ba phần tư",
+    "anchor": "lốc nằm trên lòng bàn tay, cả bàn tay đỡ dưới"
+   },
+   {
+    "id": "open_shelf_pick",
+    "size": "MS",
+    "cams": [
+     "máy tĩnh ngang ngực",
+     "slider ngang chậm"
+    ],
+    "action": "Nhân viên lấy lốc 4 từ kệ sau quầy, quay lại đặt lên lòng bàn tay, giơ về phía ống kính",
+    "anchor": "cả bàn tay đỡ dưới lốc"
+   },
+   {
+    "id": "open_ots_customer",
+    "size": "MS qua vai",
+    "cams": [
+     "qua vai mẹ khách, máy tĩnh",
+     "qua vai, gimbal nhích sang"
+    ],
+    "action": "Góc qua vai mẹ khách: nhân viên phía sau quầy nâng lốc 4 trên lòng bàn tay, nhìn ống kính cười",
+    "anchor": "lốc trên lòng bàn tay nhân viên"
+   },
+   {
+    "id": "open_counter_slide",
+    "size": "MCU",
+    "cams": [
+     "slider ngang chậm",
+     "máy tĩnh"
+    ],
+    "action": "Lốc 4 đứng trên mặt quầy, bàn tay nhân viên đặt phẳng cạnh lốc, đẩy nhẹ lốc về phía mẹ khách; nhân viên ngẩng nhìn ống kính",
+    "anchor": "bàn tay đặt phẳng cạnh lốc"
+   },
+   {
+    "id": "open_greet",
+    "size": "MS",
+    "cams": [
+     "gimbal lùi chậm",
+     "slider tiến chậm"
+    ],
+    "action": "Mẹ khách bước tới quầy, nhân viên mỉm cười, giơ lốc 4 trên lòng bàn tay chào, nhìn ống kính",
+    "anchor": "lốc trên lòng bàn tay, cả bàn tay đỡ"
+   }
+  ],
+  "advise": [
+   {
+    "id": "adv_tap",
+    "kind": "tap",
+    "size": "MCU",
+    "cams": [
+     "máy tĩnh",
+     "slider tiến chậm"
+    ],
+    "action": "Nhân viên giữ lốc 4 trên lòng bàn tay, ngón trỏ tay kia chạm nhẹ huy hiệu trên mặt trước, quay sang giải thích cho mẹ khách",
+    "anchor": "lốc trên lòng bàn tay, ngón tay chạm mặt trước"
+   },
+   {
+    "id": "adv_handoff",
+    "kind": "hand",
+    "size": "MS",
+    "cams": [
+     "máy tĩnh ngang quầy",
+     "gimbal nhích sang"
+    ],
+    "action": "Nhân viên đặt lốc 4 lên lòng bàn tay mẹ khách, mẹ khách đỡ bằng cả bàn tay, gật đầu nghe tư vấn",
+    "anchor": "lốc trên lòng bàn tay mẹ khách, cả bàn tay đỡ"
+   },
+   {
+    "id": "adv_point",
+    "kind": "point",
+    "size": "MCU",
+    "cams": [
+     "slider ngang chậm",
+     "máy tĩnh"
+    ],
+    "action": "Lốc 4 đứng trên mặt quầy, nhân viên chỉ ngón trỏ vào mặt trước, mẹ khách cúi nhìn theo",
+    "anchor": "bàn tay nhân viên đặt cạnh lốc"
+   },
+   {
+    "id": "adv_customer_hold",
+    "kind": "hand",
+    "size": "MS",
+    "cams": [
+     "qua vai nhân viên, máy tĩnh",
+     "gimbal tiến chậm"
+    ],
+    "action": "Mẹ khách nâng lốc 4 trên lòng bàn tay ngắm mặt trước, nhân viên đứng cạnh nói, tay chỉ nhẹ vào huy hiệu",
+    "anchor": "lốc trên lòng bàn tay mẹ khách"
+   },
+   {
+    "id": "adv_lean",
+    "kind": "tap",
+    "size": "MS",
+    "cams": [
+     "slider tiến chậm",
+     "máy tĩnh"
+    ],
+    "action": "Nhân viên nghiêng người qua quầy, giữ lốc 4 trên lòng bàn tay ở khoảng giữa nhân viên và mẹ khách, nói và gật đầu",
+    "anchor": "cả bàn tay đỡ dưới lốc"
+   }
+  ],
+  "broll": [
+   {
+    "id": "broll_run_yard",
+    "kind": "run",
+    "size": "WS",
+    "cams": [
+     "gimbal chạy theo ngang tầm bé",
+     "máy tĩnh góc thấp"
+    ],
+    "action": "Cảnh phụ: bé mẫu giáo mặc áo khoác mỏng chạy trên sân trường, cười tươi, nắng sáng",
+    "anchor": "—"
+   },
+   {
+    "id": "broll_slide",
+    "kind": "play",
+    "size": "MS",
+    "cams": [
+     "máy tĩnh",
+     "gimbal hạ thấp"
+    ],
+    "action": "Cảnh phụ: bé trượt cầu trượt ở khu vui chơi, giơ tay reo vui",
+    "anchor": "—"
+   },
+   {
+    "id": "broll_ball",
+    "kind": "sport",
+    "size": "WS",
+    "cams": [
+     "gimbal theo bé",
+     "slider ngang"
+    ],
+    "action": "Cảnh phụ: bé đá quả bóng nhỏ trên bãi cỏ, chạy theo bóng",
+    "anchor": "—"
+   },
+   {
+    "id": "broll_hopscotch",
+    "kind": "play",
+    "size": "MS",
+    "cams": [
+     "máy tĩnh từ trên cao vừa",
+     "gimbal ngang"
+    ],
+    "action": "Cảnh phụ: bé nhảy lò cò trên vạch phấn ở sân, bạn cùng lớp vỗ tay",
+    "anchor": "—"
+   },
+   {
+    "id": "broll_climb",
+    "kind": "sport",
+    "size": "MS",
+    "cams": [
+     "gimbal hạ thấp nhìn lên",
+     "máy tĩnh"
+    ],
+    "action": "Cảnh phụ: bé leo khung leo thấp ở khu vui chơi, quay xuống cười",
+    "anchor": "—"
+   },
+   {
+    "id": "broll_stage",
+    "kind": "show",
+    "size": "MS",
+    "cams": [
+     "slider ngang chậm",
+     "máy tĩnh"
+    ],
+    "action": "Cảnh phụ: bé múa văn nghệ cuối năm trên sân khấu nhỏ của lớp, cô giáo cổ vũ",
+    "anchor": "—"
+   },
+   {
+    "id": "broll_balloon",
+    "kind": "run",
+    "size": "MS",
+    "cams": [
+     "gimbal theo bé",
+     "máy tĩnh góc thấp"
+    ],
+    "action": "Cảnh phụ: bé kiễng chân với lấy quả bóng bay buộc trên cao, bắt được và cười",
+    "anchor": "—"
+   }
+  ],
+  "packshot": [
+   {
+    "id": "ps_counter_flat",
+    "hero": true,
+    "size": "MCU",
+    "cams": [
+     "máy tĩnh trực diện",
+     "slider tiến rất chậm"
+    ],
+    "action": "Packshot: nhân viên đặt lốc 4 đứng lên mặt quầy, mặt trước hướng ống kính, bàn tay đặt phẳng cạnh lốc, giữ yên",
+    "anchor": "bàn tay đặt phẳng cạnh lốc"
+   },
+   {
+    "id": "ps_counter_customer",
+    "hero": true,
+    "size": "MS",
+    "cams": [
+     "máy tĩnh ngang quầy",
+     "slider ngang chậm"
+    ],
+    "action": "Packshot: lốc 4 đứng trên mặt quầy giữa nhân viên và mẹ khách, mẹ khách đặt bàn tay cạnh lốc, gật đầu chọn",
+    "anchor": "bàn tay mẹ khách đặt cạnh lốc"
+   },
+   {
+    "id": "ps_counter_slider",
+    "hero": true,
+    "size": "MCU",
+    "cams": [
+     "slider ngang chậm qua mặt trước"
+    ],
+    "action": "Packshot: lốc 4 đứng trên mặt quầy, máy trượt ngang chậm, bàn tay nhân viên đặt phẳng cạnh lốc",
+    "anchor": "bàn tay đặt phẳng cạnh lốc"
+   }
+  ],
+  "cta": [
+   {
+    "id": "cta_point_down",
+    "size": "MS",
+    "cams": [
+     "máy tĩnh",
+     "slider lùi chậm"
+    ],
+    "action": "Nhân viên giữ lốc 4 trên lòng bàn tay, nhìn ống kính, tay kia chỉ xuống góc dưới; chừa 1/5 dưới khung",
+    "anchor": "lốc trên lòng bàn tay"
+   },
+   {
+    "id": "cta_counter_point",
+    "size": "MS",
+    "cams": [
+     "máy tĩnh",
+     "gimbal lùi chậm"
+    ],
+    "action": "Lốc 4 đứng trên mặt quầy, bàn tay nhân viên đặt cạnh lốc, nhân viên nhìn ống kính chỉ xuống; chừa 1/5 dưới khung",
+    "anchor": "bàn tay đặt cạnh lốc"
+   },
+   {
+    "id": "cta_customer_smile",
+    "size": "MS",
+    "cams": [
+     "máy tĩnh",
+     "slider lùi chậm"
+    ],
+    "action": "Mẹ khách ôm lốc 4 bằng cả bàn tay, quay về phía ống kính cười; nhân viên phía sau giơ ngón cái; chừa 1/5 dưới khung",
+    "anchor": "cả bàn tay mẹ khách đỡ lốc"
+   },
+   {
+    "id": "cta_wave",
+    "size": "MS",
+    "cams": [
+     "gimbal lùi chậm",
+     "máy tĩnh"
+    ],
+    "action": "Nhân viên nâng lốc 4 trên lòng bàn tay, tay kia vẫy mời, nhìn ống kính; chừa 1/5 dưới khung",
+    "anchor": "lốc trên lòng bàn tay"
+   }
+  ]
+ }
+}

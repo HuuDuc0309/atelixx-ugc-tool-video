@@ -1,0 +1,486 @@
+{
+ "type": "ugc",
+ "default_format": "single",
+ "speaker": "Mẹ: ",
+ "shop_fallback": [
+  "Shop em"
+ ],
+ "calcium_share": 0.6,
+ "optional_slots": [
+  "season",
+  "proof"
+ ],
+ "templates": {
+  "15": {
+   "A": [
+    [
+     "hook",
+     "hook",
+     3
+    ],
+    [
+     "use",
+     "season",
+     3
+    ],
+    [
+     "use",
+     "claim",
+     3
+    ],
+    [
+     "packshot",
+     "claim2",
+     3
+    ],
+    [
+     "cta",
+     "cta",
+     3
+    ]
+   ],
+   "B": [
+    [
+     "hook",
+     "hook",
+     3
+    ],
+    [
+     "use",
+     "claim",
+     4
+    ],
+    [
+     "use",
+     "none",
+     2
+    ],
+    [
+     "packshot",
+     "claim2",
+     3
+    ],
+    [
+     "cta",
+     "cta",
+     3
+    ]
+   ],
+   "C": [
+    [
+     "hook",
+     "hook",
+     3
+    ],
+    [
+     "use",
+     "none",
+     2
+    ],
+    [
+     "use",
+     "claim",
+     3
+    ],
+    [
+     "packshot",
+     "claim2",
+     4
+    ],
+    [
+     "cta",
+     "cta",
+     3
+    ]
+   ],
+   "D": [
+    [
+     "hook",
+     "hook",
+     3
+    ],
+    [
+     "use",
+     "claim",
+     3
+    ],
+    [
+     "packshot",
+     "claim2",
+     4
+    ],
+    [
+     "use",
+     "none",
+     2
+    ],
+    [
+     "cta",
+     "cta",
+     3
+    ]
+   ]
+  }
+ },
+ "lines": {
+  "hook": [
+   "Đồ đi học của bé không thể thiếu gờ râu gôn.",
+   "Bé nhà mình mê vị vani gờ râu gôn lắm.",
+   "Ngày nào bé nhà mình cũng có gờ râu gôn.",
+   "Hỏi con uống sữa gì? A bot gờ râu gôn nè.",
+   "Mình chọn sữa kỹ lắm, và chọn gờ râu gôn.",
+   "Bé hiếu động, mình cho uống gờ râu gôn.",
+   "Hộp gờ râu gôn nhỏ mà đủ chất, mê ghê!",
+   "Một hộp gờ râu gôn lo cả chiều cao, trí não."
+  ],
+  "proof": [
+   "Pha sẵn, bỏ balo cho con, gọn lắm.",
+   "Bé tự cầm uống ngon lành.",
+   "Đi chơi mình cũng mang theo, tiện ghê.",
+   "Công thức Hoa Kỳ nên mình yên tâm."
+  ],
+  "cta": [
+   "Mẹ nào muốn thử, bấm giỏ hàng nha.",
+   "Giỏ hàng góc trái nha các mẹ.",
+   "Các mẹ săn trong giỏ hàng nha.",
+   "Mẹ nào cần, săn trong giỏ hàng nha!",
+   "Giỏ hàng đang giá hời, săn liền nha!"
+  ]
+ },
+ "header": {
+  "Nhân vật": "Mẹ (nói với camera kiểu creator, giọng thật, không diễn) · bé trông rõ là bé đi nhà trẻ / mẫu giáo, tự đi vững, tự cầm hộp uống bằng ống hút",
+  "Bối cảnh": "Nhà ở sáng sủa, gọn; công viên; cổng trường; xe gia đình",
+  "Quy ước sản phẩm": "Một clip, một dạng sản phẩm (theo --format: hộp lẻ mặc định, ống hút ở góc nắp khi bé uống; hoặc lốc 4). Không bao giờ hai dạng trong cùng video"
+ },
+ "music": [
+  "lo-fi acoustic nhẹ 100 BPM",
+  "ukulele vui 110 BPM",
+  "pop nhẹ 105 BPM, ấm"
+ ],
+ "look": "phone-native nhưng sạch: ánh sáng cửa sổ tự nhiên, nhà gọn, máy selfie cầm tay ổn định (không rung giật), màu ấm thật; sản phẩm luôn mặt trước, có tay làm mốc",
+ "supers": "phụ đề lời mẹ kiểu creator · claim ngắn khi sản phẩm lên hình · khung cuối: logo + nút giỏ hàng ở 1/5 dưới",
+ "shots": {
+  "hook": [
+   {
+    "id": "hook_selfie_pack",
+    "size": "MCU selfie",
+    "cams": [
+     "selfie cầm tay ổn định"
+    ],
+    "action": "Mẹ cầm điện thoại selfie ở phòng khách, tay kia nâng lốc 4 ngang vai, nhìn thẳng camera nói chuyện",
+    "anchor": "lốc trên lòng bàn tay mẹ",
+    "format": "4pack"
+   },
+   {
+    "id": "hook_sofa_drink",
+    "size": "MS",
+    "cams": [
+     "máy đặt trên kệ, tĩnh",
+     "selfie cầm tay ổn định"
+    ],
+    "action": "Bé ngồi sofa cạnh mẹ, cả bàn tay bé ôm hộp lẻ uống bằng ống hút; mẹ nhìn camera cười nói",
+    "anchor": "hộp nằm gọn trong bàn tay bé",
+    "format": "single"
+   },
+   {
+    "id": "hook_fridge",
+    "size": "MS",
+    "cams": [
+     "máy tĩnh ngang ngực",
+     "selfie cầm tay ổn định"
+    ],
+    "action": "Mẹ mở tủ lạnh lấy lốc 4 ra, nâng trên lòng bàn tay, quay sang camera nói",
+    "anchor": "lốc trên lòng bàn tay mẹ",
+    "format": "4pack"
+   },
+   {
+    "id": "hook_door_bag",
+    "size": "MS",
+    "cams": [
+     "máy tĩnh góc thấp",
+     "selfie cầm tay ổn định"
+    ],
+    "action": "Sáng sớm ở cửa nhà, mẹ ngồi xổm cạnh bé, cắm hộp lẻ vào túi hông balo của bé, ngẩng nhìn camera",
+    "anchor": "balo cao hơn hẳn hộp, bàn tay mẹ cầm hộp",
+    "format": "single"
+   },
+   {
+    "id": "hook_selfie_single",
+    "format": "single",
+    "size": "MCU selfie",
+    "cams": [
+     "selfie cầm tay ổn định"
+    ],
+    "action": "Mẹ cầm điện thoại selfie ở phòng khách, tay kia nâng một hộp lẻ trên lòng bàn tay ngang vai, nhìn thẳng camera nói chuyện",
+    "anchor": "hộp trên lòng bàn tay mẹ"
+   },
+   {
+    "id": "hook_fridge_single",
+    "format": "single",
+    "size": "MS",
+    "cams": [
+     "máy tĩnh ngang ngực",
+     "selfie cầm tay ổn định"
+    ],
+    "action": "Mẹ mở cánh tủ lạnh lấy ra một hộp lẻ, nâng hộp trên lòng bàn tay, quay sang camera nói",
+    "anchor": "hộp trên lòng bàn tay mẹ"
+   }
+  ],
+  "use": [
+   {
+    "id": "use_park_drink",
+    "kind": "drink",
+    "size": "MS",
+    "cams": [
+     "gimbal ngang tầm bé",
+     "máy tĩnh"
+    ],
+    "action": "Bé chạy chơi ở công viên xong, ngồi ghế đá, cả bàn tay ôm hộp lẻ uống bằng ống hút",
+    "anchor": "hộp nằm gọn trong bàn tay bé",
+    "format": "single"
+   },
+   {
+    "id": "use_school_gate",
+    "kind": "school",
+    "size": "MS",
+    "cams": [
+     "máy tĩnh",
+     "gimbal lùi chậm"
+    ],
+    "action": "Ở cổng trường, mẹ chỉnh balo cho bé, hộp lẻ cắm ở túi hông balo, bé vẫy tay chào mẹ",
+    "anchor": "balo cao hơn hẳn hộp",
+    "format": "single"
+   },
+   {
+    "id": "use_car_trip",
+    "kind": "outing",
+    "size": "MCU",
+    "cams": [
+     "máy tĩnh ghế trước nhìn ra sau"
+    ],
+    "action": "Trên ghế sau ô tô đi chơi cuối tuần, bé cầm hộp lẻ bằng cả bàn tay uống, nhìn ra cửa sổ",
+    "anchor": "hộp nằm gọn trong bàn tay bé",
+    "format": "single"
+   },
+   {
+    "id": "use_ball",
+    "kind": "active",
+    "size": "WS",
+    "cams": [
+     "gimbal theo bé",
+     "máy tĩnh góc thấp"
+    ],
+    "action": "Bé đá quả bóng nhỏ ở sân chung cư, mẹ đứng xa vỗ tay cổ vũ",
+    "anchor": "—",
+    "format": "any"
+   },
+   {
+    "id": "use_mat_jump",
+    "kind": "active",
+    "size": "MS",
+    "cams": [
+     "máy tĩnh",
+     "gimbal ngang"
+    ],
+    "action": "Bé nhảy trên tấm thảm xốp ở nhà, giơ tay đòi mẹ bế, cả nhà cười",
+    "anchor": "—",
+    "format": "any"
+   },
+   {
+    "id": "use_picnic",
+    "kind": "outing",
+    "size": "MS",
+    "cams": [
+     "slider ngang chậm",
+     "máy tĩnh"
+    ],
+    "action": "Bé ngồi trên thảm picnic ở công viên, cầm hộp lẻ uống, mẹ ngồi cạnh xoa đầu",
+    "anchor": "hộp nằm gọn trong bàn tay bé",
+    "format": "single"
+   },
+   {
+    "id": "use_bike",
+    "kind": "active",
+    "size": "WS",
+    "cams": [
+     "gimbal theo bé"
+    ],
+    "action": "Bé đạp xe nhỏ có bánh phụ trong sân, quay lại cười với mẹ",
+    "anchor": "—",
+    "format": "any"
+   },
+   {
+    "id": "use_drawing",
+    "kind": "drink",
+    "size": "MCU",
+    "cams": [
+     "máy tĩnh từ trên cao vừa",
+     "slider ngang"
+    ],
+    "action": "Bé ngồi bàn vẽ tranh, hộp lẻ đứng cạnh tờ giấy, bàn tay bé đặt cạnh hộp",
+    "anchor": "bàn tay bé đặt cạnh hộp",
+    "format": "single"
+   },
+   {
+    "id": "use_pantry_pack",
+    "kind": "home",
+    "format": "4pack",
+    "size": "MS",
+    "cams": [
+     "máy tĩnh",
+     "slider ngang"
+    ],
+    "action": "Mẹ xếp lốc 4 đứng lên kệ bếp, bé đứng cạnh nhìn theo, bàn tay mẹ đặt phẳng cạnh lốc",
+    "anchor": "bàn tay mẹ đặt phẳng cạnh lốc"
+   },
+   {
+    "id": "use_point_pack",
+    "kind": "shop",
+    "format": "4pack",
+    "size": "MS",
+    "cams": [
+     "máy tĩnh",
+     "gimbal ngang"
+    ],
+    "action": "Bé chỉ tay vào lốc 4 đứng trên bàn, mẹ đặt tay phẳng cạnh lốc, mẹ con cùng cười",
+    "anchor": "bàn tay mẹ đặt phẳng cạnh lốc"
+   }
+  ],
+  "packshot": [
+   {
+    "id": "ps_table_flat",
+    "hero": true,
+    "size": "MCU",
+    "cams": [
+     "máy tĩnh trực diện",
+     "slider tiến rất chậm"
+    ],
+    "action": "Packshot: lốc 4 đứng trên bàn ăn gỗ sáng màu, mặt trước hướng camera, bàn tay mẹ đặt phẳng cạnh lốc",
+    "anchor": "bàn tay mẹ đặt phẳng cạnh lốc",
+    "format": "4pack"
+   },
+   {
+    "id": "ps_kitchen_shelf",
+    "hero": true,
+    "size": "MCU",
+    "cams": [
+     "slider ngang chậm",
+     "máy tĩnh"
+    ],
+    "action": "Packshot: mẹ đặt lốc 4 đứng trên kệ bếp gọn gàng, bàn tay mẹ đặt phẳng cạnh lốc, nắng sáng từ cửa sổ",
+    "anchor": "bàn tay mẹ đặt phẳng cạnh lốc",
+    "format": "4pack"
+   },
+   {
+    "id": "ps_family_hands",
+    "hero": true,
+    "size": "MCU",
+    "cams": [
+     "máy tĩnh trực diện"
+    ],
+    "action": "Packshot: lốc 4 đứng trên bàn, bàn tay bé và bàn tay mẹ cùng đặt cạnh lốc",
+    "anchor": "bàn tay mẹ và bàn tay bé đặt cạnh lốc",
+    "format": "4pack"
+   },
+   {
+    "id": "ps_table_single",
+    "hero": true,
+    "format": "single",
+    "size": "MCU",
+    "cams": [
+     "máy tĩnh trực diện",
+     "slider tiến rất chậm"
+    ],
+    "action": "Packshot: hộp lẻ đứng trên bàn ăn gỗ sáng màu, mặt trước hướng camera, bàn tay mẹ đặt phẳng cạnh hộp",
+    "anchor": "bàn tay mẹ đặt phẳng cạnh hộp"
+   },
+   {
+    "id": "ps_kitchen_single",
+    "hero": true,
+    "format": "single",
+    "size": "MCU",
+    "cams": [
+     "slider ngang chậm",
+     "máy tĩnh"
+    ],
+    "action": "Packshot: mẹ đặt hộp lẻ đứng trên kệ bếp gọn gàng, bàn tay mẹ đặt phẳng cạnh hộp, nắng sáng từ cửa sổ",
+    "anchor": "bàn tay mẹ đặt phẳng cạnh hộp"
+   },
+   {
+    "id": "ps_family_single",
+    "hero": true,
+    "format": "single",
+    "size": "MCU",
+    "cams": [
+     "máy tĩnh trực diện"
+    ],
+    "action": "Packshot: hộp lẻ đứng trên bàn, bàn tay bé và bàn tay mẹ cùng đặt cạnh hộp",
+    "anchor": "bàn tay mẹ và bàn tay bé đặt cạnh hộp"
+   }
+  ],
+  "cta": [
+   {
+    "id": "cta_selfie_point",
+    "size": "MCU selfie",
+    "cams": [
+     "selfie cầm tay ổn định"
+    ],
+    "action": "Mẹ selfie nâng lốc 4 trên lòng bàn tay, nhìn camera, tay kia chỉ xuống; chừa 1/5 dưới khung",
+    "anchor": "lốc trên lòng bàn tay mẹ",
+    "format": "4pack"
+   },
+   {
+    "id": "cta_family_wave",
+    "size": "MS",
+    "cams": [
+     "máy tĩnh trên kệ"
+    ],
+    "action": "Bé đứng cạnh mẹ, mẹ nâng lốc 4 trên lòng bàn tay, cả nhà nhìn camera vẫy tay; chừa 1/5 dưới khung",
+    "anchor": "lốc trên lòng bàn tay mẹ",
+    "format": "4pack"
+   },
+   {
+    "id": "cta_table_point",
+    "size": "MS",
+    "cams": [
+     "máy tĩnh",
+     "slider lùi chậm"
+    ],
+    "action": "Lốc 4 đứng trên bàn, mẹ ngồi sau bàn nhìn camera chỉ xuống, bàn tay đặt cạnh lốc; chừa 1/5 dưới khung",
+    "anchor": "bàn tay mẹ đặt cạnh lốc",
+    "format": "4pack"
+   },
+   {
+    "id": "cta_selfie_single",
+    "format": "single",
+    "size": "MCU selfie",
+    "cams": [
+     "selfie cầm tay ổn định"
+    ],
+    "action": "Mẹ selfie nâng hộp lẻ trên lòng bàn tay, nhìn camera, tay kia chỉ xuống; chừa 1/5 dưới khung",
+    "anchor": "hộp trên lòng bàn tay mẹ"
+   },
+   {
+    "id": "cta_family_single",
+    "format": "single",
+    "size": "MS",
+    "cams": [
+     "máy tĩnh trên kệ"
+    ],
+    "action": "Bé đứng cạnh mẹ, mẹ nâng hộp lẻ trên lòng bàn tay, cả nhà nhìn camera vẫy tay; chừa 1/5 dưới khung",
+    "anchor": "hộp trên lòng bàn tay mẹ"
+   },
+   {
+    "id": "cta_table_single",
+    "format": "single",
+    "size": "MS",
+    "cams": [
+     "máy tĩnh",
+     "slider lùi chậm"
+    ],
+    "action": "Hộp lẻ đứng trên bàn, mẹ ngồi sau bàn nhìn camera chỉ xuống, bàn tay đặt cạnh hộp; chừa 1/5 dưới khung",
+    "anchor": "bàn tay mẹ đặt cạnh hộp"
+   }
+  ]
+ }
+}

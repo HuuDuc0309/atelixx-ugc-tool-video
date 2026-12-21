@@ -1,0 +1,957 @@
+{
+ "product": "Abbott Grow Gold Hương Vani 180ml (pha sẵn)",
+ "name_spoken": "Abbott Grow Gold",
+ "formats": {
+  "4pack": {
+   "spoken": "lốc bốn hộp",
+   "count_words_to_avoid": [
+    "hai",
+    "đôi",
+    "cặp",
+    "một nửa",
+    "nửa",
+    "cả hai",
+    "ba hộp",
+    "lốc 3",
+    "lốc ba",
+    "một hộp",
+    "hộp lẻ",
+    "thùng"
+   ]
+  },
+  "single": {
+   "spoken": "hộp",
+   "count_words_to_avoid": [
+    "lốc",
+    "hai hộp",
+    "cả hai",
+    "cặp",
+    "thùng",
+    "bốn hộp"
+   ]
+  },
+  "case": {
+   "spoken": "thùng",
+   "count_words_to_avoid": [
+    "lốc ba",
+    "hai thùng",
+    "cả hai"
+   ]
+  }
+ },
+ "pack_claims_exact": [
+  "CANXI CITRAT",
+  "TĂNG 20% KHẢ NĂNG HẤP THU CANXI SO VỚI CANXI CARBONAT",
+  "CHIỀU CAO D3, K2",
+  "TRÍ NÃO DHA Tryptophan",
+  "SẢN PHẨM CỦA ABBOTT HOA KỲ",
+  "THỂ TÍCH THỰC 180 mL",
+  "HƯƠNG VANI",
+  "SỮA DINH DƯỠNG PHA SẴN",
+  "G-Power PRO",
+  "CAO HƠN, THÔNG MINH HƠN"
+ ],
+ "safe_descriptors": [
+  "hương vani",
+  "pha sẵn",
+  "uống liền",
+  "hộp 180ml",
+  "lốc bốn hộp",
+  "nhỏ gọn",
+  "tiện mang theo",
+  "dòng mới",
+  "bao bì mới",
+  "sản phẩm của Abbott Hoa Kỳ"
+ ],
+ "claim_keywords": [
+  "tăng",
+  "giúp",
+  "hấp thu",
+  "phát triển",
+  "cao",
+  "chiều cao",
+  "trí não",
+  "thông minh",
+  "miễn dịch",
+  "tiêu hóa",
+  "đề kháng",
+  "xương",
+  "so với",
+  "phần trăm",
+  "%",
+  "chân dài",
+  "tốt hơn",
+  "số 1",
+  "nhất"
+ ],
+ "flag_always": [
+  "chân dài",
+  "miễn dịch",
+  "tiêu hóa",
+  "số 1",
+  "nhất"
+ ],
+ "notes": "Pack comparator is 'so với canxi carbonat'. The brand registry (brand_registry) also approves 'so với bản cũ' / 'so với công thức trước' and the listed aspiration phrases for the retailer channel; sentences covered by brand_registry are not flagged. Anything else (other comparators, unlisted benefits) → [CẦN DUYỆT].",
+ "brand_registry": {
+  "source": "AGG_SYSTEM CORE v4 SC_01 Claim Registry + SC_05 Promotion + PF_03 Retailer v5 (brand-approved). Wins over pack-only checks for the retailer channel.",
+  "approved_comparators": [
+   "canxi carbonat",
+   "bản cũ",
+   "công thức trước",
+   "so với công thức trước",
+   "so với bản cũ"
+  ],
+  "version_phrases_required_with_ingredients": [
+   "bản cải tiến",
+   "bản mới",
+   "dòng nâng cấp",
+   "công thức cải tiến",
+   "bản nâng cấp"
+  ],
+  "approved_phrases": [
+   "canxi citrat hỗ trợ tăng hai mươi phần trăm khả năng hấp thu canxi so với bản cũ",
+   "canxi citrat giúp tăng hai mươi phần trăm khả năng hấp thu canxi so với bản cũ",
+   "tăng hai mươi phần trăm hấp thu vào xương",
+   "năm loại canxi",
+   "phức hợp năm loại canxi",
+   "vitamin d3 và k2 đưa canxi vào thẳng trong xương",
+   "đạm chất lượng cao giúp tăng cường phát triển cả xương và cơ toàn diện",
+   "đạm chất lượng cao cho cả xương và cơ",
+   "bứt phá chiều cao",
+   "nhổ giò",
+   "tăng bề dọc",
+   "nhập hội chân dài",
+   "cao lớn",
+   "hươu cao cổ của lớp",
+   "dha và tryptophan hỗ trợ phát triển não bộ",
+   "hỗ trợ phát triển não bộ",
+   "hai mươi sáu vitamin và khoáng chất",
+   "fos và inulin hỗ trợ hệ tiêu hoá khoẻ mạnh",
+   "fos và inulin hỗ trợ hệ tiêu hóa khỏe mạnh",
+   "đưa canxi vào thẳng trong xương"
+  ],
+  "approved_deals": [
+   "deal độc quyền từ nhãn hàng",
+   "ưu đãi độc quyền chỉ có tại shop",
+   "chương trình riêng dành cho khách hàng của shop",
+   "ba mươi deal độc quyền dành cho khách hàng mới",
+   "ba mươi suất ưu đãi dành riêng cho khách hàng mới",
+   "voucher hai trăm nghìn độc quyền tại shop (thùng)",
+   "giá sau ưu đãi (chỉ khi có giá thật được duyệt)"
+  ],
+  "banned": [
+   "cao vượt trội",
+   "chắc chắn cao",
+   "thoát lùn",
+   "cao vọt",
+   "tranh nhau",
+   "giành nhau",
+   "hết cơ hội",
+   "giải pháp",
+   "người tiêu dùng",
+   "xu hướng thị trường",
+   "được nghiên cứu để",
+   "công thức vượt trội",
+   "không gây nóng bón",
+   "hết táo bón",
+   "AGG"
+  ]
+ },
+ "spoken_phonetic": {
+  "_rule": "In every spoken line (VO / dialogue) the brand is written the way it is said, so the video model pronounces it correctly. Printed packaging text and edit supers keep the real spelling.",
+  "map": [
+   [
+    "Abbott Grow Gold",
+    "A bot gờ râu gôn"
+   ],
+   [
+    "Grow Gold",
+    "gờ râu gôn"
+   ],
+   [
+    "Abbott",
+    "A bot"
+   ]
+  ]
+ },
+ "brand_spoken": [
+  "a bot gờ râu gôn",
+  "gờ râu gôn"
+ ],
+ "claims_menu": [
+  {
+   "id": "citrat_20",
+   "group": "canxi",
+   "topic": "Canxi Citrat · hấp thu",
+   "counts": true,
+   "keys": [
+    "canxi citrat",
+    "hai mươi phần trăm"
+   ],
+   "needs_version_phrase": true,
+   "rule": "three parts, always: Canxi Citrat + (verb) hai mươi phần trăm khả năng hấp thu Canxi + comparator",
+   "variants": [
+    "{version} có Canxi Citrat{desc}, {verb} hai mươi phần trăm khả năng hấp thu Canxi {comp}.",
+    "{version} thêm Canxi Citrat{desc}, {verb} hai mươi phần trăm khả năng hấp thu Canxi {comp}.",
+    "Canxi Citrat{desc} ở {version_l} {verb} hai mươi phần trăm khả năng hấp thu Canxi {comp}."
+   ],
+   "variants_tiktok": [
+    "{version} có Canxi Citrat{desc}, hỗ trợ tăng khả năng hấp thu Canxi so với công thức trước.",
+    "{version} thêm Canxi Citrat{desc}, giúp bé tận dụng Canxi hiệu quả hơn.",
+    "Canxi Citrat{desc} ở {version_l} hỗ trợ tăng khả năng hấp thu Canxi so với công thức trước.",
+    "{version} có Canxi Citrat{desc}, giúp tăng hai mươi phần trăm khả năng hấp thu Canxi so với bản cũ.",
+    "{version} có Canxi Citrat{desc}, hỗ trợ tăng hai mươi phần trăm khả năng hấp thu Canxi so với công thức trước."
+   ],
+   "short_variants_tiktok": [
+    "Bản mới có Canxi Citrat dễ hấp thu.",
+    "Bản cải tiến có Canxi Citrat dễ hấp thu.",
+    "Bản mới: Canxi Citrat quý, dễ hấp thu."
+   ]
+  },
+  {
+   "id": "d3_k2",
+   "group": "canxi",
+   "topic": "Vitamin D3 K2 · dẫn Canxi đi đúng chỗ",
+   "counts": true,
+   "keys": [
+    "d3",
+    "k2"
+   ],
+   "needs_version_phrase": true,
+   "variants": [
+    "{version} có Vitamin D3 và K2 đưa Canxi vào thẳng trong xương.",
+    "{version} thêm Vitamin D3 và K2, dẫn đường cho Canxi vào đúng chỗ.",
+    "Vitamin D3 và K2 ở {version_l} đưa Canxi vào thẳng trong xương."
+   ],
+   "variants_tiktok": [
+    "{version} có Vitamin D3 và K2 hỗ trợ hấp thu và sử dụng Canxi hiệu quả hơn.",
+    "{version} thêm Vitamin D3 và K2, dẫn đường cho Canxi đi đúng chỗ.",
+    "Vitamin D3 và K2 ở {version_l} dẫn đường cho Canxi đi đúng chỗ, không lo lạc đường.",
+    "{version} có Vitamin D3 và K2 đưa Canxi vào thẳng trong xương.",
+    "{version} có Vitamin D3 và K2 giúp hấp thu Canxi vào xương, hỗ trợ phát triển chiều cao hiệu quả."
+   ],
+   "short_variants_tiktok": [
+    "Bản mới thêm D3, K2 dẫn đường cho Canxi.",
+    "Bản mới thêm D3, K2 đưa Canxi đúng chỗ.",
+    "Bản mới có D3, K2 dẫn đường cho Canxi.",
+    "D3, K2 đưa Canxi vào thẳng trong xương.",
+    "D3, K2 giúp Canxi vào xương, hỗ trợ chiều cao."
+   ]
+  },
+  {
+   "id": "citrat_d3k2",
+   "group": "canxi",
+   "topic": "Citrat + D3 K2 (giữ lại và đưa tới)",
+   "counts": true,
+   "keys": [
+    "canxi citrat"
+   ],
+   "needs_version_phrase": true,
+   "min_seconds": 6,
+   "variants": [
+    "{version} có Canxi Citrat {verb} hai mươi phần trăm khả năng hấp thu Canxi {comp}, thêm Vitamin D3 và K2 đưa Canxi vào thẳng trong xương."
+   ],
+   "variants_tiktok": [
+    "{version} có Canxi Citrat hỗ trợ tăng khả năng hấp thu Canxi so với công thức trước, thêm Vitamin D3 và K2 dẫn đường cho Canxi đi đúng chỗ."
+   ]
+  },
+  {
+   "id": "five_calcium",
+   "group": "canxi",
+   "topic": "phức hợp 5 loại Canxi",
+   "counts": true,
+   "keys": [
+    "năm loại canxi",
+    "5 loại canxi"
+   ],
+   "needs_version_phrase": true,
+   "not_formats": [
+    "4pack"
+   ],
+   "note": "'năm' can pull a 4-pack video off its count",
+   "variants": [
+    "{version} có phức hợp năm loại Canxi.",
+    "{version} gom hẳn năm loại Canxi.",
+    "{version} có tới năm loại Canxi."
+   ],
+   "variants_tiktok": [
+    "{version} có phức hợp tới năm loại Canxi, hỗ trợ bổ sung và hấp thu Canxi hiệu quả hơn."
+   ],
+   "short_variants_tiktok": [
+    "Bản mới có tới năm loại Canxi."
+   ]
+  },
+  {
+   "id": "protein",
+   "group": "canxi",
+   "topic": "đạm · xương và cơ",
+   "counts": true,
+   "keys": [
+    "đạm chất lượng cao"
+   ],
+   "with_claim": "canxi",
+   "note": "never alone: only after a calcium line",
+   "variants": [
+    "Thêm đạm chất lượng cao cho cả xương và cơ.",
+    "Đạm chất lượng cao giúp tăng cường phát triển cả xương và cơ toàn diện."
+   ],
+   "variants_tiktok": [
+    "Thêm đạm chất lượng cao, đồng hành cùng sự phát triển thể chất toàn diện của bé."
+   ],
+   "short_variants_tiktok": [
+    "Đạm chất lượng cao, đồng hành cùng bé lớn khỏe.",
+    "Đạm chất lượng cao cho bé lớn khỏe."
+   ],
+   "solo": false
+  },
+  {
+   "id": "calcium_amount",
+   "group": "canxi",
+   "topic": "hàm lượng Canxi 292mg/180ml",
+   "counts": true,
+   "keys": [
+    "miligam",
+    "mg",
+    "mi li gam",
+    "hai trăm chín mươi hai"
+   ],
+   "vo": true,
+   "note": "292mg/180ml: the client's scripts say it in the VO ('hai trăm chín mươi hai mi li gam'); the super writes exactly '292mg/180ml'. No other mg numbers.",
+   "variants": [
+    "292mg/180ml"
+   ],
+   "variants_tiktok": [
+    "Mỗi hộp có hai trăm chín mươi hai mi li gam Canxi."
+   ],
+   "short_variants_tiktok": [
+    "Mỗi hộp có hai trăm chín mươi hai mi li gam Canxi."
+   ]
+  },
+  {
+   "id": "dha_tryptophan",
+   "group": "duong_chat",
+   "topic": "trí não · DHA và Tryptophan",
+   "counts": true,
+   "keys": [
+    "dha",
+    "tryptophan"
+   ],
+   "variants": [
+    "Có DHA và Tryptophan hỗ trợ phát triển não bộ.",
+    "DHA và Tryptophan hỗ trợ khả năng quan sát, học tập và ghi nhớ.",
+    "DHA và Tryptophan hỗ trợ phát triển não bộ cho con."
+   ],
+   "note": "registry also says 'bộ đôi DHA và Tryptophan'; 'đôi' is a count word, so it is left out of spoken lines",
+   "variants_tiktok": [
+    "Có DHA và Tryptophan giúp bé thông minh, nhanh nhẹn hơn.",
+    "DHA và Tryptophan hỗ trợ bé tiếp thu, ghi nhớ khi học.",
+    "Có DHA và Tryptophan hỗ trợ phát triển não bộ."
+   ],
+   "short_variants_tiktok": [
+    "DHA, Tryptophan cho bé thông minh, nhanh nhẹn.",
+    "DHA, Tryptophan hỗ trợ tiếp thu, ghi nhớ.",
+    "DHA, Tryptophan hỗ trợ ghi nhớ.",
+    "DHA, Tryptophan hỗ trợ phát triển não bộ."
+   ]
+  },
+  {
+   "id": "brain_four",
+   "group": "duong_chat",
+   "topic": "trí não · bốn dưỡng chất",
+   "counts": true,
+   "keys": [
+    "cholin",
+    "taurin"
+   ],
+   "note": "spell Cholin, Taurin (not Choline, Taurine)",
+   "variants": [
+    "Có DHA, Cholin, Taurin và Tryptophan hỗ trợ phát triển não bộ."
+   ],
+   "variants_tiktok": [
+    "Có DHA, Cholin, Taurin và Tryptophan giúp bé thông minh, nhanh nhẹn hơn.",
+    "Có DHA, Cholin, Taurin và Tryptophan hỗ trợ phát triển não bộ, giúp bé quan sát, ghi nhớ."
+   ],
+   "short_variants_tiktok": [
+    "Cholin, Taurin cho bé thông minh, nhanh nhẹn.",
+    "Cholin, Taurin hỗ trợ phát triển não bộ."
+   ]
+  },
+  {
+   "id": "tryptophan_sleep",
+   "group": "duong_chat",
+   "topic": "Tryptophan · giấc ngủ",
+   "counts": true,
+   "keys": [
+    "ngủ ngon"
+   ],
+   "variants": [
+    "Có Tryptophan giúp bé ngủ ngon hơn."
+   ],
+   "tiktok_ok": false,
+   "tiktok_note": "'ngủ ngon' là claim sức khỏe nhẹ, chờ duyệt trên TikTok"
+  },
+  {
+   "id": "tryptophan_learning",
+   "group": "duong_chat",
+   "topic": "Tryptophan · học tập, ghi nhớ",
+   "counts": true,
+   "keys": [
+    "học tập và ghi nhớ",
+    "tiếp thu, ghi nhớ"
+   ],
+   "variants": [
+    "Tryptophan giúp phát triển các vùng não bộ liên quan đến học tập và ghi nhớ."
+   ],
+   "variants_tiktok": [
+    "Có Tryptophan hỗ trợ bé tiếp thu, ghi nhớ khi học."
+   ],
+   "short_variants_tiktok": [
+    "Tryptophan hỗ trợ tiếp thu, ghi nhớ khi học.",
+    "Tryptophan hỗ trợ tiếp thu, ghi nhớ."
+   ]
+  },
+  {
+   "id": "vitamins_26",
+   "group": "duong_chat",
+   "topic": "26 vitamin và khoáng chất",
+   "counts": true,
+   "keys": [
+    "vitamin và khoáng chất"
+   ],
+   "not_formats": [
+    "4pack"
+   ],
+   "note": "a number other than the pack count: keep it out of a 4-pack video",
+   "variants": [
+    "Có hai mươi sáu vitamin và khoáng chất.",
+    "Đủ hai mươi sáu vitamin và khoáng chất cho con."
+   ],
+   "variants_tiktok": [
+    "Có hai mươi sáu vitamin và khoáng chất hỗ trợ sức khỏe tổng thể."
+   ],
+   "short_variants_tiktok": [
+    "Hai mươi sáu vitamin, hỗ trợ sức khỏe tổng thể."
+   ]
+  },
+  {
+   "id": "immunity_ace",
+   "group": "duong_chat",
+   "topic": "miễn dịch · Vitamin A, C, E",
+   "counts": true,
+   "keys": [
+    "vitamin a, c, e",
+    "vitamin a c e"
+   ],
+   "variants": [
+    "Có Vitamin A, C, E hỗ trợ miễn dịch.",
+    "Thêm Vitamin A, C, E hỗ trợ miễn dịch cho con."
+   ],
+   "tiktok_ok": false,
+   "tiktok_note": "'miễn dịch' không dùng trên TikTok"
+  },
+  {
+   "id": "fos_inulin",
+   "group": "duong_chat",
+   "topic": "tiêu hoá · FOS và Inulin",
+   "counts": true,
+   "keys": [
+    "fos",
+    "inulin"
+   ],
+   "variants": [
+    "Có FOS và Inulin hỗ trợ hệ tiêu hoá khoẻ mạnh.",
+    "FOS và Inulin hỗ trợ hệ tiêu hoá khoẻ mạnh và khả năng hấp thu."
+   ],
+   "tiktok_ok": false,
+   "tiktok_note": "claim tiêu hóa chờ brand chốt trên TikTok"
+  },
+  {
+   "id": "digestion_ps",
+   "group": "duong_chat",
+   "topic": "hấp thu · giảm lắng đọng (Problem Solution only)",
+   "counts": true,
+   "keys": [
+    "nóng bón"
+   ],
+   "angles": [
+    "problem_solution"
+   ],
+   "note": "always 'giảm thiểu tình trạng…'; never 'không gây nóng bón', never 'táo bón'",
+   "variants": [
+    "tăng hai mươi phần trăm khả năng hấp thu Canxi, giảm thiểu tình trạng Canxi không được hấp thu bị lắng đọng lại, gây nóng bón cho con"
+   ],
+   "tiktok_ok": false,
+   "tiktok_note": "Digestion chờ brand chốt trên TikTok"
+  },
+  {
+   "id": "taste",
+   "group": "add_on",
+   "topic": "vị vani",
+   "counts": false,
+   "keys": [
+    "vị vani"
+   ],
+   "variants": [
+    "Vị vani ngọt dịu, dễ uống.",
+    "Vị vani khá dễ chịu, không ngọt gắt.",
+    "Vị vani thơm sữa, ngọt dịu, không gắt."
+   ],
+   "variants_tiktok": [
+    "Vị vani ngọt dịu, dễ uống.",
+    "Vị vani khá dễ chịu, không ngọt gắt.",
+    "Vị vani thơm sữa, ngọt dịu, không gắt."
+   ]
+  },
+  {
+   "id": "origin",
+   "group": "add_on",
+   "topic": "xuất xứ",
+   "counts": false,
+   "keys": [
+    "hoa kỳ",
+    "sữa ngoại",
+    "hai mươi lăm năm"
+   ],
+   "variants": [
+    "Sữa ngoại, công thức A bot Hoa Kỳ.",
+    "Sản phẩm của A bot Hoa Kỳ.",
+    "Abbott Hoa Kỳ, quen thuộc với mẹ Việt.",
+    "A bot Hoa Kỳ, hơn hai mươi lăm năm cùng mẹ Việt."
+   ],
+   "variants_tiktok": [
+    "Sữa ngoại, công thức đến từ Hoa Kỳ.",
+    "Công thức A bot đến từ Hoa Kỳ.",
+    "Abbott Hoa Kỳ, quen thuộc với mẹ Việt.",
+    "A bot Hoa Kỳ, hơn hai mươi lăm năm cùng mẹ Việt."
+   ]
+  },
+  {
+   "id": "convenience",
+   "group": "add_on",
+   "topic": "pha sẵn, tiện mang theo",
+   "counts": false,
+   "keys": [
+    "pha sẵn"
+   ],
+   "note": "an extra benefit only: never the opening line, never the main reason to buy",
+   "variants": [
+    "Pha sẵn, không cần thêm bước pha chế.",
+    "Pha sẵn, con tự uống tại lớp được.",
+    "Pha sẵn, mang đi học gọn gàng."
+   ],
+   "variants_tiktok": [
+    "Pha sẵn, không cần thêm bước pha chế.",
+    "Pha sẵn, con tự uống tại lớp được.",
+    "Pha sẵn, mang đi học gọn gàng."
+   ]
+  },
+  {
+   "id": "genuine_3a",
+   "group": "add_on",
+   "topic": "chính hãng (Trust)",
+   "counts": false,
+   "keys": [
+    "chính hãng",
+    "3a"
+   ],
+   "angles": [
+    "trust"
+   ],
+   "variants": [
+    "Hàng chính hãng, nhập trực tiếp từ A bot 3A."
+   ],
+   "variants_tiktok": [
+    "Hàng nhập từ A bot 3A, tem nhãn và hạn sử dụng rõ ràng."
+   ]
+  }
+ ],
+ "promo_menu": [
+  {
+   "id": "brand_deal",
+   "keys": [
+    "deal độc quyền từ nhãn hàng",
+    "deal độc quyền nhãn hàng",
+    "ưu đãi riêng từ nhãn hàng"
+   ],
+   "variants": [
+    "deal độc quyền từ nhãn hàng",
+    "ưu đãi riêng từ nhãn hàng"
+   ]
+  },
+  {
+   "id": "shop_only",
+   "keys": [
+    "độc quyền chỉ có tại",
+    "chỉ có tại shop"
+   ],
+   "variants": [
+    "ưu đãi độc quyền chỉ có tại shop"
+   ]
+  },
+  {
+   "id": "shop_program",
+   "keys": [
+    "chương trình riêng"
+   ],
+   "variants": [
+    "chương trình riêng cho khách của shop",
+    "chương trình riêng dành cho khách hàng của shop"
+   ]
+  },
+  {
+   "id": "new_customer_30",
+   "keys": [
+    "ba mươi deal",
+    "ba mươi suất",
+    "deal độc quyền cho khách",
+    "deal khách mới",
+    "khách hàng mới",
+    "khách mới"
+   ],
+   "variants": [
+    "ba mươi deal độc quyền cho khách mới",
+    "ba mươi suất ưu đãi dành riêng cho khách hàng mới",
+    "chương trình riêng cho khách hàng mới"
+   ]
+  },
+  {
+   "id": "voucher_200k",
+   "keys": [
+    "voucher hai trăm"
+   ],
+   "formats": [
+    "case"
+   ],
+   "note": "case (thùng) only",
+   "variants": [
+    "voucher hai trăm nghìn độc quyền tại shop"
+   ]
+  },
+  {
+   "id": "price_after",
+   "keys": [
+    "giá sau ưu đãi"
+   ],
+   "needs": "real approved price",
+   "variants": [
+    "giá sau ưu đãi về <giá thật đã duyệt>"
+   ]
+  },
+  {
+   "id": "client_deal",
+   "keys": [],
+   "note": "mode A: a specific deal in the client's note counts (it says what the buyer gets or who it is for)",
+   "variants": []
+  },
+  {
+   "id": "gift",
+   "keys": [
+    "quà tặng",
+    "tặng kèm",
+    "tặng ngay",
+    "tặng",
+    "cơ hội nhận",
+    "săn quà",
+    "trên live"
+   ],
+   "needs": "the client's gift, exact item and condition",
+   "variants": [
+    "tặng kèm <quà đã duyệt> khi mua <điều kiện>"
+   ]
+  },
+  {
+   "id": "voucher_all",
+   "keys": [
+    "voucher toàn sàn"
+   ],
+   "variants": [
+    "voucher toàn sàn"
+   ]
+  },
+  {
+   "id": "voucher_client",
+   "keys": [
+    "voucher"
+   ],
+   "variants": [
+    "voucher {DEAL}"
+   ],
+   "label": "Voucher của shop / khách (đúng mức giảm khách đưa, chữ trên thẻ thêm ở bước dựng)"
+  }
+ ],
+ "content_rule": "Every script carries at least ONE claim with counts=true from claims_menu (calcium or nutrients) or ONE specific promo from promo_menu. add_on items (taste, origin, convenience, genuine) may be added but do not satisfy the rule alone. A vague 'đang có ưu đãi' / 'có deal' does not count. Nothing outside these menus is added by the writer. Wording: rotate claim_parts and the variants; never the same claim sentence twice in a batch.",
+ "claim_parts": {
+  "_note": "Approved building blocks (AGG SC_01 §2–3, PF_03 §6, §13.2). Any combination is approved wording; rotate them so no two scripts in a batch say the claim the same way.",
+  "version": [
+   "Bản cải tiến",
+   "Bản mới",
+   "Dòng nâng cấp",
+   "Công thức cải tiến"
+  ],
+  "citrat_descriptor": [
+   "",
+   "dễ hòa tan",
+   "hữu cơ cực xịn và quý",
+   "có độ hòa tan cao, dễ hấp thu"
+  ],
+  "verb_20": [
+   "tăng",
+   "giúp tăng",
+   "hỗ trợ tăng"
+  ],
+  "comparator": [
+   "so với bản cũ",
+   "so với công thức trước",
+   "so với canxi carbonat"
+  ]
+ },
+ "platforms": {
+  "_rule": "Platform decides HOW a claim is said; the claims menu decides WHAT. tiktok = AGG PLATFORM/TIKTOK_COMPLIANCE v7.2 (default for TikTok / Reels / Shorts / TikTok Shop / lead ads in-app). registry = AGG SC_01 wording for TV, YouTube pre-roll, Meta when the client confirms the registry wording is cleared there. When unsure, use tiktok: it is safe everywhere.",
+  "default": "tiktok",
+  "tiktok": {
+   "variant_key": "variants_tiktok",
+   "banned": [
+    [
+     "một trăm phần trăm",
+     "bỏ"
+    ],
+    [
+     "cao nhanh",
+     "'nhổ giò'"
+    ],
+    [
+     "cân nặng",
+     "'bề ngang' / 'số ki'"
+    ],
+    [
+     "tăng cân",
+     "'lên ki'"
+    ],
+    [
+     "thần kinh",
+     "bỏ"
+    ],
+    [
+     "miễn dịch",
+     "'hỗ trợ sức khỏe tổng thể'"
+    ],
+    [
+     "số một",
+     "'được tin dùng rộng rãi' / 'nhiều mẹ Việt lựa chọn'"
+    ],
+    [
+     "số 1",
+     "'được tin dùng rộng rãi'"
+    ],
+    [
+     "top",
+     "'bán chạy' / 'được hỏi liên tục'"
+    ],
+    [
+     "quán quân",
+     "'bán chạy'"
+    ],
+    [
+     "tốt nhất",
+     "'được tin dùng rộng rãi'"
+    ],
+    [
+     "rẻ nhất",
+     "'giá đang ưu đãi' / 'giá mềm'"
+    ],
+    [
+     "bán chạy nhất",
+     "'bán chạy' / 'luôn bán chạy'"
+    ],
+    [
+     "nhiều nhất",
+     "'liên tục' / 'nhiều'"
+    ],
+    [
+     "đầu tiên và duy nhất",
+     "bỏ"
+    ],
+    [
+     "từ một tuổi",
+     "'bé đi mẫu giáo'"
+    ],
+    [
+     "từ hai tuổi",
+     "'bé đi mẫu giáo'"
+    ],
+    [
+     "tuổi trở lên",
+     "'bé đi mẫu giáo'"
+    ],
+    [
+     "zalo",
+     "'giỏ hàng' / 'nhắn shop'"
+    ],
+    [
+     "facebook",
+     "'giỏ hàng' / 'nhắn shop'"
+    ],
+    [
+     "shopee",
+     "'giỏ hàng'"
+    ],
+    [
+     "website",
+     "bỏ"
+    ],
+    [
+     "hotline",
+     "'nhắn shop'"
+    ],
+    [
+     "số điện thoại",
+     "'nhắn shop'"
+    ],
+    [
+     "quét mã",
+     "chỉ nói kết quả: tem nhãn, hạn sử dụng rõ ràng"
+    ],
+    [
+     "tranh nhau",
+     "bỏ"
+    ],
+    [
+     "giành nhau",
+     "bỏ"
+    ],
+    [
+     "hết cơ hội",
+     "'kẻo hết'"
+    ],
+    [
+     "giải pháp",
+     "bỏ"
+    ],
+    [
+     "xu hướng",
+     "bỏ"
+    ]
+   ],
+   "warn": [
+    [
+     "nóng bón",
+     "Digestion đang chờ brand chốt trên TikTok"
+    ],
+    [
+     "ngủ ngon",
+     "claim sức khỏe nhẹ, cần duyệt"
+    ],
+    [
+     "hươu quốc dân",
+     "ưu tiên 'dòng Hươu quen thuộc'"
+    ],
+    [
+     "tiêu hoá",
+     "claim tiêu hóa chờ chốt trên TikTok"
+    ],
+    [
+     "tiêu hóa",
+     "claim tiêu hóa chờ chốt trên TikTok"
+    ]
+   ],
+   "approved_phrases": [
+    "hỗ trợ tăng khả năng hấp thu canxi so với công thức trước",
+    "hỗ trợ tăng khả năng hấp thu canxi",
+    "giúp bé tận dụng canxi hiệu quả hơn",
+    "hấp thu canxi hiệu quả hơn",
+    "hỗ trợ hấp thu và sử dụng canxi hiệu quả hơn",
+    "dẫn đường cho canxi đi đúng chỗ",
+    "hỗ trợ bổ sung và hấp thu canxi hiệu quả hơn",
+    "đồng hành cùng sự phát triển thể chất toàn diện",
+    "đồng hành cùng sự phát triển của bé",
+    "thông minh, nhanh nhẹn",
+    "tiếp thu, ghi nhớ khi học",
+    "hỗ trợ sức khỏe tổng thể",
+    "công thức đến từ hoa kỳ",
+    "bề dọc",
+    "nhổ giò",
+    "phổng phao",
+    "lớn khỏe",
+    "bứt phá bề dọc",
+    "nhập hội chân dài",
+    "vị vani",
+    "tem nhãn và hạn sử dụng rõ ràng",
+    "được tin dùng rộng rãi",
+    "nhiều mẹ việt lựa chọn",
+    "khi kết hợp với thói quen vận động phù hợp"
+   ],
+   "_client_override": "2026-12-21: Thiện chốt theo file khách duyệt (Abbott Script Quality Check): được nói chiều cao, cao lớn, xương, não bộ / trí não, đề kháng, con số hiệu quả '20% khả năng hấp thu Canxi' (luôn kèm 'so với công thức trước / bản cũ'), 292mg/180ml, 'hơn 25 năm'. Vẫn cấm: nhất / số 1 / top, so sánh hơn, tuổi, mua ngoài app, miễn dịch (claim), tiêu hóa, ngủ ngon."
+  },
+  "registry": {
+   "variant_key": "variants",
+   "banned": [
+    [
+     "tranh nhau",
+     "bỏ"
+    ],
+    [
+     "giành nhau",
+     "bỏ"
+    ],
+    [
+     "hết cơ hội",
+     "'kẻo hết'"
+    ],
+    [
+     "giải pháp",
+     "bỏ"
+    ],
+    [
+     "xu hướng",
+     "bỏ"
+    ],
+    [
+     "cao vượt trội",
+     "bỏ"
+    ],
+    [
+     "chắc chắn cao",
+     "bỏ"
+    ],
+    [
+     "số một",
+     "bằng chứng xã hội"
+    ],
+    [
+     "tốt nhất",
+     "bằng chứng xã hội"
+    ]
+   ],
+   "warn": []
+  }
+ },
+ "claim_parts_tiktok": {
+  "version": [
+   "Bản cải tiến",
+   "Bản mới",
+   "Dòng nâng cấp",
+   "Công thức cải tiến"
+  ],
+  "citrat_descriptor": [
+   "",
+   "dễ hòa tan",
+   "hữu cơ cực xịn và quý",
+   "có độ hòa tan cao, dễ hấp thu"
+  ],
+  "verb_20": [
+   "hỗ trợ tăng",
+   "giúp tăng"
+  ],
+  "comparator": [
+   "so với công thức trước"
+  ]
+ },
+ "lead_offers": {
+  "_rule": "Lead offers are NOT in the brand registry. Use only the offer the client gives (--offer); never invent a sample, gift or consultation. Mark it [CẦN XÁC NHẬN] until the client confirms the form and the offer.",
+  "examples_need_client": [
+   "đăng ký nhận tư vấn dinh dưỡng",
+   "đăng ký nhận mẫu dùng thử",
+   "đăng ký nhận voucher"
+  ]
+ }
+}

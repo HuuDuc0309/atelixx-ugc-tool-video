@@ -1,0 +1,117 @@
+{
+  "slug": "ugc-me-va-be",
+  "name": "Mẹ và bé kể chuyện",
+  "description": "Mẹ nói chuyện với camera về một ngày của bé, xen cảnh bé uống sữa, đi học, đi chơi.",
+  "cover": "cover.jpg",
+  "enabled": true,
+  "order": 0,
+  "inputSchema": {
+    "textFields": [
+      {
+        "key": "usecase",
+        "label": "Cảnh bé muốn có",
+        "type": "select",
+        "placeholder": "Để shop tự chọn",
+        "options": [
+          {
+            "value": "use_school_gate",
+            "label": "Đi học"
+          },
+          {
+            "value": "use_car_trip,use_picnic",
+            "label": "Đi chơi"
+          },
+          {
+            "value": "use_ball,use_bike,use_mat_jump",
+            "label": "Vận động"
+          },
+          {
+            "value": "hook_sofa_drink,use_drawing",
+            "label": "Uống sữa ở nhà"
+          }
+        ],
+        "required": false,
+        "maxLength": 60,
+        "multiline": false
+      },
+      {
+        "key": "focus",
+        "label": "Điểm muốn nhấn",
+        "type": "select",
+        "placeholder": "Để shop tự chọn",
+        "options": [
+          {
+            "value": "citrat_20",
+            "label": "Canxi dễ hấp thu"
+          },
+          {
+            "value": "d3_k2",
+            "label": "Chiều cao"
+          },
+          {
+            "value": "dha_tryptophan",
+            "label": "Trí não"
+          }
+        ],
+        "required": false,
+        "maxLength": 40,
+        "multiline": false
+      }
+    ],
+    "imageSlots": [
+      {
+        "key": "mother",
+        "label": "Ảnh mẹ",
+        "hint": "Nửa người, nền trơn, mặt rõ. Không bắt buộc.",
+        "min": 0,
+        "max": 1
+      },
+      {
+        "key": "child",
+        "label": "Ảnh bé",
+        "hint": "Toàn thân, nền trơn. Chỉ dùng ảnh bé đã đi nhà trẻ / mẫu giáo. Không bắt buộc.",
+        "min": 0,
+        "max": 1
+      }
+    ]
+  },
+  "fixedReferences": [
+    {
+      "key": "product_single",
+      "file": "ref-product_single.jpg",
+      "label": "Hộp lẻ 180ml, mặt trước",
+      "role": "the single 180ml carton: design only"
+    },
+    {
+      "key": "hand_single",
+      "file": "ref-hand_single.jpg",
+      "label": "Tay cầm hộp lẻ (mốc tỉ lệ)",
+      "role": "size reference: the carton held in a real adult hand"
+    },
+    {
+      "key": "straw",
+      "file": "ref-straw.jpg",
+      "label": "Ống hút ở góc nắp",
+      "role": "straw reference: where and how the straw sits in the top"
+    }
+  ],
+  "video": {
+    "provider": "tein",
+    "model": "magi-2",
+    "params": {
+      "durationSec": 15,
+      "aspectRatio": "9:16"
+    },
+    "resolution": "1080p"
+  },
+  "agent": {
+    "model": null
+  },
+  "instructionsFile": "instructions.md",
+  "skills": [
+    "atelixx-growgold-ugc"
+  ],
+  "rules": [
+    "abbott-content.md"
+  ]
+}

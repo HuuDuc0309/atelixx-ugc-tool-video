@@ -1,0 +1,921 @@
+{
+ "type": "promo",
+ "default_format": "4pack",
+ "speaker": "VO shop: ",
+ "shop_fallback": [
+  "shop em"
+ ],
+ "needs_gift": true,
+ "hero_last_ok": true,
+ "gift_match": {
+  "balo": [
+   "balo",
+   "ba lô",
+   "cặp"
+  ],
+  "xe": [
+   "xe"
+  ],
+  "xephinh": [
+   "xếp hình",
+   "lego",
+   "khối"
+  ],
+  "tomau": [
+   "tô màu",
+   "bút sáp",
+   "bút màu",
+   "vẽ"
+  ],
+  "goiqua": []
+ },
+ "calcium_share": 0.7,
+ "optional_slots": [],
+ "templates": {
+  "12": {
+   "balo_1": [
+    [
+     "balo_b1",
+     "hook",
+     3
+    ],
+    [
+     "balo_b2",
+     "claim",
+     3
+    ],
+    [
+     "balo_b3",
+     "claim2",
+     3
+    ],
+    [
+     "balo_b4",
+     "cta",
+     3
+    ]
+   ],
+   "balo_2": [
+    [
+     "balo_b1",
+     "hook",
+     3
+    ],
+    [
+     "balo_b2",
+     "claim2",
+     3
+    ],
+    [
+     "balo_b3",
+     "claim",
+     3
+    ],
+    [
+     "balo_b4",
+     "cta",
+     3
+    ]
+   ],
+   "xe_1": [
+    [
+     "xe_b1",
+     "hook",
+     3
+    ],
+    [
+     "xe_b2",
+     "claim",
+     3
+    ],
+    [
+     "xe_b3",
+     "claim2",
+     3
+    ],
+    [
+     "xe_b4",
+     "cta",
+     3
+    ]
+   ],
+   "xe_2": [
+    [
+     "xe_b1",
+     "hook",
+     3
+    ],
+    [
+     "xe_b2",
+     "claim2",
+     3
+    ],
+    [
+     "xe_b3",
+     "claim",
+     3
+    ],
+    [
+     "xe_b4",
+     "cta",
+     3
+    ]
+   ],
+   "xephinh_1": [
+    [
+     "xephinh_b1",
+     "hook",
+     3
+    ],
+    [
+     "xephinh_b2",
+     "claim",
+     3
+    ],
+    [
+     "xephinh_b3",
+     "claim2",
+     3
+    ],
+    [
+     "xephinh_b4",
+     "cta",
+     3
+    ]
+   ],
+   "xephinh_2": [
+    [
+     "xephinh_b1",
+     "hook",
+     3
+    ],
+    [
+     "xephinh_b2",
+     "claim2",
+     3
+    ],
+    [
+     "xephinh_b3",
+     "claim",
+     3
+    ],
+    [
+     "xephinh_b4",
+     "cta",
+     3
+    ]
+   ],
+   "tomau_1": [
+    [
+     "tomau_b1",
+     "hook",
+     3
+    ],
+    [
+     "tomau_b2",
+     "claim",
+     3
+    ],
+    [
+     "tomau_b3",
+     "claim2",
+     3
+    ],
+    [
+     "tomau_b4",
+     "cta",
+     3
+    ]
+   ],
+   "tomau_2": [
+    [
+     "tomau_b1",
+     "hook",
+     3
+    ],
+    [
+     "tomau_b2",
+     "claim2",
+     3
+    ],
+    [
+     "tomau_b3",
+     "claim",
+     3
+    ],
+    [
+     "tomau_b4",
+     "cta",
+     3
+    ]
+   ],
+   "goiqua_1": [
+    [
+     "goiqua_b1",
+     "hook",
+     3
+    ],
+    [
+     "goiqua_b2",
+     "claim",
+     3
+    ],
+    [
+     "goiqua_b3",
+     "claim2",
+     3
+    ],
+    [
+     "goiqua_b4",
+     "cta",
+     3
+    ]
+   ],
+   "goiqua_2": [
+    [
+     "goiqua_b1",
+     "hook",
+     3
+    ],
+    [
+     "goiqua_b2",
+     "claim2",
+     3
+    ],
+    [
+     "goiqua_b3",
+     "claim",
+     3
+    ],
+    [
+     "goiqua_b4",
+     "cta",
+     3
+    ]
+   ],
+   "voucher_1": [
+    [
+     "voucher_b1",
+     "hook",
+     3
+    ],
+    [
+     "voucher_b2",
+     "claim",
+     3
+    ],
+    [
+     "voucher_b3",
+     "claim2",
+     3
+    ],
+    [
+     "voucher_b4",
+     "cta",
+     3
+    ]
+   ],
+   "voucher_2": [
+    [
+     "voucher_b1",
+     "hook",
+     3
+    ],
+    [
+     "voucher_b2",
+     "claim2",
+     3
+    ],
+    [
+     "voucher_b3",
+     "claim",
+     3
+    ],
+    [
+     "voucher_b4",
+     "cta",
+     3
+    ]
+   ]
+  }
+ },
+ "voucher_scenario": "voucher",
+ "lines": {
+  "hook": [
+   "Mua gờ râu gôn, tặng {GIFT} nè!",
+   "Quà tặng {GIFT} khi mua gờ râu gôn!",
+   "{SHOP} tặng {GIFT} khi mua gờ râu gôn!",
+   "Tặng ngay {GIFT} khi rinh gờ râu gôn!"
+  ],
+  "gift": [
+   "Bé mê {GIFT} lắm luôn.",
+   "Có quà mới, bé vui cả buổi.",
+   "Nhìn bé thích chưa kìa."
+  ],
+  "cta": [
+   "Quà có hạn, săn trong giỏ hàng nha!",
+   "Bấm giỏ hàng, nhận quà liền nha!",
+   "Rinh kèm quà trong giỏ hàng nha!"
+  ]
+ },
+ "lines_if_draw": {
+  "_note": "used when --condition mentions live / cơ hội / may mắn / bốc thăm / top bill: the gift is a chance, so never 'tặng'",
+  "hook": [
+   "Live gờ râu gôn, săn {GIFT} nè!",
+   "Săn {GIFT} cùng gờ râu gôn trên live nè!",
+   "Live gờ râu gôn, cơ hội nhận {GIFT} nè!",
+   "Vào live gờ râu gôn, săn quà {GIFT} nha!"
+  ],
+  "gift": [
+   "Bé mê {GIFT} lắm luôn.",
+   "Có quà mới, bé vui cả buổi.",
+   "Nhìn bé thích chưa kìa."
+  ],
+  "cta": [
+   "Vào live, săn quà cho bé nha!",
+   "Hẹn các mẹ trên live nha!",
+   "Bấm giỏ hàng, săn quà trên live nha!"
+  ]
+ },
+ "lines_by_scenario": {
+  "voucher": {
+   "hook": [
+    "Voucher {DEAL} cho gờ râu gôn!",
+    "Gờ râu gôn có voucher {DEAL}!",
+    "Rinh gờ râu gôn, voucher {DEAL}!"
+   ],
+   "gift": [
+    "Vị vani bé mê, pha sẵn tiện lắm.",
+    "Công thức đến từ Hoa Kỳ đó các mẹ.",
+    "Sữa pha sẵn, bỏ balo mang đi học."
+   ],
+   "cta": [
+    "Lưu voucher, bấm giỏ hàng nha!",
+    "Săn voucher trong giỏ hàng nha!",
+    "Áp voucher trong giỏ hàng liền nha!"
+   ]
+  }
+ },
+ "header": {
+  "Oneshot": "một cú máy liền 12 giây, không cắt; máy gimbal êm, chỉ đổi cỡ cảnh bằng di chuyển",
+  "Nhân vật": "quà: bé trông rõ là bé mẫu giáo, mẹ chỉ thấy bàn tay · voucher: nhân viên sau quầy + mẹ khách (không thoại) · giọng VO của shop",
+  "Promo": "đúng món quà (tên + ảnh) hoặc đúng mức voucher khách đưa, không tự đổi; voucher là tấm thẻ trơn, chữ thêm ở bước dựng"
+ },
+ "music": [
+  "pop vui 120 BPM, chuông nhẹ",
+  "ukulele + clap 115 BPM",
+  "pop điện tử sáng 120 BPM"
+ ],
+ "look": "commercial sáng ấm, nhà gọn, màu tươi; oneshot gimbal mượt, không rung; sản phẩm luôn mặt trước, có tay làm mốc",
+ "supers": "giây 0: QUÀ TẶNG + tên quà (hoặc VOUCHER + mức giảm trên tấm thẻ) · claim ngắn ở beat 3 · khung cuối: logo + nút giỏ hàng + điều kiện ở 1/5 dưới",
+ "shots": {
+  "balo_b1": [
+   {
+    "id": "balo_b1_4pack",
+    "format": "4pack",
+    "size": "MS",
+    "cams": [
+     "gimbal mở ở MS ngang tầm bé"
+    ],
+    "action": "Oneshot mở: bé ngồi trên thảm phòng khách mở gói quà, lấy ra chiếc balo mới; lốc 4 đứng trên bàn trà thấp phía trước, bàn tay mẹ đặt phẳng cạnh lốc",
+    "anchor": "bàn tay mẹ đặt cạnh lốc; balo cao hơn hẳn lốc"
+   },
+   {
+    "id": "balo_b1_single",
+    "format": "single",
+    "size": "MS",
+    "cams": [
+     "gimbal mở ở MS ngang tầm bé"
+    ],
+    "action": "Oneshot mở: bé ngồi trên thảm phòng khách, cả bàn tay ôm hộp sữa uống bằng ống hút, tay kia kéo chiếc balo mới ra khỏi gói quà",
+    "anchor": "hộp nằm gọn trong bàn tay bé"
+   }
+  ],
+  "balo_b2": [
+   {
+    "id": "balo_b2_4pack",
+    "format": "4pack",
+    "size": "MS → WS",
+    "cams": [
+     "gimbal lùi chậm theo bé"
+    ],
+    "action": "Bé đứng dậy đeo balo lên vai, xoay người khoe với camera, cười tít mắt; lốc 4 vẫn đứng trên bàn trà phía sau",
+    "anchor": "balo cao hơn hẳn lốc"
+   },
+   {
+    "id": "balo_b2_single",
+    "format": "single",
+    "size": "MS → WS",
+    "cams": [
+     "gimbal lùi chậm theo bé"
+    ],
+    "action": "Bé đặt hộp sữa đứng lên bàn trà, đứng dậy đeo balo lên vai, xoay người khoe với camera",
+    "anchor": "bàn tay bé đặt hộp xuống; balo cao hơn hẳn hộp"
+   }
+  ],
+  "balo_b3": [
+   {
+    "id": "balo_b3_4pack",
+    "format": "4pack",
+    "size": "MCU",
+    "cams": [
+     "gimbal hạ thấp, tiến chậm"
+    ],
+    "action": "Bé chạy lại bàn trà, đặt bàn tay cạnh lốc 4, quay nhìn camera cười",
+    "anchor": "bàn tay bé đặt cạnh lốc"
+   },
+   {
+    "id": "balo_b3_single",
+    "format": "single",
+    "size": "MCU",
+    "cams": [
+     "gimbal hạ thấp, tiến chậm"
+    ],
+    "action": "Bé cắm hộp sữa vào túi hông balo, cả bàn tay giữ hộp, quay nhìn camera cười",
+    "anchor": "balo cao hơn hẳn hộp, bàn tay bé giữ hộp"
+   }
+  ],
+  "balo_b4": [
+   {
+    "id": "balo_b4_4pack",
+    "format": "4pack",
+    "size": "MCU",
+    "cams": [
+     "gimbal dừng, hạ về mặt bàn"
+    ],
+    "action": "Packshot cuối oneshot: lốc 4 đứng trên bàn trà, mặt trước hướng camera, balo mới đặt cạnh, bàn tay bé đặt phẳng cạnh lốc; bé ló mặt phía sau cười nhìn camera; chừa 1/5 dưới khung",
+    "anchor": "bàn tay bé đặt phẳng cạnh lốc",
+    "hero": true
+   },
+   {
+    "id": "balo_b4_single",
+    "format": "single",
+    "size": "MCU",
+    "cams": [
+     "gimbal dừng, hạ về mặt bàn"
+    ],
+    "action": "Packshot cuối oneshot: bé tháo balo đặt đứng trên bàn trà, hộp sữa cắm ở túi hông nhìn rõ mặt trước, bàn tay bé đặt cạnh hộp, bé cười nhìn camera; chừa 1/5 dưới khung",
+    "anchor": "bàn tay bé đặt cạnh hộp; balo cao hơn hẳn hộp",
+    "hero": true
+   }
+  ],
+  "xe_b1": [
+   {
+    "id": "xe_b1_4pack",
+    "format": "4pack",
+    "size": "MS",
+    "cams": [
+     "gimbal mở ở MS ngang tầm bé"
+    ],
+    "action": "Oneshot mở ở sân nhà: chiếc xe chòi chân mới thắt nơ đỏ, bé chạy tới reo lên; lốc 4 đứng trên ghế đẩu gỗ cạnh xe, bàn tay mẹ đặt phẳng cạnh lốc",
+    "anchor": "bàn tay mẹ đặt cạnh lốc"
+   },
+   {
+    "id": "xe_b1_single",
+    "format": "single",
+    "size": "MS",
+    "cams": [
+     "gimbal mở ở MS ngang tầm bé"
+    ],
+    "action": "Oneshot mở ở sân nhà: bé ngồi trên xe chòi chân mới thắt nơ đỏ, cả bàn tay ôm hộp sữa uống bằng ống hút",
+    "anchor": "hộp nằm gọn trong bàn tay bé"
+   }
+  ],
+  "xe_b2": [
+   {
+    "id": "xe_b2_4pack",
+    "format": "4pack",
+    "size": "MS → WS",
+    "cams": [
+     "gimbal lùi chậm theo bé"
+    ],
+    "action": "Bé chòi chân lái xe quanh sân, gimbal lùi theo, bé cười lớn",
+    "anchor": "—"
+   },
+   {
+    "id": "xe_b2_single",
+    "format": "single",
+    "size": "MS → WS",
+    "cams": [
+     "gimbal lùi chậm theo bé"
+    ],
+    "action": "Bé đặt hộp sữa vào giỏ nhỏ trước xe rồi chòi chân lái quanh sân, bé cười lớn",
+    "anchor": "giỏ xe lớn hơn hẳn hộp, bàn tay bé đặt hộp"
+   }
+  ],
+  "xe_b3": [
+   {
+    "id": "xe_b3_4pack",
+    "format": "4pack",
+    "size": "MCU",
+    "cams": [
+     "gimbal hạ thấp, tiến chậm"
+    ],
+    "action": "Bé dừng xe cạnh ghế đẩu, đặt bàn tay cạnh lốc 4, ngẩng nhìn camera",
+    "anchor": "bàn tay bé đặt cạnh lốc"
+   },
+   {
+    "id": "xe_b3_single",
+    "format": "single",
+    "size": "MCU",
+    "cams": [
+     "gimbal hạ thấp, tiến chậm"
+    ],
+    "action": "Bé dừng xe, lấy hộp sữa từ giỏ, cả bàn tay ôm hộp uống tiếp, ngẩng nhìn camera",
+    "anchor": "hộp nằm gọn trong bàn tay bé"
+   }
+  ],
+  "xe_b4": [
+   {
+    "id": "xe_b4_4pack",
+    "format": "4pack",
+    "size": "MCU",
+    "cams": [
+     "gimbal dừng, hạ về mặt bàn"
+    ],
+    "action": "Packshot cuối oneshot: lốc 4 đứng trên ghế đẩu, mặt trước hướng camera, bàn tay bé đặt phẳng cạnh lốc, xe chòi chân phía sau, bé cười nhìn camera; chừa 1/5 dưới khung",
+    "anchor": "bàn tay bé đặt phẳng cạnh lốc",
+    "hero": true
+   },
+   {
+    "id": "xe_b4_single",
+    "format": "single",
+    "size": "MCU",
+    "cams": [
+     "gimbal dừng, hạ về mặt bàn"
+    ],
+    "action": "Packshot cuối oneshot: bé đặt hộp sữa đứng trên ghế đẩu cạnh xe, mặt trước hướng camera, bàn tay bé đặt phẳng cạnh hộp, bé cười nhìn camera; chừa 1/5 dưới khung",
+    "anchor": "bàn tay bé đặt phẳng cạnh hộp",
+    "hero": true
+   }
+  ],
+  "xephinh_b1": [
+   {
+    "id": "xephinh_b1_4pack",
+    "format": "4pack",
+    "size": "MS",
+    "cams": [
+     "gimbal mở ở MS ngang tầm bé"
+    ],
+    "action": "Oneshot mở trên bàn học: bé mở gói quà, đổ bộ xếp hình nhiều màu ra bàn; lốc 4 đứng ở góc bàn, bàn tay mẹ đặt phẳng cạnh lốc",
+    "anchor": "bàn tay mẹ đặt cạnh lốc"
+   },
+   {
+    "id": "xephinh_b1_single",
+    "format": "single",
+    "size": "MS",
+    "cams": [
+     "gimbal mở ở MS ngang tầm bé"
+    ],
+    "action": "Oneshot mở trên bàn học: bé cả bàn tay ôm hộp sữa uống bằng ống hút, tay kia mở gói quà bộ xếp hình nhiều màu",
+    "anchor": "hộp nằm gọn trong bàn tay bé"
+   }
+  ],
+  "xephinh_b2": [
+   {
+    "id": "xephinh_b2_4pack",
+    "format": "4pack",
+    "size": "MS → WS",
+    "cams": [
+     "gimbal lùi chậm theo bé"
+    ],
+    "action": "Bé xếp các khối thành ngôi nhà nhỏ, máy trượt theo tay bé, lốc 4 vẫn đứng ở góc bàn",
+    "anchor": "bàn tay bé làm mốc cạnh lốc"
+   },
+   {
+    "id": "xephinh_b2_single",
+    "format": "single",
+    "size": "MS → WS",
+    "cams": [
+     "gimbal lùi chậm theo bé"
+    ],
+    "action": "Bé đặt hộp sữa đứng cạnh các khối, xếp ngôi nhà nhỏ, bàn tay bé đặt cạnh hộp",
+    "anchor": "bàn tay bé đặt cạnh hộp"
+   }
+  ],
+  "xephinh_b3": [
+   {
+    "id": "xephinh_b3_4pack",
+    "format": "4pack",
+    "size": "MCU",
+    "cams": [
+     "gimbal hạ thấp, tiến chậm"
+    ],
+    "action": "Bé đặt khối cuối lên mái nhà, quay sang đặt bàn tay cạnh lốc 4, nhìn camera cười",
+    "anchor": "bàn tay bé đặt cạnh lốc"
+   },
+   {
+    "id": "xephinh_b3_single",
+    "format": "single",
+    "size": "MCU",
+    "cams": [
+     "gimbal hạ thấp, tiến chậm"
+    ],
+    "action": "Bé cầm hộp sữa bằng cả bàn tay uống tiếp, nhìn ngôi nhà vừa xếp, gật gù",
+    "anchor": "hộp nằm gọn trong bàn tay bé"
+   }
+  ],
+  "xephinh_b4": [
+   {
+    "id": "xephinh_b4_4pack",
+    "format": "4pack",
+    "size": "MCU",
+    "cams": [
+     "gimbal dừng, hạ về mặt bàn"
+    ],
+    "action": "Packshot cuối oneshot: lốc 4 đứng trên bàn cạnh ngôi nhà xếp hình, mặt trước hướng camera, bàn tay bé đặt phẳng cạnh lốc, bé cười nhìn camera; chừa 1/5 dưới khung",
+    "anchor": "bàn tay bé đặt phẳng cạnh lốc",
+    "hero": true
+   },
+   {
+    "id": "xephinh_b4_single",
+    "format": "single",
+    "size": "MCU",
+    "cams": [
+     "gimbal dừng, hạ về mặt bàn"
+    ],
+    "action": "Packshot cuối oneshot: hộp sữa đứng trên bàn cạnh ngôi nhà xếp hình, mặt trước hướng camera, bàn tay bé đặt phẳng cạnh hộp, bé cười nhìn camera; chừa 1/5 dưới khung",
+    "anchor": "bàn tay bé đặt phẳng cạnh hộp",
+    "hero": true
+   }
+  ],
+  "tomau_b1": [
+   {
+    "id": "tomau_b1_4pack",
+    "format": "4pack",
+    "size": "MS",
+    "cams": [
+     "gimbal mở ở MS ngang tầm bé"
+    ],
+    "action": "Oneshot mở ở góc học tập: bé mở gói quà lấy ra bộ bút sáp và tập tô màu; lốc 4 đứng trên bàn, bàn tay mẹ đặt phẳng cạnh lốc",
+    "anchor": "bàn tay mẹ đặt cạnh lốc"
+   },
+   {
+    "id": "tomau_b1_single",
+    "format": "single",
+    "size": "MS",
+    "cams": [
+     "gimbal mở ở MS ngang tầm bé"
+    ],
+    "action": "Oneshot mở ở góc học tập: bé cả bàn tay ôm hộp sữa uống bằng ống hút, tay kia lật tập tô màu mới",
+    "anchor": "hộp nằm gọn trong bàn tay bé"
+   }
+  ],
+  "tomau_b2": [
+   {
+    "id": "tomau_b2_4pack",
+    "format": "4pack",
+    "size": "MS → WS",
+    "cams": [
+     "gimbal lùi chậm theo bé"
+    ],
+    "action": "Bé tô màu bức tranh hươu cao cổ, máy tiến chậm theo tay bé, lốc 4 đứng ở mép bàn",
+    "anchor": "bàn tay bé làm mốc cạnh lốc"
+   },
+   {
+    "id": "tomau_b2_single",
+    "format": "single",
+    "size": "MS → WS",
+    "cams": [
+     "gimbal lùi chậm theo bé"
+    ],
+    "action": "Hộp sữa đứng cạnh tập tô, bé tô màu bức tranh hươu cao cổ, bàn tay bé đặt cạnh hộp",
+    "anchor": "bàn tay bé đặt cạnh hộp"
+   }
+  ],
+  "tomau_b3": [
+   {
+    "id": "tomau_b3_4pack",
+    "format": "4pack",
+    "size": "MCU",
+    "cams": [
+     "gimbal hạ thấp, tiến chậm"
+    ],
+    "action": "Bé giơ bức tranh lên khoe camera, bàn tay kia đặt cạnh lốc 4 trên bàn",
+    "anchor": "bàn tay bé đặt cạnh lốc"
+   },
+   {
+    "id": "tomau_b3_single",
+    "format": "single",
+    "size": "MCU",
+    "cams": [
+     "gimbal hạ thấp, tiến chậm"
+    ],
+    "action": "Bé giơ bức tranh khoe camera, tay kia cầm hộp sữa bằng cả bàn tay",
+    "anchor": "hộp nằm gọn trong bàn tay bé"
+   }
+  ],
+  "tomau_b4": [
+   {
+    "id": "tomau_b4_4pack",
+    "format": "4pack",
+    "size": "MCU",
+    "cams": [
+     "gimbal dừng, hạ về mặt bàn"
+    ],
+    "action": "Packshot cuối oneshot: lốc 4 đứng trên bàn cạnh bức tranh, mặt trước hướng camera, bàn tay bé đặt phẳng cạnh lốc, bé cười nhìn camera; chừa 1/5 dưới khung",
+    "anchor": "bàn tay bé đặt phẳng cạnh lốc",
+    "hero": true
+   },
+   {
+    "id": "tomau_b4_single",
+    "format": "single",
+    "size": "MCU",
+    "cams": [
+     "gimbal dừng, hạ về mặt bàn"
+    ],
+    "action": "Packshot cuối oneshot: hộp sữa đứng trên bàn cạnh bức tranh, mặt trước hướng camera, bàn tay bé đặt phẳng cạnh hộp, bé cười nhìn camera; chừa 1/5 dưới khung",
+    "anchor": "bàn tay bé đặt phẳng cạnh hộp",
+    "hero": true
+   }
+  ],
+  "goiqua_b1": [
+   {
+    "id": "goiqua_b1_4pack",
+    "format": "4pack",
+    "size": "MS",
+    "cams": [
+     "gimbal mở ở MS ngang tầm bé"
+    ],
+    "action": "Oneshot mở ở phòng khách: bé mở gói quà, lấy ra {GIFT}; lốc 4 đứng trên bàn trà phía trước, bàn tay mẹ đặt phẳng cạnh lốc",
+    "anchor": "bàn tay mẹ đặt cạnh lốc"
+   },
+   {
+    "id": "goiqua_b1_single",
+    "format": "single",
+    "size": "MS",
+    "cams": [
+     "gimbal mở ở MS ngang tầm bé"
+    ],
+    "action": "Oneshot mở ở phòng khách: bé cả bàn tay ôm hộp sữa uống bằng ống hút, tay kia mở gói quà lấy ra {GIFT}",
+    "anchor": "hộp nằm gọn trong bàn tay bé"
+   }
+  ],
+  "goiqua_b2": [
+   {
+    "id": "goiqua_b2_4pack",
+    "format": "4pack",
+    "size": "MS → WS",
+    "cams": [
+     "gimbal lùi chậm theo bé"
+    ],
+    "action": "Bé chơi với {GIFT}, cười thích thú, lốc 4 vẫn đứng trên bàn trà phía sau",
+    "anchor": "bàn trà và bàn tay mẹ làm mốc cạnh lốc"
+   },
+   {
+    "id": "goiqua_b2_single",
+    "format": "single",
+    "size": "MS → WS",
+    "cams": [
+     "gimbal lùi chậm theo bé"
+    ],
+    "action": "Bé đặt hộp sữa đứng lên bàn trà, chơi với {GIFT}, cười thích thú",
+    "anchor": "bàn tay bé đặt hộp xuống"
+   }
+  ],
+  "goiqua_b3": [
+   {
+    "id": "goiqua_b3_4pack",
+    "format": "4pack",
+    "size": "MCU",
+    "cams": [
+     "gimbal hạ thấp, tiến chậm"
+    ],
+    "action": "Bé chạy lại bàn trà, đặt bàn tay cạnh lốc 4, ôm {GIFT} nhìn camera",
+    "anchor": "bàn tay bé đặt cạnh lốc"
+   },
+   {
+    "id": "goiqua_b3_single",
+    "format": "single",
+    "size": "MCU",
+    "cams": [
+     "gimbal hạ thấp, tiến chậm"
+    ],
+    "action": "Bé cầm hộp sữa bằng cả bàn tay uống tiếp, tay kia ôm {GIFT}",
+    "anchor": "hộp nằm gọn trong bàn tay bé"
+   }
+  ],
+  "goiqua_b4": [
+   {
+    "id": "goiqua_b4_4pack",
+    "format": "4pack",
+    "size": "MCU",
+    "cams": [
+     "gimbal dừng, hạ về mặt bàn"
+    ],
+    "action": "Packshot cuối oneshot: lốc 4 đứng trên bàn trà cạnh {GIFT}, mặt trước hướng camera, bàn tay bé đặt phẳng cạnh lốc, bé cười nhìn camera; chừa 1/5 dưới khung",
+    "anchor": "bàn tay bé đặt phẳng cạnh lốc",
+    "hero": true
+   },
+   {
+    "id": "goiqua_b4_single",
+    "format": "single",
+    "size": "MCU",
+    "cams": [
+     "gimbal dừng, hạ về mặt bàn"
+    ],
+    "action": "Packshot cuối oneshot: hộp sữa đứng trên bàn trà cạnh {GIFT}, mặt trước hướng camera, bàn tay bé đặt phẳng cạnh hộp, bé cười nhìn camera; chừa 1/5 dưới khung",
+    "anchor": "bàn tay bé đặt phẳng cạnh hộp",
+    "hero": true
+   }
+  ],
+  "voucher_b1": [
+   {
+    "id": "voucher_b1_4pack",
+    "format": "4pack",
+    "size": "MS",
+    "cams": [
+     "gimbal tiến từ cửa vào quầy"
+    ],
+    "action": "Oneshot mở: gimbal đi từ cửa vào quầy cửa hàng; nhân viên sau quầy nâng lốc 4 trên lòng bàn tay ngang ngực, mặt trước hướng camera, cười chào",
+    "anchor": "lốc trên lòng bàn tay nhân viên, dài bằng bàn tay",
+    "needs_deal": true
+   },
+   {
+    "id": "voucher_b1_single",
+    "format": "single",
+    "size": "MS",
+    "cams": [
+     "gimbal tiến từ cửa vào quầy"
+    ],
+    "action": "Oneshot mở: gimbal đi từ cửa vào quầy cửa hàng; nhân viên sau quầy nâng một hộp sữa trên lòng bàn tay ngang ngực, mặt trước hướng camera, cười chào",
+    "anchor": "hộp đứng trên lòng bàn tay nhân viên",
+    "needs_deal": true
+   }
+  ],
+  "voucher_b2": [
+   {
+    "id": "voucher_b2_4pack",
+    "format": "4pack",
+    "size": "MS → WS",
+    "cams": [
+     "gimbal trượt ngang dọc quầy"
+    ],
+    "action": "Gimbal trượt ngang dọc quầy: nhân viên đặt lốc 4 đứng trên mặt quầy, bàn tay đặt phẳng cạnh lốc, tay kia đặt tấm voucher trơn (chữ thêm ở bước dựng) nằm cạnh lốc",
+    "anchor": "bàn tay đặt phẳng cạnh lốc; voucher nhỏ hơn lốc",
+    "needs_deal": true
+   },
+   {
+    "id": "voucher_b2_single",
+    "format": "single",
+    "size": "MS → WS",
+    "cams": [
+     "gimbal trượt ngang dọc quầy"
+    ],
+    "action": "Gimbal trượt ngang dọc quầy: nhân viên đặt hộp sữa đứng trên mặt quầy, bàn tay đặt phẳng cạnh hộp, tay kia đặt tấm voucher trơn (chữ thêm ở bước dựng) nằm cạnh hộp",
+    "anchor": "bàn tay đặt phẳng cạnh hộp",
+    "needs_deal": true
+   }
+  ],
+  "voucher_b3": [
+   {
+    "id": "voucher_b3_4pack",
+    "format": "4pack",
+    "size": "MCU",
+    "cams": [
+     "gimbal hạ thấp, tiến chậm"
+    ],
+    "action": "Gimbal hạ thấp, tiến chậm: nhân viên đẩy lốc 4 qua mặt quầy về phía mẹ khách; mẹ khách nâng lốc trên lòng bàn tay, gật đầu cười",
+    "anchor": "lốc trên lòng bàn tay mẹ khách",
+    "needs_deal": true
+   },
+   {
+    "id": "voucher_b3_single",
+    "format": "single",
+    "size": "MCU",
+    "cams": [
+     "gimbal hạ thấp, tiến chậm"
+    ],
+    "action": "Gimbal hạ thấp, tiến chậm: nhân viên đưa hộp sữa qua mặt quầy cho mẹ khách; mẹ khách cầm hộp trên lòng bàn tay, gật đầu cười",
+    "anchor": "hộp đứng trên lòng bàn tay mẹ khách",
+    "needs_deal": true
+   }
+  ],
+  "voucher_b4": [
+   {
+    "id": "voucher_b4_4pack",
+    "format": "4pack",
+    "size": "MCU",
+    "cams": [
+     "gimbal dừng ở tầm mặt quầy"
+    ],
+    "action": "Packshot cuối oneshot: lốc 4 đứng trên mặt quầy, mặt trước hướng camera, tấm voucher trơn nằm cạnh, bàn tay nhân viên đặt phẳng cạnh lốc; nhân viên phía sau cười, chỉ xuống góc dưới; chừa 1/5 dưới khung",
+    "anchor": "bàn tay đặt phẳng cạnh lốc",
+    "hero": true,
+    "needs_deal": true
+   },
+   {
+    "id": "voucher_b4_single",
+    "format": "single",
+    "size": "MCU",
+    "cams": [
+     "gimbal dừng ở tầm mặt quầy"
+    ],
+    "action": "Packshot cuối oneshot: hộp sữa đứng trên mặt quầy, mặt trước hướng camera, tấm voucher trơn nằm cạnh, bàn tay nhân viên đặt phẳng cạnh hộp; nhân viên phía sau cười, chỉ xuống góc dưới; chừa 1/5 dưới khung",
+    "anchor": "bàn tay đặt phẳng cạnh hộp",
+    "hero": true,
+    "needs_deal": true
+   }
+  ]
+ }
+}

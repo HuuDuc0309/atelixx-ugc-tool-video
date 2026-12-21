@@ -1,0 +1,86 @@
+{
+ "preset_name": "abbott-grow-gold-180ml-single · drink (a child drinks through a straw)",
+ "format": "exactly one single carton",
+ "reference_image_tip": "Upload ONE clean image of exactly this format on a plain background (ref_single_clean.jpg / ref_fourpack_clean.jpg). Never a multi-panel sheet.",
+ "product_terms": [
+  "carton"
+ ],
+ "positive_prompt_banned_terms": [
+  "4-pack",
+  "multipack",
+  "shrink",
+  "pack of",
+  "case",
+  "lốc",
+  "three",
+  "3-pack",
+  "second carton"
+ ],
+ "per_shot_scale_anchors": {
+  "on_palm": "the carton stands upright on an open adult palm and is about as tall as the palm",
+  "close_up_in_hand": "the whole hand under the carton stays in frame; a fingertip covers more than half of the shield",
+  "on_counter": "a whole adult hand lies flat beside the carton and is clearly longer than the carton is tall",
+  "pov": "held upright on the palm at chest height, at arm's length, never pushed toward the lens; the whole hand stays in frame",
+  "in_bag": "the bag is much taller than the carton; it fills well under the bag's height",
+  "wide": "the carton is small in a hand or in the bag, never enlarged"
+ },
+ "product_C": {
+  "known_product_name": "Abbott Grow Gold Vanilla 180ml — single carton, new improved formula (calcium citrate, +20% absorption)",
+  "category": "liquid ready-to-drink · Tetra Brik Aseptic carton",
+  "design_generation_flag": "This is the NEWEST 180ml design: orange top, giraffe snout pointing to screen-right, 20% calcium shield. Never mix it with the old 180ml design (light-blue/gold background).",
+  "reference_image_product": {
+   "source": "UPLOAD_REFERENCE_IMAGE (Abbott Grow Gold Vani 180ml single carton, 3/4 view: front + left side panel)",
+   "purpose": "PRODUCT_IDENTITY_LOCK_C",
+   "strict_lock": "MAX — no redesign, no new variant; keep shape, proportions, label text, logo placement, colours, material and top seal exactly"
+  },
+  "brand_spelling_lock": {
+   "brand_name": "Abbott",
+   "letter_by_letter": "A-B-B-O-T-T (double B, double T)",
+   "forbidden_misspellings": [
+    "Abbett",
+    "Abbot",
+    "Abott",
+    "Abbotte",
+    "Abbot's"
+   ],
+   "enforcement": "Render exactly as printed on reference image, character by character. Do not phonetically respell."
+  },
+  "front_panel_locked_elements": [
+   "orange top band: white Abbott logo top-left; navy ribbon with a US flag and the line 'SẢN PHẨM CỦA ABBOTT HOA KỲ' top-right",
+   "light-blue background with a height-ruler scale along the left edge and a large cream arrow pointing up behind the giraffe",
+   "wordmark 'Abbott GROW' in dark blue with ® next to GROW, and 'GOLD' in orange beneath",
+   "yellow giraffe with orange spots wearing a navy graduation cap with a blue tassel; its neck rises from the lower-left corner and, on the front panel, its snout points to screen-right",
+   "navy-outlined shield with a pointed top; upper half cream: 'CANXI CITRAT' (small orange text) / 'TĂNG 20%' / 'KHẢ NĂNG HẤP THU' / 'CANXI' in white on an orange bone-shaped band / 'SO VỚI CANXI CARBONAT'",
+   "lower half of the shield split in two, BOTH halves blue (left lighter blue, right navy), a white '+' in the middle: left 'CHIỀU CAO / D3, K2', right 'TRÍ NÃO / DHA Tryptophan'",
+   "orange bottom band: left 'THỂ TÍCH THỰC 180 mL', right 'THỰC PHẨM BỔ SUNG / HƯƠNG VANI / SỮA DINH DƯỠNG PHA SẴN'"
+  ],
+  "side_panel_locked_elements": [
+   "LEFT side panel (shown in the reference, seen when the camera is off the front-left corner): nutrition table 'THÀNH PHẦN DINH DƯỠNG' on white with a blue header, with the vertical orange line 'CAO HƠN, THÔNG MINH HƠN' running along its edge",
+   "RIGHT side panel: not shown in the reference; keep it out of view"
+  ],
+  "top_surface_lock": "The top of the carton is a flat ORANGE surface with a round silver seal; there is no US flag on the top surface. Only while a child drinks, one thin white straw goes straight down through the round silver seal; the carton stays upright, uncrushed and front-on.",
+  "packing_standard_locked": "Exactly ONE single 180ml carton standing on its own, its printed carton surface bare to the eye. This is the only format and the only carton that appears in the video.",
+  "scale_lock": {
+   "lock_version": "scale_lock_v8_single_minus10",
+   "core_rule": "The carton's size is ABSOLUTELY FIXED (10% smaller than v7) in every shot and is never taken from a reference image; references are for design only. A close-up means the camera moves closer; the carton itself never grows.",
+   "count_lock": "Exactly ONE carton exists in the video. It always appears whole in the frame and is never cut by the frame edge. No other carton of this product appears anywhere: not on a table, a shelf, in a bag or in any hand. No multi-pack appears.",
+   "dimensions_by_hand": {
+    "unit_T": "one adult hand, from the wrist crease to the tip of the middle finger",
+    "carton": "height ≈ 0.59 T · width ≈ 0.24 T · depth ≈ 0.18 T (height : width : depth ≈ 2.5 : 1 : 0.75) — a slim upright brick, never square, never squat"
+   },
+   "visual_anchors": [
+    "standing upright on an open adult palm, the carton is about as tall as the palm is long (wrist crease to the base of the fingers)",
+    "slightly narrower than the index, middle and ring fingers held together, and about as deep as two fingers",
+    "only a little more than half as tall as an adult face, and clearly shorter than a smartphone",
+    "an adult hand resting flat beside it on the counter is clearly longer than the carton is tall",
+    "an adult fingertip laid on the calcium shield covers more than half of it",
+    "the girl's hand is about as long as the carton is tall",
+    "in the plastic bag, the carton looks small and fills well under half of the bag's height"
+   ],
+   "hand_in_frame_rule": "Every frame that shows the carton also shows one whole adult hand holding it or resting beside it, with free space around the carton.",
+   "model_line": "The carton is small: standing on an open adult palm it is about as tall as the palm, it is only a little more than half as tall as an adult face, and a hand laid beside it is clearly longer than it is tall. Its size never changes between shots and never follows a reference image.",
+   "child_hand_note": "The carton keeps its fixed scale_lock size in a child's hands too: a child's hand is smaller than an adult's, so the carton looks comparatively larger, about as tall as the child's whole hand from wrist to fingertips, held upright with the front toward the lens."
+  }
+ },
+ "negative_prompt_addendum_product_C": "giraffe facing the wrong way (on the front panel its snout points to screen-right), lower part of the shield not blue, a US flag printed on the top surface, a misspelled 'Abbott', the old blue/gold 180ml packaging, a carton size taken from a reference image instead of scale_lock, a bent or crushed carton while drinking, a straw entering the side of the carton, milk spilling"
+}
