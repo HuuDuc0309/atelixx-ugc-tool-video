@@ -3,6 +3,8 @@ import {
   AdjustCreditReqSchema,
   CreateMediaJobReqSchema,
   CreateProjectReqSchema,
+  DeleteTemplateReqSchema,
+  DeleteTemplateResSchema,
   DebugEventDtoSchema,
   FinishRunReqSchema,
   GetMediaJobResSchema,
@@ -139,6 +141,25 @@ describe('admin request schemas', () => {
     expect(
       AdjustCreditReqSchema.safeParse({ accountId: 'default', amount: 0, note: '' }).success,
     ).toBe(false);
+  });
+});
+
+describe('DeleteTemplate schemas (T-916)', () => {
+  it('requires a non-empty confirmSlug', () => {
+    expect(DeleteTemplateReqSchema.safeParse({ confirmSlug: 'tmp-x' }).success).toBe(true);
+    expect(DeleteTemplateReqSchema.safeParse({ confirmSlug: '' }).success).toBe(false);
+    expect(DeleteTemplateReqSchema.safeParse({}).success).toBe(false);
+  });
+
+  it('response carries counts and sharedRefs', () => {
+    const ok = DeleteTemplateResSchema.safeParse({
+      slug: 'tmp-x',
+      removedFiles: 3,
+      removedBackups: 2,
+      sharedRefs: { skills: ['video-prompt-writing'], rules: [] },
+    });
+    expect(ok.success).toBe(true);
+    expect(DeleteTemplateResSchema.safeParse({ slug: 'x', removedFiles: -1, removedBackups: 0, sharedRefs: { skills: [], rules: [] } }).success).toBe(false);
   });
 });
 

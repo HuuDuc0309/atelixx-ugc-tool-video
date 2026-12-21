@@ -10,6 +10,12 @@ export function registerTemplateRoutes(app: FastifyInstance, admin: WorkspaceAdm
     return reply.status(201).send(result);
   });
 
+  // T-916: body `{ confirmSlug }` must equal `:slug`; 409 while a project/run of it is in flight.
+  app.delete('/templates/:slug', async (req) => {
+    const { slug } = req.params as { slug: string };
+    return admin.deleteTemplate(slug, req.body);
+  });
+
   app.get('/templates/:slug/files', async (req) => {
     const { slug } = req.params as { slug: string };
     return admin.listTemplateFiles(slug);

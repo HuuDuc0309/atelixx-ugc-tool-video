@@ -11,6 +11,7 @@ import type {
   DebugEventDto,
   DebugRunStatusDto,
   DeleteFileRes,
+  DeleteTemplateRes,
   FileHistoryRes,
   FileTreeRes,
   GenerationDetailDto,
@@ -44,6 +45,8 @@ export interface AdminApi {
   listTemplates(): Promise<ListAdminTemplatesRes>;
   /** POST /api/admin/templates */
   createTemplate(req: CreateTemplateReq): Promise<CreateTemplateRes>;
+  /** DELETE /api/admin/templates/:slug (T-916) — `confirmSlug` must equal `slug`; 409 while a video of it is running. */
+  deleteTemplate(slug: string, confirmSlug: string): Promise<DeleteTemplateRes>;
   /** GET /api/admin/templates/:slug/files */
   listTemplateFiles(slug: string): Promise<ListTemplateFilesRes>;
   /** GET /api/admin/files?path= (text files) */

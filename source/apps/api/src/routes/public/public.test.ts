@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import {
   AppError,
+  GetProjectResSchema,
   ProjectSchema,
   TemplateSchema,
   type Generation,
@@ -558,6 +559,27 @@ describe('GET /api/projects/:id', () => {
     expect(body.run).toBeNull();
     expect(body.result).toBeNull();
     expect(body.lastEventSeq).toBe(1);
+  });
+
+  it('still opens a project whose template was deleted (T-916), named from its stored title', async () => {
+    const state = createFakeRepos();
+    const app = makeApp(state);
+    const id = await createProject(app);
+    const project = state.projects.find((p) => p._id === id)!;
+    project.templateSlug = 'tmp-t916-deleted';
+    project.title = 'Video giới thiệu tại quầy – 17/12/2026';
+
+    const res = await app.inject({ method: 'GET', url: `/api/projects/${id}` });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.project).toMatchObject({ id, templateSlug: 'tmp-t916-deleted' });
+    expect(body.template).toMatchObject({
+      slug: 'tmp-t916-deleted',
+      name: 'Video giới thiệu tại quầy',
+      coverUrl: null,
+      previewUrl: null,
+    });
+    expect(GetProjectResSchema.safeParse(body).success).toBe(true);
   });
 
   it('404 for an unknown project', async () => {

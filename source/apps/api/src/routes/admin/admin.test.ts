@@ -2,11 +2,12 @@
 // work_space, in-memory repositories, a fake 9router. No Mongo/Redis/MinIO.
 // The load-bearing rules: path traversal is blocked, a bad template.json → 422 with no write,
 // every write backs up the old version first, and restore puts back the exact bytes.
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   CreateTemplateResSchema,
+  DeleteTemplateResSchema,
   defineVideoModelInfo,
   FileHistoryResSchema,
   GenerationDetailDtoSchema,
@@ -98,6 +99,9 @@ type Harness = {
   calls: { url: string; headers: Record<string, string> }[];
   llm: { ok: boolean; body: unknown };
   adjust: ReturnType<typeof vi.fn>;
+  /** T-916: templates with a project/run in flight, and one-shot answers that win over it. */
+  active: Set<string>;
+  activeAnswers: boolean[];
 };
 
 function harness(): Harness {
@@ -157,6 +161,8 @@ function harness(): Harness {
     calls: [],
     llm: { ok: true, body: { data: [{ id: 'prompt-writer', owned_by: 'combo' }, { id: 'claude-sonnet-4-5' }] } },
     adjust: vi.fn(async () => ({ balance: 120, ledger: { _id: 'l' } })),
+    active: new Set<string>(),
+    activeAnswers: [],
   };
 
   const repos = {
@@ -175,6 +181,12 @@ function harness(): Harness {
       async listByPath(path: string) {
         return state.versions.filter((v) => v.path === path).reverse();
       },
+      async deleteByTemplate(slug: string) {
+        const keep = state.versions.filter((v) => !v.path.startsWith(`templates/${slug}/`));
+        const removed = state.versions.length - keep.length;
+        state.versions.splice(0, state.versions.length, ...keep);
+        return removed;
+      },
     },
     generations: {
       async list(opts: { limit?: number }) {
@@ -185,6 +197,9 @@ function harness(): Harness {
       },
     },
     projects: {
+      async hasActiveForTemplate(slug: string) {
+        return state.activeAnswers.length > 0 ? state.activeAnswers.shift()! : state.active.has(slug);
+      },
       async get(id: string) {
         return id === project._id ? project : null;
       },
@@ -871,5 +886,262 @@ describe('models, generations, credit', () => {
       payload: { accountId: 'default', amount: 0, note: 'x' },
     });
     expect(zero.statusCode).toBe(400);
+  });
+});
+
+// --- T-916: delete template ---------------------------------------------------------------
+
+describe('DELETE /api/admin/templates/:slug (T-916)', () => {
+  const tmpSlugs = ['tmp-t916-a', 'tmp-t916-a-b', 'tmp-t916-busy', 'tmp-t916-race'];
+
+  afterEach(async () => {
+    for (const slug of tmpSlugs) {
+      await rm(join(root, 'templates', slug), { recursive: true, force: true });
+      // Backups a test left behind (a test that does not delete its template).
+      for (const stamp of await backupDirs()) {
+        await rm(join(root, '.versions', stamp, 'templates', slug), { recursive: true, force: true });
+      }
+    }
+    const templatesDir = join(root, 'templates');
+    for (const name of await readdir(templatesDir)) {
+      if (name.startsWith('.trash-')) await rm(join(templatesDir, name), { recursive: true, force: true });
+    }
+  });
+
+  async function pathExists(path: string): Promise<boolean> {
+    try {
+      await readdir(path);
+      return true;
+    } catch {
+      try {
+        await readFile(path);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  }
+
+  async function put(app: FastifyInstance, path: string, content: string): Promise<void> {
+    const res = await app.inject({
+      method: 'PUT',
+      url: `/api/admin/files?path=${encodeURIComponent(path)}`,
+      payload: { content },
+    });
+    expect(res.statusCode).toBe(200);
+  }
+
+  /** Template from counter-promo + extra files + 4 saves (3 instructions, 1 template.json) = 4 backups. */
+  async function seed(app: FastifyInstance, slug: string): Promise<void> {
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/admin/templates',
+      payload: { slug, name: `Tạm ${slug}`, copyFrom: 'counter-promo' },
+    });
+    expect(created.statusCode).toBe(201);
+    await writeFile(join(root, 'templates', slug, 'preview.mp4'), Buffer.from('mp4'));
+    await writeFile(join(root, 'templates', slug, 'product.jpg'), PNG_BYTES);
+    await writeFile(join(root, 'templates', slug, 'notes.txt'), 'x');
+    for (let i = 0; i < 3; i += 1) await put(app, `templates/${slug}/instructions.md`, `# v${i}\n`);
+    const json = JSON.parse(await readFile(join(root, 'templates', slug, 'template.json'), 'utf8')) as {
+      name: string;
+    };
+    await put(app, `templates/${slug}/template.json`, JSON.stringify({ ...json, name: 'Đổi tên' }));
+  }
+
+  /** `.versions/<stamp>/templates/<slug>/**` files on disk. */
+  async function backupFiles(slug: string): Promise<string[]> {
+    const out: string[] = [];
+    for (const stamp of await backupDirs()) {
+      const dir = join(root, '.versions', stamp, 'templates', slug);
+      try {
+        for (const name of await readdir(dir)) out.push(`${stamp}/${name}`);
+      } catch {
+        // no backup of this slug in this stamp
+      }
+    }
+    return out;
+  }
+
+  function del(app: FastifyInstance, slug: string, body?: unknown) {
+    return app.inject({
+      method: 'DELETE',
+      url: `/api/admin/templates/${encodeURIComponent(slug)}`,
+      ...(body === undefined ? {} : { payload: body as Record<string, unknown> }),
+    });
+  }
+
+  it('removes the folder, every backup file and every workspace_versions row of that slug only', async () => {
+    const { app, versions } = makeApp();
+    const baselineStamps = await backupDirs();
+    await seed(app, 'tmp-t916-a');
+    await seed(app, 'tmp-t916-a-b'); // shares the `tmp-t916-a` prefix: must survive
+    expect(await backupFiles('tmp-t916-a')).toHaveLength(4);
+    expect(await backupFiles('tmp-t916-a-b')).toHaveLength(4);
+    const counterBefore = await readFile(join(root, 'templates', 'counter-promo', 'template.json'), 'utf8');
+
+    const res = await del(app, 'tmp-t916-a', { confirmSlug: 'tmp-t916-a' });
+    expect(res.statusCode).toBe(200);
+    expect(DeleteTemplateResSchema.parse(res.json())).toEqual({
+      slug: 'tmp-t916-a',
+      removedFiles: 6, // template.json, instructions.md, cover.jpg, preview.mp4, product.jpg, notes.txt
+      removedBackups: 4,
+      sharedRefs: { skills: ['video-prompt-writing'], rules: ['abbott-content.md'] },
+    });
+
+    // Folder + holding folder + backups + rows of the slug are gone.
+    expect(await pathExists(join(root, 'templates', 'tmp-t916-a'))).toBe(false);
+    expect((await readdir(join(root, 'templates'))).filter((n) => n.startsWith('.trash-'))).toEqual([]);
+    expect(await backupFiles('tmp-t916-a')).toEqual([]);
+    expect(versions.filter((v) => v.path.startsWith('templates/tmp-t916-a/'))).toEqual([]);
+    expect(
+      (await app.inject({ method: 'GET', url: '/api/admin/files/history?path=templates/tmp-t916-a/template.json' }))
+        .json().versions,
+    ).toEqual([]);
+
+    // Neighbours untouched: prefix-sharing template, counter-promo, shared skill/rule/config.
+    expect(await readdir(join(root, 'templates', 'tmp-t916-a-b'))).toHaveLength(6);
+    expect(await backupFiles('tmp-t916-a-b')).toHaveLength(4);
+    expect(versions.filter((v) => v.path.startsWith('templates/tmp-t916-a-b/'))).toHaveLength(4);
+    expect(await readFile(join(root, 'templates', 'counter-promo', 'template.json'), 'utf8')).toBe(counterBefore);
+    expect(await readFile(join(root, 'rules', 'abbott-content.md'), 'utf8')).toBe('# Rule\n');
+    expect(await readFile(join(root, '.claude', 'skills', 'video-prompt-writing', 'SKILL.md'), 'utf8')).toBe('# Skill\n');
+    expect(await readFile(join(root, 'config', 'agent.json'), 'utf8')).toContain('prompt-writer');
+
+    // Listings drop it at once; the neighbour stays.
+    const slugs = ListAdminTemplatesResSchema.parse(
+      (await app.inject({ method: 'GET', url: '/api/admin/templates' })).json(),
+    ).templates.map((t) => t.slug);
+    expect(slugs).not.toContain('tmp-t916-a');
+    expect(slugs).toContain('tmp-t916-a-b');
+    const publicSlugs = (
+      (await app.inject({ method: 'GET', url: '/api/templates' })).json() as { templates: { slug: string }[] }
+    ).templates.map((t) => t.slug);
+    expect(publicSlugs).not.toContain('tmp-t916-a');
+
+    // Deleting again is a 404, not a second success.
+    expect((await del(app, 'tmp-t916-a', { confirmSlug: 'tmp-t916-a' })).statusCode).toBe(404);
+
+    // Clean the neighbour too, and the emptied stamp folders go with it.
+    expect((await del(app, 'tmp-t916-a-b', { confirmSlug: 'tmp-t916-a-b' })).statusCode).toBe(200);
+    expect(await backupDirs()).toEqual(baselineStamps);
+  });
+
+  it('400 when confirmSlug is missing, empty or different; nothing is removed', async () => {
+    const { app, versions } = makeApp();
+    await seed(app, 'tmp-t916-a');
+    const bodies: (unknown | undefined)[] = [
+      undefined,
+      {},
+      { confirmSlug: '' },
+      { confirmSlug: 'tmp-t916-A' },
+      { confirmSlug: 'counter-promo' },
+      { confirmSlug: ' tmp-t916-a' },
+      { confirmSlug: 42 },
+    ];
+    for (const body of bodies) {
+      const res = await del(app, 'tmp-t916-a', body);
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error.code).toBe('INVALID_PARAMS');
+    }
+    expect(await readdir(join(root, 'templates', 'tmp-t916-a'))).toHaveLength(6);
+    expect(await backupFiles('tmp-t916-a')).toHaveLength(4);
+    expect(versions).toHaveLength(4);
+  });
+
+  it('rejects traversal and malformed slugs without touching anything', async () => {
+    const { app } = makeApp();
+    const before = await readdir(join(root, 'templates'));
+    const slugs = ['..', '../..', '..%2F..', 'templates/counter-promo', '.versions', 'A_B', 'x', '.', 'a b', 'C:'];
+    for (const slug of slugs) {
+      const res = await app.inject({
+        method: 'DELETE',
+        url: `/api/admin/templates/${encodeURIComponent(slug)}`,
+        payload: { confirmSlug: slug },
+      });
+      expect([400, 404]).toContain(res.statusCode);
+    }
+    // Raw (unencoded) traversal in the URL never reaches the handler with a slash-bearing slug.
+    for (const url of ['/api/admin/templates/../counter-promo', '/api/admin/templates/%2e%2e']) {
+      const res = await app.inject({ method: 'DELETE', url, payload: { confirmSlug: 'counter-promo' } });
+      expect(res.statusCode).not.toBe(200);
+    }
+    expect(await readdir(join(root, 'templates'))).toEqual(before);
+    expect(await readFile(join(root, 'templates', 'counter-promo', 'template.json'), 'utf8')).toContain('counter-promo');
+    expect(await readFile(join(root, 'rules', 'abbott-content.md'), 'utf8')).toBe('# Rule\n');
+  });
+
+  it('404 for an unknown slug (and does not 500)', async () => {
+    const { app } = makeApp();
+    const res = await del(app, 'tmp-t916-none', { confirmSlug: 'tmp-t916-none' });
+    expect(res.statusCode).toBe(404);
+    expect(res.json().error.code).toBe('NOT_FOUND');
+  });
+
+  it('409 while a project or run of the template is in flight; nothing is removed', async () => {
+    const { app, active, versions } = makeApp();
+    await seed(app, 'tmp-t916-busy');
+    active.add('tmp-t916-busy');
+
+    const res = await del(app, 'tmp-t916-busy', { confirmSlug: 'tmp-t916-busy' });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.code).toBe('PROJECT_LOCKED');
+    expect(res.json().error.message).toContain('đang có video chạy');
+    expect(await readdir(join(root, 'templates', 'tmp-t916-busy'))).toHaveLength(6);
+    expect(await backupFiles('tmp-t916-busy')).toHaveLength(4);
+    expect(versions).toHaveLength(4);
+
+    // Once the run is over the same request succeeds.
+    active.delete('tmp-t916-busy');
+    expect((await del(app, 'tmp-t916-busy', { confirmSlug: 'tmp-t916-busy' })).statusCode).toBe(200);
+    expect(await pathExists(join(root, 'templates', 'tmp-t916-busy'))).toBe(false);
+  });
+
+  it('puts the folder back (409) when a run starts right after the first check', async () => {
+    const { app, activeAnswers, versions } = makeApp();
+    await seed(app, 'tmp-t916-race');
+    activeAnswers.push(false, true); // first check passes, re-check after the rename fails
+
+    const res = await del(app, 'tmp-t916-race', { confirmSlug: 'tmp-t916-race' });
+    expect(res.statusCode).toBe(409);
+    expect(await readdir(join(root, 'templates', 'tmp-t916-race'))).toHaveLength(6);
+    expect((await readdir(join(root, 'templates'))).filter((n) => n.startsWith('.trash-'))).toEqual([]);
+    expect(await backupFiles('tmp-t916-race')).toHaveLength(4);
+    expect(versions).toHaveLength(4);
+    expect((await del(app, 'tmp-t916-race', { confirmSlug: 'tmp-t916-race' })).statusCode).toBe(200);
+  });
+
+  it('retry after a half-finished delete sweeps its holding folder and orphan backups', async () => {
+    const { app, versions } = makeApp();
+    await seed(app, 'tmp-t916-a');
+    await seed(app, 'tmp-t916-a-b');
+    // Simulate a delete that renamed the folder and then died: holding folder left, folder gone.
+    await rename(join(root, 'templates', 'tmp-t916-a'), join(root, 'templates', '.trash-0123abcd-tmp-t916-a'));
+    // Another slug's holding folder must never be swept by this slug.
+    await mkdir(join(root, 'templates', '.trash-0123abcd-tmp-t916-a-b'), { recursive: true });
+    await writeFile(join(root, 'templates', '.trash-0123abcd-tmp-t916-a-b', 'keep.txt'), 'k');
+
+    const res = await del(app, 'tmp-t916-a', { confirmSlug: 'tmp-t916-a' });
+    expect(res.statusCode).toBe(200);
+    expect(DeleteTemplateResSchema.parse(res.json())).toMatchObject({ removedFiles: 6, removedBackups: 4 });
+    expect(await pathExists(join(root, 'templates', '.trash-0123abcd-tmp-t916-a'))).toBe(false);
+    expect(await readFile(join(root, 'templates', '.trash-0123abcd-tmp-t916-a-b', 'keep.txt'), 'utf8')).toBe('k');
+    expect(versions.filter((v) => v.path.startsWith('templates/tmp-t916-a/'))).toEqual([]);
+    expect(await backupFiles('tmp-t916-a-b')).toHaveLength(4);
+    expect((await del(app, 'tmp-t916-a-b', { confirmSlug: 'tmp-t916-a-b' })).statusCode).toBe(200);
+  });
+
+  it('works for a template that no longer validates (broken template.json)', async () => {
+    const { app } = makeApp();
+    await mkdir(join(root, 'templates', 'tmp-t916-a'), { recursive: true });
+    await writeFile(join(root, 'templates', 'tmp-t916-a', 'template.json'), '{ not json');
+    const res = await del(app, 'tmp-t916-a', { confirmSlug: 'tmp-t916-a' });
+    expect(res.statusCode).toBe(200);
+    expect(DeleteTemplateResSchema.parse(res.json())).toEqual({
+      slug: 'tmp-t916-a',
+      removedFiles: 1,
+      removedBackups: 0,
+      sharedRefs: { skills: [], rules: [] },
+    });
   });
 });

@@ -174,6 +174,27 @@ export function createMockApi(): ApiClient {
         return { template };
       },
 
+      async deleteTemplate(slug, confirmSlug) {
+        if (confirmSlug !== slug) {
+          throw new ApiError('INVALID_PARAMS', 'Mã xác nhận chưa khớp với mã mẫu. Nhập lại đúng mã để xoá.', 400);
+        }
+        const index = ADMIN_TEMPLATES.findIndex((t) => t.slug === slug);
+        if (index < 0) throw notFound('Không tìm thấy mẫu này.');
+        const found = ADMIN_TEMPLATES[index];
+        const prefix = `templates/${slug}`;
+        const files = [...MOCK_FILES].filter((p) => p.startsWith(`${prefix}/`));
+        for (const p of files) MOCK_FILES.delete(p);
+        MOCK_DIRS.delete(prefix);
+        ADMIN_TEMPLATES.splice(index, 1);
+        const refs = found as { skills?: string[]; rules?: string[] } | undefined;
+        return {
+          slug,
+          removedFiles: files.length,
+          removedBackups: 0,
+          sharedRefs: { skills: refs?.skills ?? [], rules: refs?.rules ?? [] },
+        };
+      },
+
       async listTemplateFiles() {
         return { files: WORKSPACE_FILES.map(fileInfo) };
       },

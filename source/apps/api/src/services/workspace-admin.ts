@@ -5,7 +5,8 @@
 //   write the new content.
 // Reads/restores resolve through the workspace loader (lexical rules + symlink checks from
 // `workspace/paths.ts`), so nothing here can touch a file outside WORK_SPACE_DIR.
-import { lstat, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { lstat, mkdir, readFile, readdir, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import {
   AgentConfigSchema,
@@ -17,6 +18,8 @@ import {
   CreateDirResSchema,
   CreateTemplateReqSchema,
   DeleteFileResSchema,
+  DeleteTemplateReqSchema,
+  DeleteTemplateResSchema,
   FileHistoryResSchema,
   FileTreeResSchema,
   GenerationDetailDtoSchema,
@@ -31,6 +34,7 @@ import {
   RenameFileReqSchema,
   RenameFileResSchema,
   RestoreFileReqSchema,
+  SLUG_REGEX,
   TemplateSchema,
   WriteFileReqSchema,
   WriteFileResSchema,
@@ -46,6 +50,7 @@ import {
   type CreateDirRes,
   type CreateTemplateRes,
   type DeleteFileRes,
+  type DeleteTemplateRes,
   type FileHistoryRes,
   type FileTreeEntry,
   type FileTreeRes,
@@ -96,6 +101,11 @@ const INVALID_PATH_MESSAGE = 'Đường dẫn tệp không hợp lệ.';
 const VERSIONS_WRITE_MESSAGE = 'Thư mục .versions chỉ dùng cho bản sao lưu, không sửa trực tiếp.';
 const DELETE_BLOCKED_MESSAGE = 'Không xoá được tệp này.';
 const CREATE_EXISTS_MESSAGE = 'Mã mẫu này đã có. Chọn mã khác.';
+const DELETE_BUSY_MESSAGE = 'Mẫu này đang có video chạy. Chờ video xong rồi hãy xoá.';
+const DELETE_CONFIRM_MESSAGE = 'Mã xác nhận chưa khớp với mã mẫu. Nhập lại đúng mã để xoá.';
+const DELETE_FAILED_MESSAGE = 'Chưa xoá được mẫu, vui lòng thử lại.';
+/** Hidden holding folder while a template is removed: `templates/.trash-<8 hex>-<slug>`. */
+const TRASH_PREFIX = '.trash-';
 
 export type WorkspaceAdminDeps = {
   workspace: Workspace;
@@ -121,6 +131,8 @@ export type AdminFileRead =
 export type WorkspaceAdminService = {
   listTemplates(): Promise<ListAdminTemplatesRes>;
   createTemplate(body: unknown): Promise<CreateTemplateRes>;
+  /** T-916: remove a template folder + its backups (`.versions` + `workspace_versions`). */
+  deleteTemplate(slug: string, body: unknown): Promise<DeleteTemplateRes>;
   listTemplateFiles(slug: string): Promise<ListTemplateFilesRes>;
   readFile(rel: string): Promise<AdminFileRead>;
   writeTextFile(rel: string, body: unknown): Promise<WriteFileRes>;
@@ -523,6 +535,167 @@ export function createWorkspaceAdmin(deps: WorkspaceAdminDeps): WorkspaceAdminSe
       await rm(targetDir, { recursive: true, force: true }).catch(() => undefined);
       throw err;
     }
+  }
+
+  // --- delete template (T-916) --------------------------------------------------------
+
+  async function isRealDir(abs: string): Promise<boolean> {
+    try {
+      const info = await lstat(abs);
+      return info.isDirectory() && !info.isSymbolicLink();
+    } catch (err) {
+      if (isEnoent(err)) return false;
+      throw err;
+    }
+  }
+
+  /** Everything under `dirAbs` that is not a directory; symlinks count once and are never followed. */
+  async function countFiles(dirAbs: string): Promise<number> {
+    let total = 0;
+    for (const entry of await readdir(dirAbs, { withFileTypes: true })) {
+      total += entry.isDirectory() ? await countFiles(join(dirAbs, entry.name)) : 1;
+    }
+    return total;
+  }
+
+  async function removeIfEmpty(dirAbs: string): Promise<void> {
+    if ((await readdir(dirAbs)).length === 0) await rmdir(dirAbs);
+  }
+
+  /** Skills/rules a template.json names. Lenient on purpose: it must work for invalid templates too. */
+  async function readSharedRefs(dirAbs: string): Promise<{ skills: string[]; rules: string[] }> {
+    const names = (value: unknown): string[] =>
+      Array.isArray(value)
+        ? [...new Set(value.filter((v): v is string => typeof v === 'string' && v !== ''))]
+        : [];
+    try {
+      const json = JSON.parse(await readFile(join(dirAbs, TEMPLATE_FILE), 'utf8')) as {
+        skills?: unknown;
+        rules?: unknown;
+      } | null;
+      return { skills: names(json?.skills), rules: names(json?.rules) };
+    } catch {
+      return { skills: [], rules: [] };
+    }
+  }
+
+  /** Remove `.versions/<stamp>/templates/<slug>` for every stamp (other templates are never touched). */
+  async function removeBackupFiles(slug: string): Promise<number> {
+    const versionsAbs = join(workspace.root, VERSIONS_DIR);
+    let stamps;
+    try {
+      stamps = await readdir(versionsAbs, { withFileTypes: true });
+    } catch (err) {
+      if (isEnoent(err)) return 0;
+      throw err;
+    }
+    let removed = 0;
+    for (const stamp of stamps) {
+      if (!stamp.isDirectory()) continue;
+      const stampAbs = join(versionsAbs, stamp.name);
+      const templatesAbs = join(stampAbs, 'templates');
+      const target = join(templatesAbs, slug);
+      if (!(await isRealDir(templatesAbs)) || !(await isRealDir(target))) continue;
+      removed += await countFiles(target);
+      await rm(target, { recursive: true, force: true });
+      // Tidy up only folders this removal left empty.
+      await removeIfEmpty(templatesAbs);
+      await removeIfEmpty(stampAbs);
+    }
+    return removed;
+  }
+
+  /** Leftover holding folders of this slug from an earlier delete that failed half-way. */
+  async function sweepTrash(slug: string): Promise<number> {
+    const templatesAbs = join(workspace.root, 'templates');
+    let entries;
+    try {
+      entries = await readdir(templatesAbs, { withFileTypes: true });
+    } catch (err) {
+      if (isEnoent(err)) return 0;
+      throw err;
+    }
+    // `.trash-<8 hex>-<slug>`: an exact match, so `foo` never sweeps the holding folder of `foo-bar`.
+    const wanted = (name: string): boolean => {
+      if (!name.startsWith(TRASH_PREFIX)) return false;
+      const rest = name.slice(TRASH_PREFIX.length);
+      return /^[0-9a-f]{8}$/.test(rest.slice(0, 8)) && rest.slice(8) === `-${slug}`;
+    };
+    let removed = 0;
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !wanted(entry.name)) continue;
+      const abs = join(templatesAbs, entry.name);
+      removed += await countFiles(abs);
+      await rm(abs, { recursive: true, force: true });
+    }
+    return removed;
+  }
+
+  /**
+   * Remove `templates/<slug>/` plus its backups (`.versions/**` + `workspace_versions` rows).
+   * Shared resources (skills, rules, config/agent.json) and other templates are never touched.
+   * Safe sequence: validate → refuse while a project/run of the template is in flight → rename
+   * the folder to a hidden holding name (it disappears from every listing at once) → re-check
+   * → delete. A failed rename leaves everything as it was.
+   */
+  async function deleteTemplate(rawSlug: string, body: unknown): Promise<DeleteTemplateRes> {
+    if (!SLUG_REGEX.test(rawSlug)) {
+      throw new AppError('INVALID_PARAMS', 'Mã mẫu không hợp lệ.', {
+        errors: [`invalid template slug "${rawSlug}"`],
+      });
+    }
+    const slug = rawSlug;
+    const { confirmSlug } = DeleteTemplateReqSchema.parse(body ?? {});
+    if (confirmSlug !== slug) {
+      throw new AppError('INVALID_PARAMS', DELETE_CONFIRM_MESSAGE, {
+        errors: ['confirmSlug does not match the template slug'],
+      });
+    }
+
+    const templateRel = `templates/${slug}`;
+    const dirAbs = await resolveSafeDir(templateRel);
+    const exists = await dirExists(templateRel);
+    let removedFiles = 0;
+    let sharedRefs: { skills: string[]; rules: string[] } = { skills: [], rules: [] };
+
+    if (exists) {
+      if (await repos.projects.hasActiveForTemplate(slug)) {
+        throw new AppError('PROJECT_LOCKED', DELETE_BUSY_MESSAGE);
+      }
+      sharedRefs = await readSharedRefs(dirAbs);
+      removedFiles = await countFiles(dirAbs);
+
+      const holdingName = `${TRASH_PREFIX}${randomBytes(4).toString('hex')}-${slug}`;
+      const trashAbs = join(workspace.root, 'templates', holdingName);
+      try {
+        await rename(dirAbs, trashAbs);
+      } catch (err) {
+        logger.warn({ err, slug }, 'template delete: rename to holding folder failed');
+        throw new AppError('INTERNAL', DELETE_FAILED_MESSAGE);
+      }
+      // A submit that raced the first check may have locked a project by now: put it back.
+      if (await repos.projects.hasActiveForTemplate(slug)) {
+        await rename(trashAbs, dirAbs).catch((err: unknown) =>
+          logger.warn({ err, slug, trashAbs }, 'template delete: could not restore folder'),
+        );
+        throw new AppError('PROJECT_LOCKED', DELETE_BUSY_MESSAGE);
+      }
+      try {
+        await rm(trashAbs, { recursive: true, force: true });
+      } catch (err) {
+        logger.warn({ err, slug, trashAbs }, 'template delete: removing holding folder failed');
+        throw new AppError('INTERNAL', DELETE_FAILED_MESSAGE);
+      }
+    }
+
+    // Also runs when the folder is already gone, so a half-finished delete can be retried.
+    removedFiles += await sweepTrash(slug);
+    const removedBackups = await removeBackupFiles(slug);
+    const removedRows = await repos.workspaceVersions.deleteByTemplate(slug);
+    if (!exists && removedFiles === 0 && removedBackups === 0 && removedRows === 0) {
+      throw new AppError('NOT_FOUND', 'Không tìm thấy mẫu này.');
+    }
+    return DeleteTemplateResSchema.parse({ slug, removedFiles, removedBackups, sharedRefs });
   }
 
   /**
@@ -981,6 +1154,7 @@ export function createWorkspaceAdmin(deps: WorkspaceAdminDeps): WorkspaceAdminSe
   return {
     listTemplates,
     createTemplate,
+    deleteTemplate,
     listTemplateFiles,
     readFile: readFileEntry,
     writeTextFile,

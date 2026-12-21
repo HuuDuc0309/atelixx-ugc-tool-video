@@ -108,3 +108,25 @@ describe('admin templates — create', () => {
     expect(push).not.toHaveBeenCalled();
   });
 });
+
+describe('admin templates — delete (T-916)', () => {
+  it('needs the slug typed back before deleting, then drops the row', async () => {
+    const mock = createMockApi();
+    vi.spyOn(api.admin, 'deleteTemplate').mockImplementation(mock.admin.deleteTemplate);
+    renderList();
+    fireEvent.click(await screen.findByRole('button', { name: 'Xoá mẫu Mẹ và bé' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Xoá mẫu' });
+    const confirm = within(dialog).getByRole('button', { name: 'Xoá mẫu' });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText(/Gõ lại mã mẫu/), { target: { value: 'me-va' } });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText(/Gõ lại mã mẫu/), { target: { value: 'me-va-be' } });
+    expect(confirm).toBeEnabled();
+    fireEvent.click(confirm);
+
+    await waitFor(() => expect(api.admin.deleteTemplate).toHaveBeenCalledWith('me-va-be', 'me-va-be'));
+    await waitFor(() => expect(screen.queryByRole('link', { name: /Mẹ và bé/ })).toBeNull());
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});

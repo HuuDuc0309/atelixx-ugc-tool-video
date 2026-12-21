@@ -155,6 +155,33 @@ export function createProjectsRepo(c: DbCollections) {
       });
       return res.modifiedCount > 0;
     },
+
+    /**
+     * T-916: is anything still in flight for this template? True when a project of the template
+     * is `running`, or a run `queued|running` belongs to one (debug projects count too).
+     */
+    async hasActiveForTemplate(templateSlug: string): Promise<boolean> {
+      const running = await col.countDocuments({ templateSlug, status: 'running' }, { limit: 1 });
+      if (running > 0) return true;
+      const activeRuns = await c.runs
+        .aggregate([
+          { $match: { status: { $in: ['queued', 'running'] } } },
+          {
+            $lookup: {
+              from: col.collectionName,
+              localField: 'projectId',
+              foreignField: '_id',
+              as: 'project',
+              pipeline: [{ $match: { templateSlug } }, { $project: { _id: 1 } }],
+            },
+          },
+          { $match: { 'project.0': { $exists: true } } },
+          { $limit: 1 },
+          { $project: { _id: 1 } },
+        ])
+        .toArray();
+      return activeRuns.length > 0;
+    },
   };
 
   async function lockedOrNotFound(id: string): Promise<AppError> {

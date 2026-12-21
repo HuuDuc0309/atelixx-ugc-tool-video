@@ -12,6 +12,14 @@
 - Body: `{ slug: string; name: string; copyFrom?: string }` → tạo thư mục mới từ template mẫu (hoặc copy từ `copyFrom`).
 - 201: `{ template: Template }` · 409 nếu slug đã có.
 
+### `DELETE /api/admin/templates/:slug` (T-916, thêm route — không đổi `CONTRACT_VERSION`)
+- Body: `{ confirmSlug: string }` — phải **trùng** `:slug`; thiếu/rỗng/sai → `400 INVALID_PARAMS`. `:slug` phải khớp `SLUG_REGEX` (cùng luật tạo template), sai → 400; chặn path traversal (slug không bao giờ là đường dẫn).
+- Xoá **toàn bộ** `work_space/templates/<slug>/` (template.json, instructions, cover, preview, ảnh mẫu, mọi tệp khác) **và** bản sao lưu của chính slug đó: `.versions/<stamp>/templates/<slug>/**` + các dòng `workspace_versions` có `path` bắt đầu `templates/<slug>/`. Dọn luôn thư mục `.versions/<stamp>` nếu rỗng sau khi xoá. **Không** đụng: template khác (kể cả slug cùng tiền tố), `.claude/skills/**`, `rules/**`, `config/agent.json`, project/generation/video của khách (giữ nguyên trong Mongo/MinIO).
+- **Chặn xoá** khi còn project `running` hoặc run `queued|running` của template (kể cả project debug) → `409 PROJECT_LOCKED`, message tiếng Việt ("Mẫu này đang có video chạy…"). Kiểm tra hai lần: trước và sau khi đổi tên thư mục (race với lượt submit mới → trả thư mục về chỗ cũ rồi 409).
+- Xoá an toàn: đổi tên `templates/<slug>` → `templates/.trash-<8hex>-<slug>` (ẩn khỏi mọi danh sách, `GET /api/templates` hết thấy ngay vì workspace đọc đĩa mỗi lần, không có cache) rồi mới xoá. Lỗi đổi tên → `500`, không đổi gì. Nếu lần xoá trước chết giữa chừng (còn `.trash-*`/backup mồ côi) thì gọi lại DELETE cùng slug sẽ dọn nốt (thư mục không còn mà không có gì để dọn → 404).
+- 200: `{ slug, removedFiles, removedBackups, sharedRefs: { skills: string[]; rules: string[] } }` — `removedFiles` = số tệp trong thư mục template; `removedBackups` = số tệp sao lưu trên đĩa; `sharedRefs` = skill/rule mà `template.json` từng tham chiếu (**không bị xoá**, để UI nhắc "còn dùng chung"; đọc được cả khi template lỗi). 404 nếu slug không tồn tại.
+- Project cũ của khách: `GET /api/projects/:id` vẫn trả 200 khi template đã mất — `template` là bản thay thế dựng từ `project.title` (`name` = phần trước " – dd/mm/yyyy", không cover/preview, `inputSchema` rỗng-tối-thiểu); `/api/projects` (lịch sử) đã chịu được (nhãn "Mẫu đã lưu", không thumbnail).
+
 ### `GET /api/admin/templates/:slug/files`
 - 200: `{ files: { path: string; size: number; updatedAt: string }[] }` (path tương đối trong thư mục template).
 

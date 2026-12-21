@@ -11,6 +11,7 @@ import {
   DebugEventDtoSchema,
   DebugRunStatusDtoSchema,
   DeleteFileResSchema,
+  DeleteTemplateResSchema,
   FileHistoryResSchema,
   FileTreeResSchema,
   GenerationDetailDtoSchema,
@@ -140,6 +141,8 @@ export function createHttpApi(baseUrl: string = API_URL, fetchImpl?: FetchLike):
       listTemplates: () => request('GET', '/api/admin/templates', ListAdminTemplatesResSchema),
       createTemplate: (req: CreateTemplateReq) =>
         request('POST', '/api/admin/templates', CreateTemplateResSchema, req),
+      deleteTemplate: (slug, confirmSlug) =>
+        request('DELETE', `/api/admin/templates/${enc(slug)}`, DeleteTemplateResSchema, { confirmSlug }),
       listTemplateFiles: (slug) =>
         request('GET', `/api/admin/templates/${enc(slug)}/files`, ListTemplateFilesResSchema),
       readFile: (path) =>

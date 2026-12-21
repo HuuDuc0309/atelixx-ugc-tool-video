@@ -28,7 +28,21 @@ export function createWorkspaceVersionsRepo(c: DbCollections) {
         .limit(clampLimit(limit, 50, 200))
         .toArray();
     },
+
+    /**
+     * T-916: drop every backup row of one template (`templates/<slug>/...`). The trailing `/`
+     * keeps `foo` from matching `foo-bar`. Returns the number of rows removed.
+     */
+    async deleteByTemplate(slug: string): Promise<number> {
+      const prefix = `templates/${slug}/`;
+      const res = await col.deleteMany({ path: { $regex: `^${escapeRegex(prefix)}` } });
+      return res.deletedCount;
+    },
   };
+}
+
+function escapeRegex(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 export type WorkspaceVersionsRepo = ReturnType<typeof createWorkspaceVersionsRepo>;

@@ -12,7 +12,7 @@ source/apps/agent-service/work_space/
 │  └─ preview.mp4|webm               # tuỳ chọn (v4) — video mẫu phát khi hover/mở modal
 ├─ .claude/skills/<name>/SKILL.md    # skill agent nạp (settingSources: ['project'])
 ├─ rules/*.md                        # rule chung (nhãn, điều cấm…)
-└─ .versions/<ISO-ts>/<path>         # backup tự tạo khi Admin lưu (không commit)
+└─ .versions/<ISO-ts>/<path>         # backup tự tạo khi Admin lưu (không commit); xoá template (T-916) dọn luôn phần `templates/<slug>/**` của nó
 ```
 
 - `slug`: `^[a-z0-9][a-z0-9-]{1,48}$`, trùng tên thư mục.

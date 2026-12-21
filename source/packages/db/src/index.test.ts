@@ -564,6 +564,29 @@ describe.skipIf(!client)('@ugc/db with MongoDB', () => {
     });
   });
 
+  describe('projects.hasActiveForTemplate (T-916)', () => {
+    it('is true only while a project/run of that template is in flight', async () => {
+      const slug = `tmp-${randomUUID().slice(0, 8)}`;
+      expect(await repos.projects.hasActiveForTemplate(slug)).toBe(false);
+
+      const draft = await repos.projects.create({ title: 'T', templateSlug: slug });
+      expect(await repos.projects.hasActiveForTemplate(slug)).toBe(false);
+
+      const runId = randomUUID();
+      await repos.projects.lock(draft._id, runId);
+      expect(await repos.projects.hasActiveForTemplate(slug)).toBe(true);
+      expect(await repos.projects.hasActiveForTemplate(`${slug}-other`)).toBe(false);
+
+      // Project finished but its run is still queued → still blocked.
+      await repos.projects.setStatus(draft._id, 'completed');
+      await repos.runs.create({ projectId: draft._id, _id: runId });
+      expect(await repos.projects.hasActiveForTemplate(slug)).toBe(true);
+
+      await repos.runs.finish(runId, { status: 'completed' });
+      expect(await repos.projects.hasActiveForTemplate(slug)).toBe(false);
+    });
+  });
+
   describe('workspaceVersions + settings', () => {
     it('insert / listByPath newest first', async () => {
       const path = `templates/${randomUUID()}/template.json`;
@@ -572,6 +595,21 @@ describe.skipIf(!client)('@ugc/db with MongoDB', () => {
       await repos.workspaceVersions.insert({ path, backupPath: '.versions/2/a' });
       const list = await repos.workspaceVersions.listByPath(path);
       expect(list.map((v) => v.backupPath)).toEqual(['.versions/2/a', '.versions/1/a']);
+    });
+
+    it('deleteByTemplate removes only that template (prefix, not substring)', async () => {
+      const a = `tmp-${randomUUID().slice(0, 8)}`;
+      const ab = `${a}-b`;
+      await repos.workspaceVersions.insert({ path: `templates/${a}/template.json`, backupPath: '.versions/1/x' });
+      await repos.workspaceVersions.insert({ path: `templates/${a}/instructions.md`, backupPath: '.versions/2/x' });
+      await repos.workspaceVersions.insert({ path: `templates/${ab}/template.json`, backupPath: '.versions/3/x' });
+      await repos.workspaceVersions.insert({ path: 'rules/abbott-content.md', backupPath: '.versions/4/x' });
+      expect(await repos.workspaceVersions.deleteByTemplate(a)).toBe(2);
+      expect(await repos.workspaceVersions.listByPath(`templates/${a}/template.json`)).toHaveLength(0);
+      expect(await repos.workspaceVersions.listByPath(`templates/${ab}/template.json`)).toHaveLength(1);
+      expect(await repos.workspaceVersions.listByPath('rules/abbott-content.md')).toHaveLength(1);
+      expect(await repos.workspaceVersions.deleteByTemplate(a)).toBe(0);
+      await repos.workspaceVersions.deleteByTemplate(ab);
     });
 
     it('settings get/set', async () => {

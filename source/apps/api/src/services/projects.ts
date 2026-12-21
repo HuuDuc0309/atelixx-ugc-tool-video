@@ -34,6 +34,7 @@ import {
   type ListTemplatesRes,
   type Project,
   type ProjectSummaryDto,
+  type PublicTemplateDto,
   type ReferenceImage,
   type RunEvent,
   type SubmitProjectRes,
@@ -128,6 +129,25 @@ export function projectTitle(templateName: string, now: Date = new Date()): stri
   const day = String(now.getDate()).padStart(2, '0');
   const month = String(now.getMonth() + 1).padStart(2, '0');
   return `${templateName} – ${day}/${month}/${now.getFullYear()}`;
+}
+
+/**
+ * T-916: the template folder was deleted by an admin. Old projects (customer history) must stay
+ * viewable, so the project screen gets a placeholder built from the project's own stored data.
+ * `imageSlots` needs one entry by schema; nothing reads it for a project that is already submitted.
+ */
+export function removedTemplateDto(project: Pick<Project, 'templateSlug' | 'title'>): PublicTemplateDto {
+  // Titles look like "<template name> – dd/mm/yyyy" (contract 02): keep the name part.
+  const name = project.title.replace(/\s+–\s+\d{2}\/\d{2}\/\d{4}$/, '').trim();
+  return {
+    slug: project.templateSlug,
+    name: name || 'Mẫu đã lưu',
+    description: '',
+    coverUrl: null,
+    previewUrl: null,
+    previewDurationSec: null,
+    inputSchema: { textFields: [], imageSlots: [{ key: 'image', label: 'Ảnh', min: 0, max: 1 }] },
+  };
 }
 
 export function toProjectDto(project: Project): {
@@ -374,7 +394,14 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
     const project = await repos.projects.getOrThrow(id);
     // T-911: a debug project is invisible to the customer API (its id is admin-only).
     if (project.debug) throw new AppError('NOT_FOUND');
-    const template = await workspace.getTemplate(project.templateSlug);
+    // A deleted template (T-916) must not hide the customer's old video: fall back to stored data.
+    const template = await workspace.getTemplate(project.templateSlug).then(
+      toPublicTemplateDto,
+      (err: unknown) => {
+        if (err instanceof AppError && err.code === 'NOT_FOUND') return removedTemplateDto(project);
+        throw err;
+      },
+    );
     const [messages, run, generation, lastEventSeq] = await Promise.all([
       repos.messages.listByProject(project._id),
       repos.runs.latestForProject(project._id),
@@ -383,7 +410,7 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
     ]);
     return {
       project: toProjectDto(project),
-      template: toPublicTemplateDto(template),
+      template,
       messages: messages.map((m) => ({
         id: m._id,
         role: m.role,

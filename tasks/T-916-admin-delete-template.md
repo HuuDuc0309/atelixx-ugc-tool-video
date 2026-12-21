@@ -4,7 +4,7 @@ title: "Admin: xoá template (API + nút) — dọn sạch thư mục template, 
 phase: P1
 track: backend+web
 type: contract-change
-status: in_progress
+status: review
 assignee: subagent (sonnet)
 depends_on: [T-905, T-909]
 contracts: [05-rest-api-admin, 01-template]
@@ -38,15 +38,25 @@ Hiện admin chỉ tạo/sửa template, chưa xoá được mẫu cũ. Thêm **
 `contracts/05-rest-api-admin.md`, `contracts/README.md`, `source/packages/core/src/dto.ts` (+ test; DTO request/response), `source/packages/db/src/**` (xoá `workspace_versions` theo slug nếu cần repo method), `source/apps/api/src/{routes/admin/templates.ts,services/workspace-admin.ts,workspace/**}` (+ test), `source/apps/web/**` chỉ nếu cần để chịu được template đã mất, `source/apps/admin/{app/templates/**,components/admin/template-list.tsx,template-editor.tsx,lib/api*.ts,lib/mock/**}`.
 
 ## Definition of Done
-- [ ] `DELETE /api/admin/templates/:slug` xoá sạch thư mục + `.versions` + `workspace_versions` của slug; không đụng gì khác.
-- [ ] Chặn khi còn run/project đang chạy; yêu cầu `confirmSlug`; path traversal bị chặn; test cho các nhánh này.
-- [ ] Project cũ vẫn xem được; không crash khi template đã mất.
-- [ ] Admin có nút xoá + xác nhận gõ slug; danh sách cập nhật.
-- [ ] Kiểm chứng end-to-end trên **template tạm** (tạo → thêm file/preview → sửa vài lần để có backup → xoá) và xác nhận thư mục + backup biến mất; KHÔNG xoá/đụng template của người dùng (`counter-promo`, `simple-showcase`, `test`, `test123`).
-- [ ] build + typecheck + test pass (core, db nếu đụng, api, admin; web nếu đụng).
+- [x] `DELETE /api/admin/templates/:slug` xoá sạch thư mục + `.versions` + `workspace_versions` của slug; không đụng gì khác.
+- [x] Chặn khi còn run/project đang chạy; yêu cầu `confirmSlug`; path traversal bị chặn; test cho các nhánh này.
+- [x] Project cũ vẫn xem được; không crash khi template đã mất.
+- [x] Admin có nút xoá + xác nhận gõ slug; danh sách cập nhật.
+- [x] Kiểm chứng end-to-end trên **template tạm** (tạo → thêm file/preview → sửa vài lần để có backup → xoá) và xác nhận thư mục + backup biến mất; KHÔNG xoá/đụng template của người dùng (`counter-promo`, `simple-showcase`, `test`, `test123`).
+- [x] build + typecheck + test pass (core, db nếu đụng, api, admin; web nếu đụng).
 - [ ] Đức duyệt contract-change (route mới).
 
 ## Ghi chú
 - Chỉ 1 subagent; không commit; không đụng `CLAUDE.md`, `work_space/.claude/skills/video-prompt-writing/SKILL.md`, `work_space/rules/**`, template có sẵn của người dùng. Không đọc/sửa `env/*.env`. KHÔNG docker compose up/restart.
 - Giữ line ending **LF** (riêng file vốn CRLF thì giữ CRLF; kiểm bằng python đếm b'\r\n'). Không viết test frontend mới trừ khi thật cần.
 - Chỉ tắt đúng tiến trình do chính bạn mở khi dọn (không kill hàng loạt như `msedge`).
+
+## Log (subagent, 21/12/2026)
+- core: `DeleteTemplateReqSchema`/`DeleteTemplateResSchema` (+ test). db: `workspaceVersions.deleteByTemplate(slug)` (regex `^templates/<slug>/`, không dính slug cùng tiền tố), `projects.hasActiveForTemplate(slug)` (project `running` hoặc run `queued|running` qua `$lookup`) (+ test Mongo thật).
+- api: `DELETE /api/admin/templates/:slug` → `workspace-admin.deleteTemplate`: validate slug + `confirmSlug` (400) → kiểm tra đang chạy (409 `PROJECT_LOCKED`) → rename sang `templates/.trash-<8hex>-<slug>` → kiểm tra lại (race → trả thư mục về, 409) → rm → xoá `.versions/<stamp>/templates/<slug>` (dọn stamp rỗng) → xoá hàng `workspace_versions`. Gọi lại sau lần chết giữa chừng sẽ dọn `.trash-*`/backup mồ côi. Workspace không có cache nên `GET /api/templates` hết thấy ngay.
+- Project cũ: `GET /api/projects/:id` (`services/projects.ts`, ngoài Phạm vi nhưng là chỗ duy nhất crash NOT_FOUND) fallback `removedTemplateDto` dựng từ `project.title`. `/videos` (web) đã chịu được ("Mẫu đã lưu"); `/project/[id]` chỉ dùng `template.name`. Không sửa `apps/web`.
+- admin: `DeleteTemplateDialog` (gõ lại slug mới bật nút) trong `template-list.tsx`; nút "Xoá mẫu" ở mỗi dòng danh sách + header editor (editor nhận `onDeleted`, `app/templates/[slug]/page.tsx` quay về `/templates`); toast phụ "Kỹ năng/quy tắc dùng chung vẫn còn: …"; `api.admin.deleteTemplate` + mock.
+- contract: 05 (route mới), 01 (ghi chú .versions), README changelog (không đổi `CONTRACT_VERSION`). Chờ Đức duyệt contract-change.
+- Test: core 73, db 36 (có Mongo thật), api 230 (+7 xoá template, +1 project cũ), admin 65 (+1). Build core/db/api/admin OK, typecheck OK.
+- E2E: script tạm trên **bản sao** work_space thật (tmp, đã xoá): tạo `tmp-t916-e2e` + preview/ảnh/3 lần sửa → xoá sai confirm (400, còn nguyên) → xoá đúng: thư mục + 3 backup + 3 hàng biến mất, 4 template của người dùng và 10 stamp `.versions` cũ giữ nguyên (digest toàn cây khác bản gốc = 0 tệp). Không đụng work_space thật.
+- Điểm chưa chắc: (1) cửa sổ race rất nhỏ giữa kiểm tra lần 2 và khi một lượt submit đã qua `getTemplate` nhưng chưa `lock`; (2) Windows host có thể từ chối rename nếu preview đang được stream (Docker/Linux không bị); (3) dialog không hiện số tệp/backup trước (nói chung); (4) thay đổi `services/projects.ts` + `routes/public/public.test.ts` nằm ngoài Phạm vi — cần PM xác nhận.

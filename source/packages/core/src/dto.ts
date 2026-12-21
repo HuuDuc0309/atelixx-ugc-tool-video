@@ -308,6 +308,24 @@ export type CreateTemplateReq = z.infer<typeof CreateTemplateReqSchema>;
 export const CreateTemplateResSchema = z.object({ template: TemplateSchema });
 export type CreateTemplateRes = z.infer<typeof CreateTemplateResSchema>;
 
+// DELETE /api/admin/templates/:slug (T-916)
+/** `confirmSlug` must equal the `:slug` path param (guards against deleting the wrong template). */
+export const DeleteTemplateReqSchema = z.object({ confirmSlug: z.string().min(1) });
+export type DeleteTemplateReq = z.infer<typeof DeleteTemplateReqSchema>;
+export const DeleteTemplateResSchema = z.object({
+  slug: z.string(),
+  /** Files removed from `templates/<slug>/`. */
+  removedFiles: z.number().int().nonnegative(),
+  /** Backup files removed from `.versions/**` (path `templates/<slug>/...`). */
+  removedBackups: z.number().int().nonnegative(),
+  /** Shared resources the template referenced; they are NOT deleted. */
+  sharedRefs: z.object({
+    skills: z.array(z.string()),
+    rules: z.array(z.string()),
+  }),
+});
+export type DeleteTemplateRes = z.infer<typeof DeleteTemplateResSchema>;
+
 // GET /api/admin/templates/:slug/files
 export const WorkspaceFileInfoSchema = z.object({
   /** Relative to the template folder. */

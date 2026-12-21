@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { FileWarning, Plus } from 'lucide-react';
+import { FileWarning, Plus, Trash2 } from 'lucide-react';
 import { SLUG_REGEX, type AdminTemplateDto } from '@ugc/core';
 import { api } from '@/lib/api';
 import { errorMessage, isApiError } from '@/lib/api-error';
@@ -65,6 +65,109 @@ function mediaOf(template: AdminTemplateDto, key: 'preview' | 'cover'): string |
   return typeof value === 'string' && value ? value : undefined;
 }
 
+/** Warning-coloured button classes (Button has no danger variant). */
+export const DANGER_BUTTON = 'border-danger/60 text-danger hover:bg-danger/10';
+
+/**
+ * T-916: confirm deleting a template. The admin must type the slug back before the button
+ * works; the api checks the same `confirmSlug` and refuses while a video of it is running.
+ */
+export function DeleteTemplateDialog({
+  slug,
+  name,
+  onClose,
+  onDeleted,
+}: {
+  slug: string;
+  name: string;
+  onClose(): void;
+  onDeleted(): void;
+}) {
+  const toast = useToast();
+  const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const busyRef = useRef(false);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !busyRef.current) onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  async function confirm() {
+    if (busyRef.current || typed !== slug) return;
+    busyRef.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.admin.deleteTemplate(slug, typed);
+      toast.show(`Đã xoá mẫu "${name}".`, 'success');
+      const shared = [...res.sharedRefs.skills, ...res.sharedRefs.rules];
+      if (shared.length > 0) {
+        toast.show(`Kỹ năng/quy tắc dùng chung vẫn còn: ${shared.join(', ')}.`, 'info');
+      }
+      onDeleted();
+    } catch (err) {
+      setError(errorMessage(err));
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/75" aria-hidden onClick={() => !busy && onClose()} />
+      <form
+        role="dialog"
+        aria-modal="true"
+        aria-label="Xoá mẫu"
+        className="relative w-full max-w-md space-y-4 rounded-card border border-border bg-surface p-5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void confirm();
+        }}
+      >
+        <h2 className="text-card-title font-bold text-text">Xoá mẫu "{name}"?</h2>
+        <p className="text-body text-muted">
+          Xoá cả thư mục mẫu (ảnh bìa, video xem trước, ảnh mẫu, hướng dẫn) và mọi bản sao lưu của
+          mẫu này. Không khôi phục được. Video khách đã tạo vẫn giữ nguyên.
+        </p>
+        <AdminField label={`Gõ lại mã mẫu "${slug}" để xác nhận`} htmlFor="delete-confirm">
+          <AdminTextInput
+            id="delete-confirm"
+            value={typed}
+            placeholder={slug}
+            disabled={busy}
+            onChange={setTyped}
+          />
+        </AdminField>
+        {error && (
+          <p role="alert" className="text-body text-danger">
+            {error}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" disabled={busy} onClick={onClose}>
+            Huỷ
+          </Button>
+          <Button
+            type="submit"
+            variant="secondary"
+            className={DANGER_BUTTON}
+            loading={busy}
+            disabled={typed !== slug}
+          >
+            Xoá mẫu
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 export function TemplateList() {
   const router = useRouter();
   const toast = useToast();
@@ -74,6 +177,7 @@ export function TemplateList() {
   const [attempt, setAttempt] = useState(0);
   const [create, setCreate] = useState<CreateState>(closedCreate);
   const creating = useRef(false);
+  const [deleting, setDeleting] = useState<{ slug: string; name: string } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -103,6 +207,11 @@ export function TemplateList() {
         return (value ? { ...rest, [key]: value } : rest) as AdminTemplateDto;
       }),
     );
+  }
+
+  function onDeleted(slug: string) {
+    setTemplates((prev) => prev.filter((t) => t.slug !== slug));
+    setDeleting(null);
   }
 
   async function submitCreate() {
@@ -282,7 +391,7 @@ export function TemplateList() {
                   </div>
                 )}
               </Link>
-              <div className="shrink-0">
+              <div className="flex shrink-0 flex-col gap-2 sm:items-end">
                 <TemplateMediaControl
                   slug={template.slug}
                   cover={mediaOf(template, 'cover')}
@@ -294,10 +403,28 @@ export function TemplateList() {
                 {!template.valid && (
                   <p className="mt-1 text-small text-muted">Sửa lỗi mẫu trước khi đổi ảnh bìa hoặc video.</p>
                 )}
+                <Button
+                  variant="secondary"
+                  className={DANGER_BUTTON}
+                  icon={<Trash2 className="size-4" aria-hidden />}
+                  aria-label={`Xoá mẫu ${template.name ?? template.slug}`}
+                  onClick={() => setDeleting({ slug: template.slug, name: template.name ?? template.slug })}
+                >
+                  Xoá mẫu
+                </Button>
               </div>
             </li>
           ))}
         </ul>
+      )}
+
+      {deleting && (
+        <DeleteTemplateDialog
+          slug={deleting.slug}
+          name={deleting.name}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => onDeleted(deleting.slug)}
+        />
       )}
 
       {!loading && !loadError && templates.some((t) => !t.valid) && (

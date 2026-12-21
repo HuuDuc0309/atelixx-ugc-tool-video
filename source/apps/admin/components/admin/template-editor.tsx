@@ -34,7 +34,7 @@ import {
 } from './admin-controls';
 import { FileHistoryPanel, type HistoryEntry } from './file-history';
 import { TemplateMediaControl } from './template-cover-control';
-import { slugError } from './template-list';
+import { DANGER_BUTTON, DeleteTemplateDialog, slugError } from './template-list';
 import {
   draftFromAdminDto,
   durationHint,
@@ -102,7 +102,7 @@ function defaultImageSlot(): ImageSlot {
   return { key: '', label: '', min: 1, max: 1 };
 }
 
-export function TemplateEditor({ slug }: { slug: string }) {
+export function TemplateEditor({ slug, onDeleted }: { slug: string; onDeleted?: () => void }) {
   const toast = useToast();
   const [attempt, setAttempt] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -129,6 +129,7 @@ export function TemplateEditor({ slug }: { slug: string }) {
   const [versionsLoading, setVersionsLoading] = useState(false);
   const [versionsError, setVersionsError] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const savingRef = useRef(false);
 
   useEffect(() => {
@@ -365,6 +366,13 @@ export function TemplateEditor({ slug }: { slug: string }) {
         </div>
         <div className="flex items-center gap-2">
           {dirty && <Chip tone="primary">Chưa lưu</Chip>}
+          <Button
+            variant="secondary"
+            className={DANGER_BUTTON}
+            onClick={() => setConfirmingDelete(true)}
+          >
+            Xoá mẫu
+          </Button>
           <Button variant="primary" loading={saving} disabled={!dirty} onClick={() => void save()}>
             Lưu
           </Button>
@@ -890,6 +898,18 @@ export function TemplateEditor({ slug }: { slug: string }) {
             </p>
           </Card>
         </div>
+      )}
+
+      {confirmingDelete && (
+        <DeleteTemplateDialog
+          slug={slug}
+          name={draft.name || slug}
+          onClose={() => setConfirmingDelete(false)}
+          onDeleted={() => {
+            setConfirmingDelete(false);
+            onDeleted?.();
+          }}
+        />
       )}
 
       {tab === 'versions' && (
