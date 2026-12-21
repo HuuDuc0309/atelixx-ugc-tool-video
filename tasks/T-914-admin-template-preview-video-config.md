@@ -4,7 +4,7 @@ title: "Admin: cấu hình video preview cho template dễ thấy + đảm bảo
 phase: P1
 track: web
 type: feature
-status: in_progress
+status: review
 assignee: subagent (sonnet)
 depends_on: [T-910]
 contracts: [01-template, 05-rest-api-admin, 13-ui-ux]
@@ -27,13 +27,21 @@ Hiện mọi template đều chưa có video preview (`templates/*/template.json
 `source/apps/admin/app/templates/**`, `source/apps/admin/components/admin/{template-list,template-editor,template-draft}.tsx(+ test)`, `source/apps/admin/lib/**`, `source/apps/web/components/{ui/template-card,ui/preview-player,home/template-grid}.tsx` (+ test hiện có nếu vỡ), và **chỉ khi thật cần** `source/apps/api/src/{routes/admin,routes/public,services/workspace-admin}.ts` (+ test) — ví dụ route cập nhật nhẹ chỉ field `preview` của `template.json`. Không đổi contract (đã có `preview`/`previewUrl` từ T-910).
 
 ## Definition of Done
-- [ ] Danh sách template trong admin có nút tải/thay/xoá video xem trước; tải xong là áp dụng ngay (không cần Lưu thêm).
-- [ ] Sau khi tải, `GET /api/templates` trả `previewUrl`; route preview trả 206 theo Range.
-- [ ] Màn khách: hover card phát video muted + loop, rời thì dừng; không lỗi khi video hỏng.
-- [ ] Dữ liệu test được dọn sạch.
-- [ ] build + typecheck + test pass (admin, web; api nếu đụng).
+- [x] Danh sách template trong admin có nút tải/thay/xoá video xem trước; tải xong là áp dụng ngay (không cần Lưu thêm).
+- [x] Sau khi tải, `GET /api/templates` trả `previewUrl`; route preview trả 206 theo Range.
+- [x] Màn khách: hover card phát video muted + loop, rời thì dừng; không lỗi khi video hỏng.
+- [x] Dữ liệu test được dọn sạch.
+- [x] build + typecheck + test pass (admin, web; api nếu đụng).
+
+## Log
+- 21/12/2026 (subagent): admin — `lib/template-preview.ts` (validate MP4/WEBM ≤ 50 MB; `applyTemplatePreview` = đọc template.json → upload `<slug>/preview.<ext>` → ghi lại template.json chỉ đổi key `preview` qua `PUT /api/admin/files` (api validate + backup như mọi lần lưu); đổi đuôi mp4↔webm thì xoá file cũ; `removeTemplatePreview` = bỏ key rồi xoá file). Component mới `components/admin/template-preview-control.tsx` (trạng thái Đã có/Chưa có, player nhỏ bấm để xem, Tải/Đổi video, Xoá, toast) dùng ở **danh sách template** (mỗi hàng; mẫu lỗi thì khoá + gợi ý) và **editor** (thẻ "Video xem trước", tab Hướng dẫn) — editor cũng áp dụng ngay, đồng bộ `draft.preview` + snapshot đã lưu nên không thành "Chưa lưu". Không đổi api/contract. web — `template-card.tsx`: đặt `muted`/`defaultMuted` trước `play()` (bắt reject), `pause()` khi dừng, reset `failed` khi đổi preview; còn lại (1 card phát một lúc, trễ 150ms, mouse-only, poster, lỗi → giữ poster, modal vẫn có nút tiếng) đã đúng, không đổi.
+- Test: admin 59 pass (thêm `template-preview.test.ts`, sửa test preview của editor), web 88 pass; typecheck admin/web sạch; `next build` admin + web ok.
+- E2E (api đang chạy :4000, template tạm `tmp-t914-e2e` copy từ simple-showcase, đã xoá + dọn `.versions`): `applyTemplatePreview` với `sample.mp4` → `GET /api/templates` có `previewUrl=/api/templates/tmp-t914-e2e/preview` (durationSec 5), `Range: bytes=0-99` → 206 `video/mp4` `bytes 0-99/21604`, template.json chỉ thêm key `preview`; `removeTemplatePreview` → `previewUrl: null`, route 404.
 
 ## Ghi chú
+- File component mới ở `components/admin/` ngoài danh sách tên file trong Phạm vi nhưng cùng thư mục; không đụng api/contract.
+- Header cache route preview là `public, max-age=300` nên sau khi đổi video khách có thể thấy bản cũ tối đa 5 phút.
+- `template-editor.test.tsx` trong HEAD đã là CRLF (lẫn LF); giữ nguyên kiểu line ending của file để diff nhỏ.
 - Chỉ 1 subagent một lúc; không commit; không đụng `CLAUDE.md`, `work_space/.claude/skills/video-prompt-writing/SKILL.md`, `work_space/rules/**`, ảnh mẫu trong `work_space/templates/**` (chỉ được thêm/xoá file test tạm của chính mình). Không đọc/sửa `env/*.env` thật. KHÔNG chạy `docker compose up/restart` (PM tự làm).
 - Giữ line ending **LF** khi sửa file (repo dùng LF; lần trước subagent tạo CRLF làm diff phình).
 - Không viết test frontend mới trừ khi thật cần (CLAUDE.md §9).

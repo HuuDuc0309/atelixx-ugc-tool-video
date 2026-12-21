@@ -4,7 +4,7 @@
 // is downloaded for cards nobody hovers.
 'use client';
 
-import { useEffect, useState, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { Film } from 'lucide-react';
 import type { PublicTemplateDto } from '@ugc/core';
 import { cn } from '@/lib/cn';
@@ -44,11 +44,28 @@ export function TemplateCard({
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const showVideo = playing && !!preview && !failed;
+  const videoRef = useRef<HTMLVideoElement>(null);
 
   // Back to the poster whenever playback stops, so the next hover fades in cleanly.
   useEffect(() => {
     if (!playing) setReady(false);
   }, [playing]);
+
+  // A new preview file (or a previous load error) must not keep the card on the poster forever.
+  useEffect(() => {
+    setFailed(false);
+  }, [preview]);
+
+  // Autoplay policy: force `muted` BEFORE play(); a rejected play() just leaves the poster.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!showVideo || !video) return;
+    video.muted = true;
+    video.defaultMuted = true;
+    const attempt: Promise<void> | undefined = video.play();
+    attempt?.catch(() => undefined);
+    return () => video.pause();
+  }, [showVideo]);
 
   return (
     <button
@@ -80,6 +97,7 @@ export function TemplateCard({
         )}
         {showVideo && (
           <video
+            ref={videoRef}
             src={preview}
             muted
             loop

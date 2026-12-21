@@ -15,6 +15,7 @@ import { Chip } from '@/components/ui/chip';
 import { StatusView } from '@/components/ui/status-view';
 import { useToast } from '@/components/ui/toast';
 import { AdminField, AdminSelect, AdminTextInput } from './admin-controls';
+import { TemplatePreviewControl } from './template-preview-control';
 
 /** `2026-12-17T09:30:00.000Z` → `17/12/2026 09:30` (admin only, exact time matters). */
 export function formatAdminTime(iso: string): string {
@@ -58,6 +59,12 @@ const closedCreate: CreateState = {
   busy: false,
 };
 
+/** `preview` file name of a list item (invalid items are loose objects). */
+function previewOf(template: AdminTemplateDto): string | undefined {
+  const value = (template as { preview?: unknown }).preview;
+  return typeof value === 'string' && value ? value : undefined;
+}
+
 export function TemplateList() {
   const router = useRouter();
   const toast = useToast();
@@ -86,6 +93,17 @@ export function TemplateList() {
       active = false;
     };
   }, [attempt]);
+
+  /** Reflect a stored preview change in the list without reloading. */
+  function setTemplatePreview(slug: string, preview: string | undefined) {
+    setTemplates((prev) =>
+      prev.map((t) => {
+        if (t.slug !== slug) return t;
+        const { preview: _old, ...rest } = t as AdminTemplateDto & { preview?: string };
+        return (preview ? { ...rest, preview } : rest) as AdminTemplateDto;
+      }),
+    );
+  }
 
   async function submitCreate() {
     if (creating.current) return;
@@ -229,10 +247,13 @@ export function TemplateList() {
       {!loading && !loadError && templates.length > 0 && (
         <ul className="divide-y divide-border rounded-card border border-border bg-surface">
           {templates.map((template) => (
-            <li key={template.slug}>
+            <li
+              key={template.slug}
+              className="flex flex-col gap-4 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
+            >
               <Link
                 href={`/templates/${encodeURIComponent(template.slug)}`}
-                className="flex flex-col gap-2 px-5 py-4 transition hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-primary"
+                className="flex min-w-0 flex-1 flex-col gap-2 rounded-field transition hover:opacity-80 focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-body font-semibold text-text">{template.name ?? template.slug}</span>
@@ -261,6 +282,17 @@ export function TemplateList() {
                   </div>
                 )}
               </Link>
+              <div className="shrink-0">
+                <TemplatePreviewControl
+                  slug={template.slug}
+                  preview={previewOf(template)}
+                  disabled={!template.valid}
+                  onChange={(preview) => setTemplatePreview(template.slug, preview)}
+                />
+                {!template.valid && (
+                  <p className="mt-1 text-small text-muted">Sửa lỗi mẫu trước khi đổi video.</p>
+                )}
+              </div>
             </li>
           ))}
         </ul>

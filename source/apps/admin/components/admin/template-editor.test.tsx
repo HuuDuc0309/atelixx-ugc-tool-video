@@ -250,22 +250,31 @@ describe('template editor — input schema', () => {
 });
 
 describe('template editor — preview video', () => {
-  it('uploads preview.mp4 and includes it in template.json after save', async () => {
+  it('uploads preview.mp4 and applies it to template.json at once (no Lưu needed)', async () => {
     await openEditor();
     await openInstructions();
-    const input = screen.getByLabelText('Chọn video xem trước') as HTMLInputElement;
+    const input = screen.getByLabelText(/Chọn video xem trước/) as HTMLInputElement;
     Object.defineProperty(input, 'files', {
       value: [new File([new Uint8Array(10)], 'demo.MP4', { type: 'video/mp4' })],
     });
     fireEvent.change(input);
-    await waitFor(() => expect(api.admin.uploadFile).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(api.admin.uploadFile).mock.calls[0]![0]).toBe('review-cua-hang/preview.mp4');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Nội dung' }));
-    change('Tên mẫu', 'Review mới');
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
     await waitFor(() => expect(api.admin.writeFile).toHaveBeenCalled());
+    expect(vi.mocked(api.admin.uploadFile).mock.calls[0]![0]).toBe('review-cua-hang/preview.mp4');
     expect(savedJson()).toMatchObject({ preview: 'preview.mp4' });
+    // Already stored: the editor is not dirty because of it.
+    expect((screen.getByRole('button', { name: 'Lưu' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('rejects a file that is not mp4/webm without uploading', async () => {
+    await openEditor();
+    await openInstructions();
+    const input = screen.getByLabelText(/Chọn video xem trước/) as HTMLInputElement;
+    Object.defineProperty(input, 'files', {
+      value: [new File([new Uint8Array(10)], 'demo.mov', { type: 'video/quicktime' })],
+    });
+    fireEvent.change(input);
+    expect(await screen.findByText('Chỉ nhận video MP4 hoặc WEBM.')).toBeTruthy();
+    expect(api.admin.uploadFile).not.toHaveBeenCalled();
   });
 });
 
