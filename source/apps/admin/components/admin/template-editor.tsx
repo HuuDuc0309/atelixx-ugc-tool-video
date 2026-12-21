@@ -3,7 +3,7 @@
 // Template editor for /templates/[slug] (contracts/01-template.md, 05, 13 §6).
 // Three tabs over one draft:
 //   Nội dung   — structured template.json form (display info, inputSchema, video/agent model)
-//   Hướng dẫn  — instructions.md (monospace textarea) + cover upload
+//   Hướng dẫn  — instructions.md (monospace textarea) + cover / preview video
 //   Phiên bản  — file history + restore
 // One primary "Lưu"; leaving with unsaved changes is guarded.
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -16,9 +16,9 @@ import {
   type Template,
   type TextField,
 } from '@ugc/core';
-import { adminFileUrl, api } from '@/lib/api';
+import { api } from '@/lib/api';
 import { errorMessage, isApiError } from '@/lib/api-error';
-import { setPreviewInJson } from '@/lib/template-preview';
+import { setCoverInJson, setPreviewInJson } from '@/lib/template-preview';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Chip } from '@/components/ui/chip';
@@ -33,7 +33,7 @@ import {
   AdminTextarea,
 } from './admin-controls';
 import { FileHistoryPanel, type HistoryEntry } from './file-history';
-import { TemplatePreviewControl } from './template-preview-control';
+import { TemplateMediaControl } from './template-cover-control';
 import { slugError } from './template-list';
 import {
   draftFromAdminDto,
@@ -111,8 +111,6 @@ export function TemplateEditor({ slug }: { slug: string }) {
   const [draft, setDraft] = useState<Template | null>(null);
   const [instructions, setInstructions] = useState('');
   const [saved, setSaved] = useState<Saved | null>(null);
-  const [coverUrl, setCoverUrl] = useState<string | null>(null);
-  const [coverUploading, setCoverUploading] = useState(false);
   const [videoModels, setVideoModels] = useState<AdminVideoModelDto[]>([]);
   const [llmModels, setLlmModels] = useState<LlmModelDto[]>([]);
 
@@ -150,17 +148,14 @@ export function TemplateEditor({ slug }: { slug: string }) {
           return;
         }
         const nextDraft = draftFromAdminDto(dto);
-        const [instructionsRes, filesRes] = await Promise.all([
-          api.admin.readFile(`${slug}/${nextDraft.instructionsFile}`).catch(() => null),
-          api.admin.listTemplateFiles(slug).catch(() => null),
-        ]);
+        const instructionsRes = await api.admin
+          .readFile(`${slug}/${nextDraft.instructionsFile}`)
+          .catch(() => null);
         if (!active) return;
         const instructionsText = instructionsRes?.content ?? '';
-        const hasCover = filesRes?.files.some((f) => f.path === nextDraft.cover) ?? false;
         setDraft(nextDraft);
         setInstructions(instructionsText);
         setSaved({ templateJson: toTemplateJson(nextDraft), instructions: instructionsText });
-        setCoverUrl(nextDraft.cover && hasCover ? adminFileUrl(`${slug}/${nextDraft.cover}`) : null);
         setVideoModels(video.models);
         setLlmModels(llm.models);
         setSkillsText(nextDraft.skills.join(', '));
@@ -247,26 +242,12 @@ export function TemplateEditor({ slug }: { slug: string }) {
     setNewSlotError(null);
   }
 
-  async function uploadCover(file: File) {
-    if (!draft) return;
-    const ext = /\.(jpe?g|png|webp)$/i.exec(file.name)?.[0]?.toLowerCase();
-    const fallback = file.type === 'image/png' ? '.png' : file.type === 'image/webp' ? '.webp' : '.jpg';
-    const name = `cover${ext ?? fallback}`;
-    setCoverUploading(true);
-    setSaveError(null);
-    try {
-      await api.admin.uploadFile(`${slug}/${name}`, file, name);
-      setCoverUrl(adminFileUrl(`${slug}/${name}`));
-      update({ cover: name });
-      toast.show('Đã tải ảnh bìa. Bấm Lưu để áp dụng.', 'success');
-    } catch (err) {
-      setSaveError(errorMessage(err));
-    } finally {
-      setCoverUploading(false);
-    }
+  /** Cover / preview were already stored in template.json by the control; mirror them in the draft + saved snapshot. */
+  function onCoverStored(cover: string) {
+    update({ cover });
+    setSaved((prev) => (prev ? { ...prev, templateJson: setCoverInJson(prev.templateJson, cover) } : prev));
   }
 
-  /** Preview video was already stored in template.json by the control; mirror it in the draft + saved snapshot. */
   function onPreviewStored(preview: string | undefined) {
     update({ preview });
     setSaved((prev) => (prev ? { ...prev, templateJson: setPreviewInJson(prev.templateJson, preview) } : prev));
@@ -878,40 +859,17 @@ export function TemplateEditor({ slug }: { slug: string }) {
       {tab === 'instructions' && (
         <div className="space-y-5">
           <Card>
-            <AdminSectionHeader title="Ảnh bìa" hint="Hiện ở trang chủ (JPG, PNG hoặc WEBP)" />
-            <div className="flex items-center gap-4">
-              <div className="h-32 w-20 overflow-hidden rounded-field border border-border bg-surface-2">
-                {coverUrl ? (
-                  <img src={coverUrl} alt="" className="size-full object-cover" />
-                ) : (
-                  <div className="flex size-full items-center justify-center text-small text-muted">
-                    Chưa có
-                  </div>
-                )}
-              </div>
-              <label className="inline-flex min-h-11 cursor-pointer items-center rounded-full border border-border bg-surface-2 px-5 text-body font-semibold text-text transition hover:bg-border/60">
-                {coverUploading ? 'Đang tải…' : 'Chọn ảnh'}
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  className="sr-only"
-                  disabled={coverUploading}
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    event.target.value = '';
-                    if (file) void uploadCover(file);
-                  }}
-                />
-              </label>
-            </div>
-          </Card>
-
-          <Card>
             <AdminSectionHeader
-              title="Video xem trước"
-              hint="Phát khi khách rê chuột vào mẫu. Tải xong là áp dụng ngay, không cần bấm Lưu."
+              title="Ảnh bìa và video xem trước"
+              hint="Ảnh bìa hiện ở trang chủ; video phát khi khách rê chuột vào mẫu. Tải xong là áp dụng ngay, không cần bấm Lưu."
             />
-            <TemplatePreviewControl slug={slug} preview={draft.preview} onChange={onPreviewStored} />
+            <TemplateMediaControl
+              slug={slug}
+              cover={draft.cover}
+              preview={draft.preview}
+              onCoverChange={onCoverStored}
+              onPreviewChange={onPreviewStored}
+            />
           </Card>
 
           <Card>

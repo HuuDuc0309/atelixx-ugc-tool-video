@@ -75,7 +75,8 @@ export function PreviewPlayer({ src, poster, className }: PreviewPlayerProps) {
     <div className={frame}>
       <video
         ref={videoRef}
-        src={src}
+        // No poster → show the first frame (`#t=0.1`) instead of a black box before / without autoplay.
+        src={poster ? src : `${src}#t=0.1`}
         poster={poster ?? undefined}
         muted={muted}
         loop

@@ -25,9 +25,11 @@ type Props = {
   disabled?: boolean;
   /** Called after the change is stored. */
   onChange: (preview: string | undefined) => void;
+  /** Called after an upload is stored, with the picked file (T-915: auto cover from a video frame). */
+  onUploaded?: (file: File) => void;
 };
 
-export function TemplatePreviewControl({ slug, preview, disabled = false, onChange }: Props) {
+export function TemplatePreviewControl({ slug, preview, disabled = false, onChange, onUploaded }: Props) {
   const toast = useToast();
   const [busy, setBusy] = useState<'upload' | 'remove' | null>(null);
   const [bust, setBust] = useState(0);
@@ -56,6 +58,7 @@ export function TemplatePreviewControl({ slug, preview, disabled = false, onChan
       setBust(Date.now()); // same file name, new bytes
       onChange(name);
       toast.show('Đã áp dụng video xem trước.', 'success');
+      onUploaded?.(file);
     } catch (err) {
       toast.show(errorMessage(err), 'error');
     } finally {

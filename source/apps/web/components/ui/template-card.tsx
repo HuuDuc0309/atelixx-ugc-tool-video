@@ -1,4 +1,5 @@
 // TemplateCard: 9:16 poster + name (+ sample-video duration badge). Home gallery (contracts/13 §2).
+// No cover but a preview video → the poster is the video's first frame (paused, never autoplays).
 // Hover (mouse only) plays the preview video on top of the poster. The parent owns "who is
 // playing" so only one card plays at a time; the <video> exists only while playing, so nothing
 // is downloaded for cards nobody hovers.
@@ -44,6 +45,8 @@ export function TemplateCard({
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const showVideo = playing && !!preview && !failed;
+  // T-915: no cover → first frame of the preview as the poster (`#t=0.1` makes browsers paint it).
+  const frameSrc = !cover && preview && !failed ? `${preview}#t=0.1` : null;
   const videoRef = useRef<HTMLVideoElement>(null);
 
   // Back to the poster whenever playback stops, so the next hover fades in cleanly.
@@ -89,6 +92,17 @@ export function TemplateCard({
             className="size-full object-cover"
             draggable={false}
             loading="lazy"
+          />
+        ) : frameSrc ? (
+          <video
+            src={frameSrc}
+            muted
+            playsInline
+            preload="metadata"
+            aria-hidden
+            tabIndex={-1}
+            onError={() => setFailed(true)}
+            className="pointer-events-none size-full object-cover"
           />
         ) : (
           <div className="flex size-full items-center justify-center bg-gradient-to-br from-primary-soft to-surface-2 text-primary">

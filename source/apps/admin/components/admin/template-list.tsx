@@ -15,7 +15,7 @@ import { Chip } from '@/components/ui/chip';
 import { StatusView } from '@/components/ui/status-view';
 import { useToast } from '@/components/ui/toast';
 import { AdminField, AdminSelect, AdminTextInput } from './admin-controls';
-import { TemplatePreviewControl } from './template-preview-control';
+import { TemplateMediaControl } from './template-cover-control';
 
 /** `2026-12-17T09:30:00.000Z` → `17/12/2026 09:30` (admin only, exact time matters). */
 export function formatAdminTime(iso: string): string {
@@ -59,9 +59,9 @@ const closedCreate: CreateState = {
   busy: false,
 };
 
-/** `preview` file name of a list item (invalid items are loose objects). */
-function previewOf(template: AdminTemplateDto): string | undefined {
-  const value = (template as { preview?: unknown }).preview;
+/** `preview` / `cover` file name of a list item (invalid items are loose objects). */
+function mediaOf(template: AdminTemplateDto, key: 'preview' | 'cover'): string | undefined {
+  const value = (template as Record<string, unknown>)[key];
   return typeof value === 'string' && value ? value : undefined;
 }
 
@@ -94,13 +94,13 @@ export function TemplateList() {
     };
   }, [attempt]);
 
-  /** Reflect a stored preview change in the list without reloading. */
-  function setTemplatePreview(slug: string, preview: string | undefined) {
+  /** Reflect a stored preview / cover change in the list without reloading. */
+  function setTemplateMedia(slug: string, key: 'preview' | 'cover', value: string | undefined) {
     setTemplates((prev) =>
       prev.map((t) => {
         if (t.slug !== slug) return t;
-        const { preview: _old, ...rest } = t as AdminTemplateDto & { preview?: string };
-        return (preview ? { ...rest, preview } : rest) as AdminTemplateDto;
+        const { [key]: _old, ...rest } = t as AdminTemplateDto & Record<string, unknown>;
+        return (value ? { ...rest, [key]: value } : rest) as AdminTemplateDto;
       }),
     );
   }
@@ -283,14 +283,16 @@ export function TemplateList() {
                 )}
               </Link>
               <div className="shrink-0">
-                <TemplatePreviewControl
+                <TemplateMediaControl
                   slug={template.slug}
-                  preview={previewOf(template)}
+                  cover={mediaOf(template, 'cover')}
+                  preview={mediaOf(template, 'preview')}
                   disabled={!template.valid}
-                  onChange={(preview) => setTemplatePreview(template.slug, preview)}
+                  onCoverChange={(cover) => setTemplateMedia(template.slug, 'cover', cover)}
+                  onPreviewChange={(preview) => setTemplateMedia(template.slug, 'preview', preview)}
                 />
                 {!template.valid && (
-                  <p className="mt-1 text-small text-muted">Sửa lỗi mẫu trước khi đổi video.</p>
+                  <p className="mt-1 text-small text-muted">Sửa lỗi mẫu trước khi đổi ảnh bìa hoặc video.</p>
                 )}
               </div>
             </li>

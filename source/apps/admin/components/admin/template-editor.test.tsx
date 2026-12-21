@@ -279,21 +279,18 @@ describe('template editor — preview video', () => {
 });
 
 describe('template editor — cover', () => {
-  it('uploads a cover and includes it in template.json after save', async () => {
+  it('uploads a cover and applies it to template.json at once (no Lưu needed)', async () => {
     await openEditor();
     await openInstructions();
-    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const input = screen.getByLabelText(/Chọn ảnh bìa/) as HTMLInputElement;
     Object.defineProperty(input, 'files', {
       value: [new File([new Uint8Array(10)], 'me.png', { type: 'image/png' })],
     });
     fireEvent.change(input);
-    await waitFor(() => expect(api.admin.uploadFile).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(api.admin.uploadFile).mock.calls[0]![0]).toBe('review-cua-hang/cover.png');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Nội dung' }));
-    change('Tên mẫu', 'Review mới');
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
     await waitFor(() => expect(api.admin.writeFile).toHaveBeenCalled());
+    expect(vi.mocked(api.admin.uploadFile).mock.calls[0]![0]).toBe('review-cua-hang/cover.png');
     expect(savedJson()).toMatchObject({ cover: 'cover.png' });
+    // Already stored: the editor is not dirty because of it.
+    expect((screen.getByRole('button', { name: 'Lưu' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
