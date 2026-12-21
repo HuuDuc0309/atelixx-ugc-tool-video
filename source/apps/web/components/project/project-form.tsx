@@ -147,7 +147,28 @@ export function ProjectForm({ template, input, onChange, onSubmit, busy, error, 
                       </span>
                     )}
                   </label>
-                  {field.multiline ? (
+                  {field.type === 'select' ? (
+                    <select
+                      id={id}
+                      name={field.key}
+                      className="field"
+                      value={value}
+                      required={field.required}
+                      onChange={(event) =>
+                        onChange({
+                          ...input,
+                          inputValues: { ...input.inputValues, [field.key]: event.target.value },
+                        })
+                      }
+                    >
+                      <option value="">{field.placeholder || 'Chọn…'}</option>
+                      {(field.options ?? []).map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  ) : field.multiline ? (
                     <textarea
                       id={id}
                       name={field.key}

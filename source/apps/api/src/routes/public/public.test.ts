@@ -2,7 +2,7 @@
 // work_space, in-memory repositories and a fake MinIO. No Mongo/Redis/MinIO needed.
 // Covers contract 04 DTOs, submit validation, the "upload fails midway ⇒ no lock" rule,
 // double submit → 409 and `Range` → 206.
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -705,6 +705,87 @@ describe('POST /api/projects/:id/submit — validation', () => {
     });
     expect(res.statusCode).toBe(400);
     expect(res.json().error.code).toBe('INVALID_PARAMS');
+  });
+});
+
+describe('POST /api/projects/:id/submit — select fields and fixed images (T-917)', () => {
+  const dir = () => join(workSpaceRoot, 'templates', 'select-demo');
+  beforeAll(async () => {
+    await mkdir(dir(), { recursive: true });
+    await writeFile(
+      join(dir(), 'template.json'),
+      JSON.stringify(
+        templateJson({
+          slug: 'select-demo',
+          name: 'Mẫu có ô chọn',
+          cover: undefined,
+          preview: undefined,
+          order: 9,
+          enabled: false, // keeps the public template list of the other tests unchanged
+          inputSchema: {
+            textFields: [
+              {
+                key: 'style',
+                label: 'Phong cách',
+                type: 'select',
+                required: true,
+                options: [
+                  { value: 'warm', label: 'Ấm áp' },
+                  { value: 'fun', label: 'Vui nhộn' },
+                ],
+              },
+            ],
+            imageSlots: [],
+          },
+          fixedReferences: [{ key: 'size', file: 'ref-size.jpg', label: 'Cỡ hộp', role: 'size reference' }],
+        }),
+      ),
+    );
+    await writeFile(join(dir(), 'ref-size.jpg'), IMG(4));
+  });
+  afterAll(async () => {
+    await rm(dir(), { recursive: true, force: true });
+  });
+
+  /** The fixture is disabled (hidden from the list other tests count); enable it only around a submit. */
+  async function enable(enabled: boolean): Promise<void> {
+    const file = join(dir(), 'template.json');
+    const json = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
+    json.enabled = enabled;
+    await writeFile(file, JSON.stringify(json));
+  }
+
+  async function submit(inputValues: Record<string, string>) {
+    await enable(true);
+    const state = createFakeRepos();
+    const app = makeApp(state);
+    const created = await app.inject({ method: 'POST', url: '/api/projects', payload: { templateSlug: 'select-demo' } });
+    const id = created.json().project.id as string;
+    const { payload, headers } = multipartBody({ inputValues: JSON.stringify(inputValues) }, []);
+    const res = await app.inject({ method: 'POST', url: `/api/projects/${id}/submit`, payload, headers });
+    await enable(false);
+    return { res, state, id };
+  }
+
+  it('accepts a listed option; a template with no customer image slot submits with 0 images', async () => {
+    const { res, state, id } = await submit({ style: 'warm' });
+    expect(res.statusCode).toBe(202);
+    expect(state.projects.find((p) => p._id === id)).toMatchObject({
+      status: 'running',
+      inputValues: { style: 'warm' },
+      referenceImages: [],
+    });
+  });
+
+  it('400 when the select is empty or the value is not an option, project stays draft', async () => {
+    const empty = await submit({});
+    expect(empty.res.statusCode).toBe(400);
+    expect(empty.res.json().error.message).toContain('Vui lòng chọn "Phong cách"');
+    const wrong = await submit({ style: 'sad' });
+    expect(wrong.res.statusCode).toBe(400);
+    expect(wrong.res.json().error.message).toContain('lựa chọn không hợp lệ');
+    expect(wrong.state.projects.find((p) => p._id === wrong.id)!.status).toBe('draft');
+    expect(wrong.state.runs).toHaveLength(0);
   });
 });
 

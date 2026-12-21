@@ -12,8 +12,8 @@ const BASE_TEMPLATE: GetProjectRes['template'] = {
   previewDurationSec: null,
   inputSchema: {
     textFields: [
-      { key: 'storeName', label: 'Tên cửa hàng', required: true, maxLength: 60, multiline: false },
-      { key: 'deal', label: 'Ưu đãi muốn nói trong video', required: false, maxLength: 120, multiline: false },
+      { key: 'storeName', label: 'Tên cửa hàng', type: 'text', required: true, maxLength: 60, multiline: false },
+      { key: 'deal', label: 'Ưu đãi muốn nói trong video', type: 'text', required: false, maxLength: 120, multiline: false },
     ],
     imageSlots: [
       { key: 'product', label: 'Ảnh sản phẩm', min: 1, max: 3 },

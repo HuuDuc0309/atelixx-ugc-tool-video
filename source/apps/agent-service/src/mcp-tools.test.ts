@@ -10,7 +10,7 @@ import { createLogger } from '@ugc/shared/agent';
 import { describe, expect, it, vi } from 'vitest';
 import { createDebugEmitter } from './debug-events.js';
 import type { InternalClient } from './internal-client.js';
-import { APP_ALLOWED_TOOLS, createAppMcp, createAppTools } from './mcp-tools.js';
+import { APP_ALLOWED_TOOLS, MAX_INVALID_PARAMS_ATTEMPTS, createAppMcp, createAppTools } from './mcp-tools.js';
 import type { JobContext } from './worker.js';
 
 const logger = createLogger({ service: 'agent-service-test', level: 'silent' });
@@ -228,6 +228,63 @@ describe('generate_video', () => {
     const out = (await callGenerateVideo(tools)) as { error: { code: string } };
     expect(out.error.code).toBe('TIMEOUT');
     expect(jobCtx.generation.error?.code).toBe('TIMEOUT');
+  });
+
+  it('lets the agent shorten a prompt the api rejected as too long, then succeed (T-917)', async () => {
+    const jobCtx = makeJobCtx();
+    let calls = 0;
+    const { client, created, events } = makeClient({
+      createMediaJob: vi.fn(async (req: CreateMediaJobReq) => {
+        calls += 1;
+        if (calls === 1) {
+          throw new AppError('INVALID_PARAMS', 'Prompt dài 20001 ký tự, vượt giới hạn 20000 ký tự của model video.');
+        }
+        created.push(req);
+        return { jobId: 'gen1', estimatedCost: 800 };
+      }),
+    });
+    const tools = createAppTools({ client, jobCtx, logger });
+
+    const first = (await callGenerateVideo(tools)) as { error: { code: string; message: string } };
+    expect(first.error.code).toBe('INVALID_PARAMS');
+    expect(first.error.message).toContain('20000');
+    expect(jobCtx.generation.mediaJobId).toBeNull();
+
+    const second = await callGenerateVideo(tools, { ...validInput, prompt: 'shorter prompt' });
+    expect(second.ok).toBe(true);
+    expect(created).toHaveLength(1);
+    expect(created[0]!.params.prompt).toBe('shorter prompt');
+    expect(jobCtx.generation.error).toBeUndefined();
+    // prompt/done is announced once, not per attempt
+    expect(events.filter((e) => e.type === 'status')).toHaveLength(1);
+
+    // after a created job the one-shot rule applies again
+    const third = (await callGenerateVideo(tools)) as { error: { code: string } };
+    expect(third.error.code).toBe('GENERATION_EXISTS');
+  });
+
+  it('stops accepting retries after MAX_INVALID_PARAMS_ATTEMPTS invalid calls, and never retries other errors', async () => {
+    const invalid = makeClient({
+      createMediaJob: vi.fn(async () => {
+        throw new AppError('INVALID_PARAMS');
+      }),
+    });
+    const tools = createAppTools({ client: invalid.client, jobCtx: makeJobCtx(), logger });
+    const codes: string[] = [];
+    for (let i = 0; i < MAX_INVALID_PARAMS_ATTEMPTS + 1; i += 1) {
+      codes.push(((await callGenerateVideo(tools)) as { error: { code: string } }).error.code);
+    }
+    expect(codes).toEqual(['INVALID_PARAMS', 'INVALID_PARAMS', 'INVALID_PARAMS', 'GENERATION_EXISTS']);
+    expect(invalid.client.createMediaJob).toHaveBeenCalledTimes(MAX_INVALID_PARAMS_ATTEMPTS);
+
+    const paid = makeClient({
+      createMediaJob: vi.fn(async () => {
+        throw new AppError('INSUFFICIENT_CREDIT');
+      }),
+    });
+    const tools2 = createAppTools({ client: paid.client, jobCtx: makeJobCtx(), logger });
+    expect(((await callGenerateVideo(tools2)) as { error: { code: string } }).error.code).toBe('INSUFFICIENT_CREDIT');
+    expect(((await callGenerateVideo(tools2)) as { error: { code: string } }).error.code).toBe('GENERATION_EXISTS');
   });
 
   it('refuses a second call in the same run (GENERATION_EXISTS)', async () => {

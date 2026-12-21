@@ -49,7 +49,7 @@ Index: `{ projectId: 1, createdAt: -1 }`, `{ status: 1 }`.
   _id: string; projectId: string; runId: string;
   templateSlug: string; templateVersion: string | null;
   provider: 'gemini' | 'higgsfield'; model: string; agentModel: string | null;
-  masterPrompt: string; referenceImageIds: string[];
+  masterPrompt: string; referenceImageIds: string[];   // v7: theo thứ tự gửi model; có thể chứa 'fixed:<key>' (ảnh cố định của template, không nằm trong projects.referenceImages)
   params: { durationSec: number; aspectRatio: '9:16' | '16:9'; resolution?: string }; // resolution: từ template.video.resolution, thiếu = mặc định provider
   status: 'queued' | 'running' | 'succeeded' | 'failed';
   error: { code: ErrorCode; message: string } | null;

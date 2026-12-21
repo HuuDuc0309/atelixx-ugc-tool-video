@@ -178,9 +178,18 @@ export type SubmissionIssue = {
   message: string;
 };
 
+/** Extra limits for {@link validateSubmission} that the template's `inputSchema` alone does not carry. */
+export type SubmissionLimits = {
+  /** Template fixed reference images (T-917): they take room from the same per-model image budget. */
+  fixedCount?: number;
+  /** Most reference images of the template's video model (default `MAX_REF_IMAGES`). */
+  maxImages?: number;
+};
+
 /**
  * Validate a submission against `template.inputSchema` (contract 04): required, maxLength,
- * images per slot in [min,max], mime, size, note length, unknown keys/slots.
+ * `select` value ∈ options, images per slot in [min,max], mime, size, note length, unknown
+ * keys/slots, customer images + fixed images ≤ model limit.
  * Pure — usable by web (client-side) and api. Empty array = valid.
  */
 export function validateSubmission(
@@ -190,13 +199,21 @@ export function validateSubmission(
     note?: string;
     images: readonly SubmissionImage[];
   },
+  limits: SubmissionLimits = {},
 ): SubmissionIssue[] {
   const issues: SubmissionIssue[] = [];
   const fieldKeys = new Set(inputSchema.textFields.map((f) => f.key));
   for (const f of inputSchema.textFields) {
     const value = submission.inputValues[f.key] ?? '';
     if (f.required && value.trim() === '') {
-      issues.push({ field: `inputValues.${f.key}`, message: `Vui lòng nhập "${f.label}".` });
+      issues.push({
+        field: `inputValues.${f.key}`,
+        message: f.type === 'select' ? `Vui lòng chọn "${f.label}".` : `Vui lòng nhập "${f.label}".`,
+      });
+    } else if (f.type === 'select') {
+      if (value !== '' && !(f.options ?? []).some((option) => option.value === value)) {
+        issues.push({ field: `inputValues.${f.key}`, message: `"${f.label}": lựa chọn không hợp lệ.` });
+      }
     } else if (value.length > f.maxLength) {
       issues.push({
         field: `inputValues.${f.key}`,
@@ -238,8 +255,12 @@ export function validateSubmission(
     if (!slotKeys.has(img.slot))
       issues.push({ field: `images.${img.slot}`, message: 'Ảnh không đúng mục yêu cầu.' });
   }
-  if (submission.images.length > MAX_REF_IMAGES) {
-    issues.push({ field: 'images', message: `Tối đa ${MAX_REF_IMAGES} ảnh.` });
+  const room = (limits.maxImages ?? MAX_REF_IMAGES) - (limits.fixedCount ?? 0);
+  if (submission.images.length > room) {
+    issues.push({
+      field: 'images',
+      message: room > 0 ? `Tối đa ${room} ảnh.` : 'Mẫu này không nhận thêm ảnh.',
+    });
   }
   return issues;
 }
@@ -600,6 +621,32 @@ export const ProjectContextDtoSchema = z.object({
   referenceImages: z.array(
     z.object({ id: z.string(), slot: z.string(), slotLabel: z.string(), mime: z.string() }),
   ),
+  /**
+   * T-917: the template's fixed reference images, always available to the agent. `id` = `fixed:<key>`
+   * (pass it in `generate_video.referenceImageIds`), `role` tells the agent what the image is for.
+   */
+  fixedReferences: z
+    .array(
+      z.object({
+        id: z.string(),
+        key: z.string(),
+        label: z.string(),
+        role: z.string(),
+        mime: z.string(),
+      }),
+    )
+    .default([]),
+  /**
+   * T-917: limits of the template's video model that the agent must respect while writing:
+   * prompt characters and reference images (customer + fixed). null when the model is unknown.
+   */
+  videoLimits: z
+    .object({
+      maxPromptChars: z.number().int().positive(),
+      maxRefImages: z.number().int().nonnegative(),
+    })
+    .nullable()
+    .default(null),
   /** Resolved: template.agent.model → agentConfig.defaultModel → env AGENT_MODEL. */
   agentModel: z.string(),
   agentConfig: AgentConfigSchema,
@@ -642,9 +689,14 @@ export const CreateMediaJobReqSchema = z.object({
   projectId: IdSchema,
   kind: z.literal('video'),
   params: z.object({
-    /** Master prompt. */
+    /** Master prompt: 1..MAX_PROMPT_CHARS here, then 1..the video model's own limit (api). */
     prompt: z.string().min(1).max(MAX_PROMPT_CHARS),
-    /** 1..min(MAX_REF_IMAGES, model.maxRefImages), must belong to the project (checked by api). */
+    /**
+     * Customer image ids (must belong to the project) and/or `fixed:<key>` (must be in the template);
+     * 1..min(MAX_REF_IMAGES, model.maxRefImages) of them (≥ 1 after merging: a fixed-only template
+     * passes its `fixed:*` ids), no duplicates, checked by api. The order is the order the model
+     * receives them (Image 1..N).
+     */
     referenceImageIds: z.array(z.string().min(1)).min(1).max(MAX_REF_IMAGES),
     /** Default: template.video.params.durationSec. */
     durationSec: z.number().int().min(1).optional(),

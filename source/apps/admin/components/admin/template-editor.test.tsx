@@ -235,7 +235,7 @@ describe('template editor — input schema', () => {
     expect(screen.getAllByLabelText('Mã mục')).toHaveLength(before);
   });
 
-  it('refuses to save once the last image slot is removed', async () => {
+  it('refuses to save once no image is left at all (T-917: slots may be empty, but the model needs >= 1 image)', async () => {
     await openEditor();
     // review-cua-hang has 2 image slots.
     fireEvent.click(screen.getAllByRole('button', { name: 'Xoá ô ảnh' })[0]!);
@@ -245,7 +245,7 @@ describe('template editor — input schema', () => {
     change('Tên mẫu', 'Không còn ảnh');
     fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
     expect(api.admin.writeFile).not.toHaveBeenCalled();
-    expect(screen.getAllByText('Cần ít nhất 1 ô ảnh.').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/cần ít nhất \d+ ảnh/).length).toBeGreaterThan(0);
   });
 });
 

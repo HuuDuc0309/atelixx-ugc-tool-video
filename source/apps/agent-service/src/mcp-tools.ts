@@ -39,6 +39,9 @@ export const GET_PROJECT_CONTEXT_TOOL = `mcp__${MCP_SERVER_NAME}__${TOOL_GET_PRO
 /** Tool names the SDK wrapper must allow (contracts/09 allowedTools). */
 export const APP_ALLOWED_TOOLS = [GET_PROJECT_CONTEXT_TOOL, GENERATE_VIDEO_TOOL] as const;
 
+/** generate_video calls allowed in one run while the api keeps answering INVALID_PARAMS (T-917). */
+export const MAX_INVALID_PARAMS_ATTEMPTS = 3;
+
 /** Per-call wall clock for the server; covers the full poll loop plus a margin (SDK_NOTES). */
 const SERVER_TOOL_TIMEOUT_MS = MEDIA_JOB_TIMEOUT_MS + 120_000;
 
@@ -103,8 +106,14 @@ export function createAppTools(params: CreateAppMcpServerParams): {
   const now = params.now ?? Date.now;
   const log = logger.child({ projectId: jobCtx.projectId, runId: jobCtx.runId });
 
-  /** Contract 09: at most one media job per run. Second call → GENERATION_EXISTS error. */
+  /**
+   * Contract 09: at most one media job per run. Second call → GENERATION_EXISTS error. The one
+   * exception (T-917): the api rejected the request with INVALID_PARAMS (e.g. prompt over the
+   * model's character limit) — nothing was created or charged, so the agent may fix it and call
+   * again, up to MAX_INVALID_PARAMS_ATTEMPTS calls in total.
+   */
   let videoRequested = false;
+  let videoAttempts = 0;
 
   const getProjectContext = tool(
     TOOL_GET_PROJECT_CONTEXT,
@@ -149,17 +158,21 @@ export function createAppTools(params: CreateAppMcpServerParams): {
       };
     }
     videoRequested = true;
+    videoAttempts += 1;
+    const firstAttempt = videoAttempts === 1;
 
     // 1. Prompt is ready → status prompt/done (contract 09 behaviour).
-    try {
-      await client.emitEvent({
-        projectId: jobCtx.projectId,
-        runId: jobCtx.runId,
-        type: 'status',
-        payload: statusPayload('prompt', 'done'),
-      });
-    } catch (err) {
-      log.warn({ err }, 'emit prompt/done failed (continuing)');
+    if (firstAttempt) {
+      try {
+        await client.emitEvent({
+          projectId: jobCtx.projectId,
+          runId: jobCtx.runId,
+          type: 'status',
+          payload: statusPayload('prompt', 'done'),
+        });
+      } catch (err) {
+        log.warn({ err }, 'emit prompt/done failed (continuing)');
+      }
     }
 
     // 2. Create the media job. An HTTP error is returned immediately.
@@ -181,11 +194,16 @@ export function createAppTools(params: CreateAppMcpServerParams): {
       });
       jobId = res.jobId;
       jobCtx.generation.mediaJobId = jobId;
+      delete jobCtx.generation.error;
       params.debug?.step('media_job_created', { jobId, estimatedCost: res.estimatedCost, stub });
     } catch (err) {
       const error = toToolError(err);
       jobCtx.generation.error = { code: error.code, message: error.message };
       log.warn({ err, code: error.code }, 'createMediaJob failed');
+      // INVALID_PARAMS is decided before any credit moves: let the agent correct and retry.
+      if (error.code === 'INVALID_PARAMS' && videoAttempts < MAX_INVALID_PARAMS_ATTEMPTS) {
+        videoRequested = false;
+      }
       return { error };
     }
 

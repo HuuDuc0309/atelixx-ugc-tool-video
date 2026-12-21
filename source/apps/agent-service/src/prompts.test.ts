@@ -27,6 +27,14 @@ describe('SYSTEM_PROMPT (contract 09)', () => {
     expect(SYSTEM_PROMPT).toContain(String(MAX_PROMPT_CHARS));
   });
 
+  it('explains fixed:<key> ids, the id order, the single-string negative prompt and the length retry (T-917)', () => {
+    expect(SYSTEM_PROMPT).toContain('fixed:<key>');
+    expect(SYSTEM_PROMPT).toMatch(/array order is the order the model receives/);
+    expect(SYSTEM_PROMPT).toMatch(/no separate negative parameter/);
+    expect(SYSTEM_PROMPT).toMatch(/prompt is too long/);
+    expect(SYSTEM_PROMPT).toContain('"Giới hạn"');
+  });
+
   it('reports a tool error back in Vietnamese and stops', () => {
     expect(SYSTEM_PROMPT).toMatch(/On `\{ error: \{ message \} \}`/);
   });

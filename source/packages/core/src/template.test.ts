@@ -1,16 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
   AgentConfigSchema,
+  FixedReferenceSchema,
   ImageSlotSchema,
   PublicTemplateDtoSchema,
   TemplateSchema,
   TextFieldSchema,
+  fixedReferenceId,
+  fixedReferenceMime,
+  parseFixedReferenceId,
   resolveAgentModel,
   toPublicTemplateDto,
   validateTemplateAgainstModels,
   type TemplateJsonInput,
 } from './template.js';
-import { defineVideoModelInfo } from './provider.js';
+import { defineVideoModelInfo, effectiveMaxRefImages, effectivePromptMaxChars } from './provider.js';
 
 const validTemplate = (): TemplateJsonInput => ({
   slug: 'counter-promo',
@@ -64,10 +68,11 @@ describe('TemplateSchema', () => {
     expect(TemplateSchema.safeParse({ ...validTemplate(), slug: 'a' }).success).toBe(false);
   });
 
-  it('requires at least one image slot', () => {
+  it('allows a template without image slots (fixed references only, T-917)', () => {
     const t = validTemplate();
     t.inputSchema.imageSlots = [];
-    expect(TemplateSchema.safeParse(t).success).toBe(false);
+    t.fixedReferences = [{ key: 'sizeRef', file: 'ref-size.jpg', label: 'Cỡ hộp', role: 'size reference' }];
+    expect(TemplateSchema.safeParse(t).success).toBe(true);
   });
 
   it('rejects duplicate keys across text fields and image slots', () => {
@@ -79,9 +84,9 @@ describe('TemplateSchema', () => {
       expect(r.error.issues.some((i) => i.message.includes('duplicate key'))).toBe(true);
   });
 
-  it('rejects total imageSlots max > MAX_REF_IMAGES', () => {
+  it('rejects total imageSlots max + fixedReferences > MAX_REF_IMAGES', () => {
     const t = validTemplate();
-    t.inputSchema.imageSlots[2]!.max = 2; // 3 + 2 + 2 = 7
+    t.inputSchema.imageSlots[2]!.max = 6; // 3 + 2 + 6 = 11
     const r = TemplateSchema.safeParse(t);
     expect(r.success).toBe(false);
     if (!r.success)
@@ -184,5 +189,155 @@ describe('template helpers', () => {
     expect(resolveAgentModel({ agent: { model: null } }, { defaultModel: 'b' }, 'c')).toBe('b');
     expect(resolveAgentModel({ agent: { model: null } }, null, 'c')).toBe('c');
     expect(resolveAgentModel({ agent: { model: null } }, null)).toBeNull();
+  });
+});
+
+describe('fixedReferences (T-917)', () => {
+  const fixed = (key: string, file = `ref-${key}.jpg`) => ({
+    key,
+    file,
+    label: `Ảnh ${key}`,
+    role: `role of ${key}`,
+  });
+
+  it('defaults to [] so older templates parse unchanged', () => {
+    expect(TemplateSchema.parse(validTemplate()).fixedReferences).toEqual([]);
+  });
+
+  it('counts toward MAX_REF_IMAGES together with imageSlots', () => {
+    const t = validTemplate(); // slots max 3 + 2 + 1 = 6
+    t.fixedReferences = [fixed('a'), fixed('b'), fixed('c'), fixed('d')]; // 10
+    expect(TemplateSchema.safeParse(t).success).toBe(true);
+    t.fixedReferences.push(fixed('e')); // 11
+    const r = TemplateSchema.safeParse(t);
+    expect(r.success).toBe(false);
+    if (!r.success) expect(r.error.issues.some((i) => i.message.includes('MAX_REF_IMAGES'))).toBe(true);
+  });
+
+  it('keys are unique across textFields, imageSlots and fixedReferences', () => {
+    const t = validTemplate();
+    t.fixedReferences = [fixed('product')];
+    const r = TemplateSchema.safeParse(t);
+    expect(r.success).toBe(false);
+    if (!r.success) expect(r.error.issues.some((i) => i.message.includes('duplicate key'))).toBe(true);
+    const t2 = validTemplate();
+    t2.fixedReferences = [fixed('a'), fixed('a', 'other.png')];
+    expect(TemplateSchema.safeParse(t2).success).toBe(false);
+  });
+
+  it('file must be a plain jpg/png/webp name', () => {
+    for (const file of ['../x.jpg', 'a/b.jpg', 'x.gif', 'x', '.jpg', 'x.mp4']) {
+      expect(FixedReferenceSchema.safeParse({ ...fixed('a'), file }).success).toBe(false);
+    }
+    for (const file of ['ref-a.jpg', 'Ref_1.PNG', 'a.b.webp']) {
+      expect(FixedReferenceSchema.safeParse({ ...fixed('a'), file }).success).toBe(true);
+    }
+  });
+
+  it('id helpers round-trip and mime follows the extension', () => {
+    expect(fixedReferenceId('sizeRef')).toBe('fixed:sizeRef');
+    expect(parseFixedReferenceId('fixed:sizeRef')).toBe('sizeRef');
+    expect(parseFixedReferenceId('3b241101-e2bb-4255-8caf-4136c566a962')).toBeNull();
+    expect(parseFixedReferenceId('fixed:../x')).toBeNull();
+    expect(parseFixedReferenceId('fixed:')).toBeNull();
+    expect(fixedReferenceMime('a.JPG')).toBe('image/jpeg');
+    expect(fixedReferenceMime('a.png')).toBe('image/png');
+    expect(fixedReferenceMime('a.webp')).toBe('image/webp');
+    expect(fixedReferenceMime('a.gif')).toBeNull();
+  });
+
+  it('is not part of the customer DTO', () => {
+    const t = TemplateSchema.parse({ ...validTemplate(), fixedReferences: [fixed('a')] });
+    const dto = toPublicTemplateDto(t);
+    expect(JSON.stringify(dto)).not.toContain('ref-a.jpg');
+    expect(dto).not.toHaveProperty('fixedReferences');
+  });
+
+  it('validateTemplateAgainstModels checks fixed + customer images against the model', () => {
+    const t = TemplateSchema.parse({ ...validTemplate(), fixedReferences: [fixed('a')] }); // 6 + 1 = 7
+    const problems = validateTemplateAgainstModels(t, [geminiModel]); // gemini max 6
+    expect(problems.some((p) => p.includes('reference images exceed the limit of 6'))).toBe(true);
+    const big = defineVideoModelInfo({ ...geminiModel, maxRefImages: 10 });
+    expect(validateTemplateAgainstModels(t, [big])).toEqual([]);
+    // fixed-only template satisfies minRefImages 1; an empty one does not
+    const only = TemplateSchema.parse({
+      ...validTemplate(),
+      inputSchema: { textFields: [], imageSlots: [] },
+      fixedReferences: [fixed('a')],
+    });
+    expect(validateTemplateAgainstModels(only, [geminiModel])).toEqual([]);
+    const none = TemplateSchema.parse({
+      ...validTemplate(),
+      inputSchema: { textFields: [], imageSlots: [] },
+    });
+    expect(validateTemplateAgainstModels(none, [geminiModel]).some((p) => p.includes('below the minimum'))).toBe(true);
+  });
+});
+
+describe('select fields (T-917)', () => {
+  const selectField = (over: Record<string, unknown> = {}) => ({
+    key: 'style',
+    label: 'Phong cách',
+    type: 'select',
+    options: [
+      { value: 'warm', label: 'Ấm áp' },
+      { value: 'fun', label: 'Vui nhộn' },
+    ],
+    ...over,
+  });
+  const withField = (field: unknown) => {
+    const t = validTemplate();
+    (t.inputSchema.textFields as unknown[]).push(field);
+    return TemplateSchema.safeParse(t);
+  };
+
+  it('text is the default type and options are optional for it (backward compatible)', () => {
+    const t = TemplateSchema.parse(validTemplate());
+    expect(t.inputSchema.textFields.every((f) => f.type === 'text' && f.options === undefined)).toBe(true);
+  });
+
+  it('accepts a select with 2-12 unique options', () => {
+    expect(withField(selectField()).success).toBe(true);
+    const twelve = Array.from({ length: 12 }, (_, i) => ({ value: `v${i}`, label: `L${i}` }));
+    expect(withField(selectField({ options: twelve })).success).toBe(true);
+  });
+
+  it('rejects a select with < 2 or > 12 options, missing options, duplicates, over-long value', () => {
+    expect(withField(selectField({ options: [{ value: 'a', label: 'A' }] })).success).toBe(false);
+    expect(withField(selectField({ options: undefined })).success).toBe(false);
+    const thirteen = Array.from({ length: 13 }, (_, i) => ({ value: `v${i}`, label: `L${i}` }));
+    expect(withField(selectField({ options: thirteen })).success).toBe(false);
+    const dup = [
+      { value: 'a', label: 'A' },
+      { value: 'a', label: 'B' },
+    ];
+    expect(withField(selectField({ options: dup })).success).toBe(false);
+    const tooLong = [
+      { value: 'x'.repeat(11), label: 'A' },
+      { value: 'b', label: 'B' },
+    ];
+    expect(withField(selectField({ options: tooLong, maxLength: 10 })).success).toBe(false);
+    expect(withField(selectField({ type: 'dropdown' })).success).toBe(false);
+  });
+});
+
+describe('model limits helpers (T-917)', () => {
+  it('effectivePromptMaxChars: documented limit, 20 000 when undocumented, never above 25 000', () => {
+    expect(effectivePromptMaxChars(defineVideoModelInfo({ ...geminiModel }))).toBe(20_000);
+    const magi = defineVideoModelInfo({
+      ...geminiModel,
+      prompt: { required: true, minChars: 1, maxChars: 15_000 },
+    });
+    expect(effectivePromptMaxChars(magi)).toBe(15_000);
+    const huge = defineVideoModelInfo({
+      ...geminiModel,
+      prompt: { required: true, minChars: 1, maxChars: 100_000 },
+    });
+    expect(effectivePromptMaxChars(huge)).toBe(25_000);
+  });
+
+  it('effectiveMaxRefImages: min of app limit, documented count and the global 10', () => {
+    expect(effectiveMaxRefImages(geminiModel)).toBe(6);
+    expect(effectiveMaxRefImages(defineVideoModelInfo({ ...geminiModel, maxRefImages: 50 }))).toBe(10);
   });
 });

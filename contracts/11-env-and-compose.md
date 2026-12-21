@@ -40,8 +40,8 @@ CREDIT_PER_USD=1000             # v3: credit trên 1 USD, dùng khi provider tr�
 RATE_VIDEO_CONCURRENCY=1
 RATE_VIDEO_PER_MIN=10
 RUN_STALE_MS=1200000
-MAX_PROMPT_CHARS=4000
-MAX_REF_IMAGES=6
+MAX_PROMPT_CHARS=4000             # v7: KHÔNG còn là giới hạn thật (trần toàn cục 25000 nằm trong @ugc/core; theo model qua VideoModelInfo.prompt.maxChars) — chưa có code đọc biến này
+MAX_REF_IMAGES=6                # v7: tương tự (trần 10 trong @ugc/core; theo model qua effectiveMaxRefImages)
 GEMINI_API_KEY=                 # hoặc GOOGLE_APPLICATION_CREDENTIALS + VERTEX_PROJECT/VERTEX_LOCATION
 HIGGSFIELD_API_KEY=  HIGGSFIELD_SECRET=
 TEIN_API_KEY=                    # api only; MAGI-2 qua api.tein.ai

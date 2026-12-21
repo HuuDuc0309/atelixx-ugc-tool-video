@@ -2,6 +2,7 @@
 // prefix `/api`, so paths here are relative (e.g. `/templates`). HTTP concerns (multipart,
 // Range) stay here; all data access lives in `services/projects.ts`.
 import { AGENT_RUN_JOB_OPTIONS, type RunEvent } from '@ugc/core';
+import { listVideoModels } from '@ugc/providers';
 import { emitEvent } from '@ugc/shared';
 import type { FastifyPluginAsync } from 'fastify';
 import { createProjectsService } from '../../services/projects.js';
@@ -14,6 +15,8 @@ export function createPublicRoutes(ctx: ApiContext): FastifyPluginAsync {
     repos: ctx.repos,
     storage: ctx.storage,
     workspace: ctx.workspace,
+    // Per-model image budget for submit validation (T-917).
+    listVideoModels,
     // jobId = runId prevents a duplicate enqueue of the same run (contract 07).
     enqueueAgentRun: async (job) => {
       await ctx.queues.agentRun.add('agent.run', job, {

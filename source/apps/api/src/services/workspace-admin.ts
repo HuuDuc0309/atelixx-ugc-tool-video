@@ -381,6 +381,14 @@ export function createWorkspaceAdmin(deps: WorkspaceAdminDeps): WorkspaceAdminSe
     if (!(await fileExists(`templates/${slug}/${template.instructionsFile}`))) {
       problems.push(`instructionsFile "${template.instructionsFile}" does not exist`);
     }
+    // T-917: every fixed reference image must be a file of the template folder.
+    for (const ref of template.fixedReferences) {
+      if (!(await fileExists(`templates/${slug}/${ref.file}`))) {
+        problems.push(
+          `fixedReferences "${ref.key}" - file "${ref.file}" does not exist (templates/${slug}/${ref.file})`,
+        );
+      }
+    }
     for (const skill of template.skills) {
       if (!(await fileExists(`.claude/skills/${skill}/SKILL.md`))) {
         problems.push(`skill "${skill}" does not exist (.claude/skills/${skill}/SKILL.md)`);

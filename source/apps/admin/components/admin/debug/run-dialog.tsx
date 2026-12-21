@@ -232,7 +232,21 @@ export function RunDialog({ template, input, onChange, files, busy, error, image
                           {field.label}
                           {field.required && <span className="text-primary"> *</span>}
                         </label>
-                        {field.multiline ? (
+                        {field.type === 'select' ? (
+                          <select
+                            id={id}
+                            className="field"
+                            value={value}
+                            onChange={(event) => set(event.target.value)}
+                          >
+                            <option value="">{field.placeholder || 'Chọn…'}</option>
+                            {(field.options ?? []).map((option) => (
+                              <option key={option.value} value={option.value}>
+                                {option.label}
+                              </option>
+                            ))}
+                          </select>
+                        ) : field.multiline ? (
                           <textarea
                             id={id}
                             className="field resize-y"

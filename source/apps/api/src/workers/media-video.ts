@@ -9,6 +9,7 @@ import {
   MEDIA_VIDEO_JOB_OPTIONS,
   MediaVideoJobSchema,
   ProjectSchema,
+  parseFixedReferenceId,
   QUEUE_MEDIA_VIDEO,
   RunEventSchema,
   statusPayload,
@@ -105,6 +106,11 @@ export type Deps = {
    * FakeVideoProvider with the real adapter's model list, so nothing is paid.
    */
   getStubVideoProvider?: (id: VideoProviderId) => VideoProvider;
+  /**
+   * T-917: bytes of a template's fixed reference image (`fixed:<key>` ids), read from the work_space
+   * (not MinIO). Missing = the generation fails with INVALID_PARAMS before any provider call.
+   */
+  readFixedReference?: (templateSlug: string, key: string) => Promise<{ mime: string; data: Buffer }>;
   /** Wire @ugc/providers.probeVideo; null means ffprobe is unavailable (fail closed). */
   probe(data: Uint8Array): Promise<VideoProbe | null>;
   credit: CreditService;
@@ -154,7 +160,25 @@ export async function runMediaVideoJob(job: MediaVideoJob, deps: Deps): Promise<
     if (generation.params.durationSec <= 0 || !Number.isFinite(generation.estimatedCost) || generation.estimatedCost < 0) {
       throw new ProviderError('Invalid reserved cost or duration', 'INVALID_PARAMS', false);
     }
+    // Promise.all keeps the array order: referenceImageIds[i] is the model's "Image i+1".
     const referenceImages = await Promise.all(input.referenceImageIds.map(async (id) => {
+      const fixedKey = parseFixedReferenceId(id);
+      if (fixedKey !== null) {
+        if (!deps.readFixedReference) {
+          throw new ProviderError('Template fixed reference images are not available', 'INVALID_PARAMS', false);
+        }
+        try {
+          const fixed = await deps.readFixedReference(generation.templateSlug, fixedKey);
+          return { id, mime: fixed.mime, data: fixed.data };
+        } catch (cause) {
+          throw new ProviderError(
+            `Template fixed reference image "${id}" cannot be loaded: ${(cause as Error).message}`,
+            'INVALID_PARAMS',
+            false,
+            { cause },
+          );
+        }
+      }
       const image = project.referenceImages.find((ref) => ref.id === id);
       if (!image) throw new ProviderError('Reference image does not belong to project', 'INVALID_PARAMS', false);
       return { id, mime: image.mime, data: await buffer(await deps.storage.getObject(image.key)) };

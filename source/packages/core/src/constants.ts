@@ -2,11 +2,26 @@
 // Values are defaults; apps may override some via env (see contracts/11) — env may only
 // tighten limits, core schemas use these defaults as the hard upper bound.
 
-export const CONTRACT_VERSION = 6;
+export const CONTRACT_VERSION = 7;
 
 // --- Limits (00-glossary) ---
-export const MAX_PROMPT_CHARS = 4000;
-export const MAX_REF_IMAGES = 6;
+/**
+ * Global ceiling of the master prompt (T-917: 4000 → 25 000). The real limit is per video model:
+ * `VideoModelInfo.prompt.maxChars` (null → {@link DEFAULT_MODEL_PROMPT_CHARS}), see `effectivePromptMaxChars`.
+ */
+export const MAX_PROMPT_CHARS = 25_000;
+/** Prompt limit used for a model that does not document one (`prompt.maxChars === null`). */
+export const DEFAULT_MODEL_PROMPT_CHARS = 20_000;
+/**
+ * Global ceiling of reference images per video (customer uploads + template fixed images; T-917:
+ * 6 → 10). The real limit is per model, see `effectiveMaxRefImages`.
+ */
+export const MAX_REF_IMAGES = 10;
+/** `referenceImageIds` entry of a template fixed image is `fixed:<key>` (T-917, contract 01/09). */
+export const FIXED_REFERENCE_ID_PREFIX = 'fixed:';
+/** A `select` text field offers 2–12 options (T-917). */
+export const SELECT_MIN_OPTIONS = 2;
+export const SELECT_MAX_OPTIONS = 12;
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 export const ALLOWED_IMAGE_MIME = ['image/jpeg', 'image/png', 'image/webp'] as const;
 export type ImageMime = (typeof ALLOWED_IMAGE_MIME)[number];

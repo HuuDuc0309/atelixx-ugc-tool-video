@@ -26,7 +26,7 @@ function draft(): Template {
       order: 1,
       inputSchema: {
         textFields: [
-          { key: 'storeName', label: 'Tên cửa hàng', required: true, maxLength: 60, multiline: false },
+          { key: 'storeName', label: 'Tên cửa hàng', type: 'text', required: true, maxLength: 60, multiline: false },
         ],
         imageSlots: [{ key: 'product', label: 'Ảnh sản phẩm', min: 1, max: 2 }],
       },
@@ -69,8 +69,11 @@ describe('template-draft — serialization', () => {
     const normalized = draftFromAdminDto(invalid);
     expect(normalized.slug).toBe('mau-loi');
     expect(normalized.inputSchema.imageSlots).toEqual([]);
+    expect(normalized.fixedReferences).toEqual([]);
     const issues = issueMap(validateTemplateDraft(normalized, models));
-    expect(issues['inputSchema.imageSlots']).toBe('Cần ít nhất 1 ô ảnh.');
+    // No image slot is fine by itself since T-917 (fixed images); the unknown model is what blocks.
+    expect(issues['video.model']).toBe('Model video không có trong danh sách.');
+    expect(issues['inputSchema.imageSlots']).toBeUndefined();
   });
 
   it('offers only the durations the selected model allows', () => {
@@ -93,8 +96,8 @@ describe('template-draft — validation', () => {
       name: '   ',
       inputSchema: {
         textFields: [
-          { key: 'storeName', label: '', required: true, maxLength: 0, multiline: false },
-          { key: 'storeName', label: 'Trùng', required: false, maxLength: 20, multiline: false },
+          { key: 'storeName', label: '', type: 'text', required: true, maxLength: 0, multiline: false },
+          { key: 'storeName', label: 'Trùng', type: 'text', required: false, maxLength: 20, multiline: false },
         ],
         imageSlots: [{ key: 'product', label: 'Ảnh', min: 3, max: 1 }],
       },
@@ -125,8 +128,88 @@ describe('template-draft — validation', () => {
       },
     };
     expect(issueMap(validateTemplateDraft(many, models))['inputSchema.imageSlots']).toBe(
-      'Model này nhận tối đa 3 ảnh tham chiếu.',
+      'Model này nhận tối đa 3 ảnh tham chiếu (gồm ảnh cố định 0, ảnh khách tối đa 6).',
     );
+  });
+
+  it('counts fixed images in the model budget and needs at least one image overall (T-917)', () => {
+    const withFixed = (n: number, slotMax: number): Template => ({
+      ...draft(),
+      inputSchema: {
+        textFields: [],
+        imageSlots: slotMax > 0 ? [{ key: 'product', label: 'Ảnh', min: 0, max: slotMax }] : [],
+      },
+      fixedReferences: Array.from({ length: n }, (_, i) => ({
+        key: `ref${i}`,
+        file: `ref-ref${i}.jpg`,
+        label: `Ảnh ${i}`,
+        role: 'size reference',
+      })),
+    });
+    // the mock model takes 3 images: 2 fixed + 2 customer = 4 is too many, 2 + 1 fits
+    expect(issueMap(validateTemplateDraft(withFixed(2, 2), models))['inputSchema.imageSlots']).toContain('tối đa 3');
+    expect(issueMap(validateTemplateDraft(withFixed(2, 1), models))['inputSchema.imageSlots']).toBeUndefined();
+    // fixed images only (no slot) is valid; nothing at all is not
+    expect(validateTemplateDraft(withFixed(1, 0), models)).toEqual([]);
+    expect(issueMap(validateTemplateDraft(withFixed(0, 0), models))['inputSchema.imageSlots']).toContain('ít nhất 1 ảnh');
+  });
+
+  it('validates fixed image fields and a select field (T-917)', () => {
+    const bad: Template = {
+      ...draft(),
+      inputSchema: {
+        textFields: [
+          { key: 'style', label: 'Phong cách', type: 'select', required: false, maxLength: 5, multiline: false, options: [{ value: 'a', label: 'A' }] },
+          { key: 'tone', label: 'Giọng', type: 'select', required: false, maxLength: 5, multiline: false, options: [
+            { value: 'warm', label: 'Ấm' },
+            { value: 'warm', label: 'Ấm 2' },
+          ] },
+          { key: 'long', label: 'Dài', type: 'select', required: false, maxLength: 3, multiline: false, options: [
+            { value: 'abcd', label: 'X' },
+            { value: 'b', label: 'Y' },
+          ] },
+        ],
+        imageSlots: [{ key: 'product', label: 'Ảnh', min: 0, max: 1 }],
+      },
+      fixedReferences: [
+        { key: 'product', file: 'ref-product.jpg', label: '', role: '' },
+        { key: 'ok', file: 'ref-ok.gif', label: 'Ổn', role: 'x' },
+      ],
+    };
+    const issues = issueMap(validateTemplateDraft(bad, models));
+    expect(issues['inputSchema.textFields.0.options']).toBe('Ô chọn cần từ 2 đến 12 lựa chọn.');
+    expect(issues['inputSchema.textFields.1.options']).toBe('Có giá trị lựa chọn bị trùng.');
+    expect(issues['inputSchema.textFields.2.options']).toContain('dài hơn độ dài tối đa');
+    expect(issues['fixedReferences.0.key']).toBe('Trùng mã với mục khác.');
+    expect(issues['fixedReferences.0.label']).toBe('Tên gọi không được để trống.');
+    expect(issues['fixedReferences.0.role']).toBe('Vai trò của ảnh không được để trống.');
+    expect(issues['fixedReferences.1.file']).toContain('JPG, PNG hoặc WEBP');
+  });
+
+  it('writes a select and the fixed images to template.json, and a plain text field stays unchanged', () => {
+    const d: Template = {
+      ...draft(),
+      inputSchema: {
+        textFields: [
+          ...draft().inputSchema.textFields,
+          { key: 'style', label: 'Phong cách', type: 'select', required: true, maxLength: 20, multiline: false, options: [
+            { value: 'warm', label: 'Ấm áp' },
+            { value: 'fun', label: 'Vui nhộn' },
+          ] },
+        ],
+        imageSlots: draft().inputSchema.imageSlots,
+      },
+      fixedReferences: [{ key: 'sizeRef', file: 'ref-sizeRef.jpg', label: 'Cỡ hộp', role: 'size reference' }],
+    };
+    const parsed = JSON.parse(toTemplateJson(d));
+    expect('type' in parsed.inputSchema.textFields[0]).toBe(false);
+    expect(parsed.inputSchema.textFields[1]).toMatchObject({ type: 'select', options: [{ value: 'warm', label: 'Ấm áp' }, { value: 'fun', label: 'Vui nhộn' }] });
+    expect(parsed.fixedReferences).toEqual([{ key: 'sizeRef', file: 'ref-sizeRef.jpg', label: 'Cỡ hộp', role: 'size reference' }]);
+    expect(Object.keys(parsed).indexOf('fixedReferences')).toBe(Object.keys(parsed).indexOf('inputSchema') + 1);
+    // round trip
+    expect(toTemplateJson(normalizeTemplateDraft(parsed, 'counter-promo'))).toBe(toTemplateJson(d));
+    // an empty list is not written at all
+    expect('fixedReferences' in JSON.parse(toTemplateJson(draft()))).toBe(false);
   });
 
   it('starts a new template from a usable default', () => {
@@ -153,5 +236,18 @@ describe('template-draft — api 422 errors', () => {
     expect(issues.something).toBe('Giá trị chưa hợp lệ.');
     // Technical detail never reaches the admin UI.
     expect(Object.values(issues).join(' ')).not.toMatch(/expected string|not allowed|pattern/);
+  });
+
+  it('pins model-level T-917 errors (no field path) under the image / fixed image section', () => {
+    const issues = issueMap(
+      issuesFromServerErrors([
+        'reference images exceed the limit of 6 for gemini/veo-omni (fixedReferences 5 + imageSlots max 2)',
+        'fixedReferences "ghost" - file "ref-ghost.jpg" does not exist (templates/x/ref-ghost.jpg)',
+        'inputSchema.textFields.0.options: select needs 2-12 options (got 1)',
+      ]),
+    );
+    expect(issues['inputSchema.imageSlots']).toBe('Tổng số ảnh (cố định + khách) vượt giới hạn của model.');
+    expect(issues.fixedReferences).toBe('Không tìm thấy mục này trong work_space.');
+    expect(issues['inputSchema.textFields.0.options']).toBe('Ô chọn chưa hợp lệ: cần 2–12 lựa chọn, giá trị không trùng.');
   });
 });

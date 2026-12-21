@@ -357,6 +357,54 @@ describe('GET /internal/projects/:id/context', () => {
     );
   });
 
+  it('lists the template fixed images as fixed:<key> with role + the model limits (T-917)', async () => {
+    const state = createFakeState();
+    const { project } = seedProject(state);
+    await writeFile(
+      join(workSpaceRoot, 'templates', 'counter-promo', 'template.json'),
+      JSON.stringify(
+        templateJson({
+          fixedReferences: [
+            { key: 'sizeRef', file: 'ref-size.png', label: 'Cỡ hộp', role: 'size reference: the 4-pack in a real adult hand' },
+            { key: 'look', file: 'look.webp', label: 'Phong cách', role: 'look reference' },
+          ],
+        }),
+      ),
+    );
+    const app = makeApp(state);
+    const res = await app.inject({
+      method: 'GET',
+      url: `/internal/projects/${project._id}/context`,
+      headers: auth,
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(ProjectContextDtoSchema.safeParse(body).success).toBe(true);
+    expect(body.fixedReferences).toEqual([
+      { id: 'fixed:sizeRef', key: 'sizeRef', label: 'Cỡ hộp', role: 'size reference: the 4-pack in a real adult hand', mime: 'image/png' },
+      { id: 'fixed:look', key: 'look', label: 'Phong cách', role: 'look reference', mime: 'image/webp' },
+    ]);
+    // Customer images keep their plain ids; Gemini documents no prompt limit → 20 000; max 6 images.
+    expect(body.referenceImages[0].id).toBe(project.referenceImages[0]!.id);
+    expect(body.videoLimits).toEqual({ maxPromptChars: 20000, maxRefImages: 6 });
+
+    await writeFile(
+      join(workSpaceRoot, 'templates', 'counter-promo', 'template.json'),
+      JSON.stringify(templateJson()),
+    );
+  });
+
+  it('a template without fixedReferences returns an empty list (backward compatible)', async () => {
+    const state = createFakeState();
+    const { project } = seedProject(state);
+    const res = await makeApp(state).inject({
+      method: 'GET',
+      url: `/internal/projects/${project._id}/context`,
+      headers: auth,
+    });
+    expect(res.json().fixedReferences).toEqual([]);
+  });
+
   it('404 for an unknown project', async () => {
     const app = makeApp(createFakeState());
     const res = await app.inject({

@@ -42,7 +42,7 @@ Bố cục kiểu thư viện mẫu video (tham khảo `temp/other_platform_styl
 
 **Modal chọn mẫu (click card)** — bố cục 2 cột: trái video mẫu, phải form
 - **Trái**: player video mẫu (play/pause, tắt/bật tiếng, thanh tiến độ, thời gian). Không có `previewUrl` → hiện poster (hoặc nền gradient). Mobile: xếp dọc, video thu nhỏ phía trên.
-- **Phải** (khác ảnh mẫu: **không** mô tả/ngành/use case): tên mẫu + **chỉ các thứ khách cần nhập do Admin cấu hình**: `imageSlots` (ô vuông, icon + label ngắn; ô bắt buộc chưa có ảnh viền nét đứt primary; có ảnh thì tick xanh), `textFields` (bắt buộc trước), ghi chú tuỳ chọn có bộ đếm ký tự.
+- **Phải** (khác ảnh mẫu: **không** mô tả/ngành/use case): tên mẫu + **chỉ các thứ khách cần nhập do Admin cấu hình**: `imageSlots` (ô vuông, icon + label ngắn; ô bắt buộc chưa có ảnh viền nét đứt primary; có ảnh thì tick xanh), `textFields` (bắt buộc trước; ô `type: 'select'` hiện `<select>` đơn giản, dòng đầu "Chọn…" hoặc `placeholder`, chỉ hiện `label` của option), ghi chú tuỳ chọn có bộ đếm ký tự. **Ảnh cố định của template không bao giờ hiện cho khách.**
 - Nút chính **"Tạo video"** dính đáy panel, gradient primary, **disable** tới khi đủ input bắt buộc (cùng luật `validateSubmission` với api); dòng "Còn thiếu: …" ngắn ngay trên nút.
 - Đóng bằng nút X, phím **Esc** hoặc bấm nền tối; mũi tên **← →** (nút bên cạnh + phím) chuyển mẫu trước/sau. Đang gửi thì không đóng được.
 - Bấm "Tạo video" → tạo project (chỉ lúc này, không tạo project khi mới mở modal) → upload ảnh + submit → chuyển sang `/project/[id]`. Lỗi: 1 câu tiếng Việt ngay trên nút + bấm lại để thử (dùng lại project vừa tạo, không tạo trùng).

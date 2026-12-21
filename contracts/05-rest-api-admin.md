@@ -29,12 +29,13 @@
 
 ### `PUT /api/admin/files?path=<relative>`
 - Body: `{ content: string }` (text) — hoặc multipart `file` cho ảnh cover **và video preview** (v4: `templates/<slug>/preview.mp4|webm`, mime `video/mp4` | `video/webm` phải khớp đuôi, ≤ 50 MB; ảnh vẫn ≤ 10 MB). Sau khi tải lên, Admin lưu `template.json` với `preview: "preview.mp4"`.
-- Nếu path là `templates/*/template.json` → validate `TemplateSchema` + refine → lỗi `422 TEMPLATE_INVALID` với `errors[]`, **không ghi**.
+- Nếu path là `templates/*/template.json` → validate `TemplateSchema` + refine → lỗi `422 TEMPLATE_INVALID` với `errors[]`, **không ghi**. v7: refine thêm — mỗi `fixedReferences[].file` phải tồn tại trong `templates/<slug>/` (lỗi `fixedReferences "<key>" - file "…" does not exist`), ô `select` hợp lệ (2–12 option), tổng ảnh (ô ảnh + ảnh cố định) nằm trong `[model.minRefImages, effectiveMaxRefImages(model)]`.
+- **Ảnh cố định (v7)** quản lý bằng chính API này, không route mới: tải ảnh `templates/<slug>/ref-<key>.<ext>` (multipart `file`, ≤ 10 MB, mime khớp đuôi) → rồi PUT `template.json` có `fixedReferences`; Admin editor làm 2 bước trong 1 thao tác (như cover). Xoá ảnh: PUT `template.json` bỏ mục → `DELETE` file.
 - Nếu path là `config/agent.json` → validate `AgentConfigSchema`.
 - 200: `{ path, updatedAt, backupPath }`.
 
 ### `DELETE /api/admin/files?path=<relative>`
-- Tệp: chỉ cho skill/rule/cover/preview; có backup trước khi xoá. Không cho xoá `template.json`, `instructions.md`, `config/agent.json`.
+- Tệp: chỉ cho skill/rule/cover/preview/ảnh cố định (mọi ảnh/video trong thư mục template); có backup trước khi xoá. Không cho xoá `template.json`, `instructions.md`, `config/agent.json`.
 - Thư mục (T-905): chỉ thư mục **rỗng**, nằm dưới root được phép; không xoá `templates/`, `rules/`, `config/`, `.claude/`, `templates/<slug>`, `.claude/skills/<name>`. 200 `{ path, backupPath: '' }`.
 
 ### `POST /api/admin/files/mkdir` (T-905)

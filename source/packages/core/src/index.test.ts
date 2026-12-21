@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import * as core from './index.js';
 
 describe('@ugc/core entry', () => {
-  it('exposes CONTRACT_VERSION = 6 and package name', () => {
-    expect(core.CONTRACT_VERSION).toBe(6);
+  it('exposes CONTRACT_VERSION = 7 and package name', () => {
+    expect(core.CONTRACT_VERSION).toBe(7);
     expect(core.PACKAGE_NAME).toBe('@ugc/core');
   });
 
@@ -22,8 +22,10 @@ describe('@ugc/core entry', () => {
   });
 
   it('exposes default limits from contract 00', () => {
-    expect(core.MAX_PROMPT_CHARS).toBe(4000);
-    expect(core.MAX_REF_IMAGES).toBe(6);
+    expect(core.MAX_PROMPT_CHARS).toBe(25000);
+    expect(core.DEFAULT_MODEL_PROMPT_CHARS).toBe(20000);
+    expect(core.MAX_REF_IMAGES).toBe(10);
+    expect(core.FIXED_REFERENCE_ID_PREFIX).toBe('fixed:');
     expect(core.MAX_IMAGE_BYTES).toBe(10 * 1024 * 1024);
     expect(core.MAX_NOTE_CHARS).toBe(1000);
     expect(core.MEDIA_POLL_INTERVAL_MS).toBe(2000);

@@ -3,13 +3,19 @@
 // browser. Messages are Vietnamese (admin UI), technical details stay in `title`/logs.
 import {
   FIELD_KEY_REGEX,
+  FixedReferenceSchema,
   MAX_REF_IMAGES,
+  SELECT_MAX_OPTIONS,
+  SELECT_MIN_OPTIONS,
   SLUG_REGEX,
   checkVideoParams,
+  effectiveMaxRefImages,
   type AdminTemplateDto,
   type AdminVideoModelDto,
   type AspectRatio,
+  type FixedReference,
   type ImageSlot,
+  type SelectOption,
   type Template,
   type TextField,
   VideoProviderId as VIDEO_PROVIDER_IDS,
@@ -23,7 +29,7 @@ export type TemplateIssueMap = Record<string, string>;
 const PROVIDERS: readonly VideoProviderId[] = VIDEO_PROVIDER_IDS;
 const ASPECTS: readonly AspectRatio[] = ['9:16', '16:9'];
 const MAX_TEXT_FIELDS = 10;
-const MAX_IMAGE_SLOTS = 6;
+const MAX_IMAGE_SLOTS = MAX_REF_IMAGES;
 
 function str(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value : fallback;
@@ -41,11 +47,22 @@ function record(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
 }
 
+function normalizeSelectOption(raw: unknown): SelectOption {
+  const r = record(raw);
+  return { value: str(r.value), label: str(r.label) };
+}
+
 function normalizeTextField(raw: unknown): TextField {
   const r = record(raw);
+  const type = str(r.type) === 'select' ? 'select' : 'text';
   return {
     key: str(r.key),
     label: str(r.label),
+    type,
+    // Options only matter for a select; a text field never carries them.
+    ...(type === 'select'
+      ? { options: (Array.isArray(r.options) ? r.options : []).map(normalizeSelectOption) }
+      : {}),
     placeholder: str(r.placeholder) || undefined,
     required: bool(r.required, false),
     maxLength: int(r.maxLength, 200),
@@ -62,6 +79,11 @@ function normalizeImageSlot(raw: unknown): ImageSlot {
     min: int(r.min, 0),
     max: int(r.max, 1),
   };
+}
+
+function normalizeFixedReference(raw: unknown): FixedReference {
+  const r = record(raw);
+  return { key: str(r.key), file: str(r.file), label: str(r.label), role: str(r.role) };
 }
 
 /** Fill every default from a raw `template.json` (or a list item), keeping invalid values so the form can flag them. */
@@ -84,6 +106,7 @@ export function normalizeTemplateDraft(raw: unknown, fallbackSlug: string): Temp
       textFields: (Array.isArray(input.textFields) ? input.textFields : []).map(normalizeTextField),
       imageSlots: (Array.isArray(input.imageSlots) ? input.imageSlots : []).map(normalizeImageSlot),
     },
+    fixedReferences: (Array.isArray(r.fixedReferences) ? r.fixedReferences : []).map(normalizeFixedReference),
     video: {
       provider: PROVIDERS.includes(provider as VideoProviderId)
         ? (provider as VideoProviderId)
@@ -118,6 +141,7 @@ export function emptyTemplateDraft(slug: string, name: string): Template {
     enabled: true,
     order: 0,
     inputSchema: { textFields: [], imageSlots: [{ key: 'product', label: 'Ảnh sản phẩm', min: 1, max: 1 }] },
+    fixedReferences: [],
     video: { provider: 'gemini', model: '', params: { durationSec: 8, aspectRatio: '9:16' } },
     agent: { model: null },
     instructionsFile: 'instructions.md',
@@ -131,6 +155,10 @@ export function toTemplateJson(draft: Template): string {
   const textFields = draft.inputSchema.textFields.map((f) => ({
     key: f.key,
     label: f.label,
+    // `text` is the default: only a select writes its type + options (older files stay byte-identical).
+    ...(f.type === 'select'
+      ? { type: 'select', options: (f.options ?? []).map((o) => ({ value: o.value, label: o.label })) }
+      : {}),
     ...(f.placeholder ? { placeholder: f.placeholder } : {}),
     required: f.required,
     maxLength: f.maxLength,
@@ -152,6 +180,16 @@ export function toTemplateJson(draft: Template): string {
     enabled: draft.enabled,
     order: draft.order,
     inputSchema: { textFields, imageSlots },
+    ...(draft.fixedReferences.length > 0
+      ? {
+          fixedReferences: draft.fixedReferences.map((r) => ({
+            key: r.key,
+            file: r.file,
+            label: r.label,
+            role: r.role,
+          })),
+        }
+      : {}),
     video: draft.video,
     agent: draft.agent,
     instructionsFile: draft.instructionsFile,
@@ -193,6 +231,36 @@ export function durationHint(model: AdminVideoModelDto | undefined): string {
 
 function push(issues: TemplateIssue[], path: string, message: string): void {
   issues.push({ path, message });
+}
+
+/** Field key check for the inline "thêm mục" rows (Vietnamese, admin only). */
+export function newFieldKeyError(key: string, existing: readonly string[]): string | null {
+  if (!key) return 'Nhập mã mục.';
+  if (!FIELD_KEY_REGEX.test(key)) return 'Bắt đầu bằng chữ, chỉ chữ/số/gạch dưới, tối đa 40 ký tự.';
+  if (existing.includes(key)) return 'Mã này đã dùng.';
+  return null;
+}
+
+/** Vietnamese message for the first problem of a select's options, or null. */
+export function selectOptionsIssue(
+  field: Pick<TextField, 'maxLength'>,
+  options: readonly SelectOption[],
+): string | null {
+  if (options.length < SELECT_MIN_OPTIONS || options.length > SELECT_MAX_OPTIONS) {
+    return `Ô chọn cần từ ${SELECT_MIN_OPTIONS} đến ${SELECT_MAX_OPTIONS} lựa chọn.`;
+  }
+  const seen = new Set<string>();
+  for (const option of options) {
+    if (!option.label.trim()) return 'Nhãn lựa chọn không được để trống.';
+    if (option.label.length > 80) return 'Nhãn lựa chọn tối đa 80 ký tự.';
+    if (!option.value.trim()) return 'Giá trị lựa chọn không được để trống.';
+    if (option.value.length > field.maxLength) {
+      return `Giá trị lựa chọn dài hơn độ dài tối đa (${field.maxLength}).`;
+    }
+    if (seen.has(option.value)) return 'Có giá trị lựa chọn bị trùng.';
+    seen.add(option.value);
+  }
+  return null;
 }
 
 function checkKey(
@@ -243,10 +311,14 @@ export function validateTemplateDraft(
     if (!Number.isInteger(field.maxLength) || field.maxLength < 1 || field.maxLength > 1000) {
       push(issues, `${path}.maxLength`, 'Độ dài tối đa từ 1 đến 1000.');
     }
+    if (field.type === 'select') {
+      const options = field.options ?? [];
+      const problem = selectOptionsIssue(field, options);
+      if (problem) push(issues, `${path}.options`, problem);
+    }
   });
 
-  if (imageSlots.length < 1) push(issues, 'inputSchema.imageSlots', 'Cần ít nhất 1 ô ảnh.');
-  else if (imageSlots.length > MAX_IMAGE_SLOTS) {
+  if (imageSlots.length > MAX_IMAGE_SLOTS) {
     push(issues, 'inputSchema.imageSlots', `Tối đa ${MAX_IMAGE_SLOTS} ô ảnh.`);
   }
   imageSlots.forEach((slot, index) => {
@@ -255,18 +327,35 @@ export function validateTemplateDraft(
     if (!slot.label.trim()) push(issues, `${path}.label`, 'Nhãn không được để trống.');
     else if (slot.label.length > 80) push(issues, `${path}.label`, 'Nhãn tối đa 80 ký tự.');
     if ((slot.hint ?? '').length > 200) push(issues, `${path}.hint`, 'Gợi ý tối đa 200 ký tự.');
-    if (!Number.isInteger(slot.min) || slot.min < 0 || slot.min > 6) {
-      push(issues, `${path}.min`, 'Số ảnh tối thiểu từ 0 đến 6.');
+    if (!Number.isInteger(slot.min) || slot.min < 0 || slot.min > MAX_REF_IMAGES) {
+      push(issues, `${path}.min`, `Số ảnh tối thiểu từ 0 đến ${MAX_REF_IMAGES}.`);
     }
-    if (!Number.isInteger(slot.max) || slot.max < 1 || slot.max > 6) {
-      push(issues, `${path}.max`, 'Số ảnh tối đa từ 1 đến 6.');
+    if (!Number.isInteger(slot.max) || slot.max < 1 || slot.max > MAX_REF_IMAGES) {
+      push(issues, `${path}.max`, `Số ảnh tối đa từ 1 đến ${MAX_REF_IMAGES}.`);
     }
     if (slot.min > slot.max) {
       push(issues, `${path}.min`, 'Số ảnh tối thiểu phải nhỏ hơn hoặc bằng tối đa.');
     }
   });
 
-  const totalMax = imageSlots.reduce((sum, slot) => sum + slot.max, 0);
+  draft.fixedReferences.forEach((ref, index) => {
+    const path = `fixedReferences.${index}`;
+    checkKey(issues, seen, ref.key, path);
+    if (!FixedReferenceSchema.shape.file.safeParse(ref.file).success) {
+      push(issues, `${path}.file`, 'Tên file ảnh không hợp lệ (JPG, PNG hoặc WEBP).');
+    }
+    if (!ref.label.trim()) push(issues, `${path}.label`, 'Tên gọi không được để trống.');
+    else if (ref.label.length > 80) push(issues, `${path}.label`, 'Tên gọi tối đa 80 ký tự.');
+    if (!ref.role.trim()) push(issues, `${path}.role`, 'Vai trò của ảnh không được để trống.');
+    else if (ref.role.length > 300) push(issues, `${path}.role`, 'Vai trò tối đa 300 ký tự.');
+  });
+  if (draft.fixedReferences.length > MAX_REF_IMAGES) {
+    push(issues, 'fixedReferences', `Tối đa ${MAX_REF_IMAGES} ảnh cố định.`);
+  }
+
+  // Customer images (slots, at most) + template fixed images share the model's image budget.
+  const slotsMax = imageSlots.reduce((sum, slot) => sum + slot.max, 0);
+  const totalMax = slotsMax + draft.fixedReferences.length;
   if (totalMax > MAX_REF_IMAGES) {
     push(issues, 'inputSchema.imageSlots', `Tổng số ảnh tối đa (${totalMax}) vượt giới hạn ${MAX_REF_IMAGES}.`);
   }
@@ -299,8 +388,19 @@ export function validateTemplateDraft(
         push(issues, 'video.params', 'Thông số không hợp lệ cho model này.');
       }
     }
-    if (totalMax > model.maxRefImages) {
-      push(issues, 'inputSchema.imageSlots', `Model này nhận tối đa ${model.maxRefImages} ảnh tham chiếu.`);
+    const modelMax = effectiveMaxRefImages(model);
+    if (totalMax > modelMax) {
+      push(
+        issues,
+        'inputSchema.imageSlots',
+        `Model này nhận tối đa ${modelMax} ảnh tham chiếu (gồm ảnh cố định ${draft.fixedReferences.length}, ảnh khách tối đa ${slotsMax}).`,
+      );
+    } else if (totalMax < model.minRefImages) {
+      push(
+        issues,
+        'inputSchema.imageSlots',
+        `Model này cần ít nhất ${model.minRefImages} ảnh: thêm ô ảnh hoặc ảnh cố định.`,
+      );
     }
   }
 
@@ -335,10 +435,21 @@ const TRANSLATIONS: ReadonlyArray<[RegExp, string]> = [
   [/min must be <= max/i, 'Số ảnh tối thiểu phải nhỏ hơn hoặc bằng tối đa.'],
   [/duplicate key/i, 'Trùng mã với mục khác.'],
   [/exceeds MAX_REF_IMAGES/i, `Tổng số ảnh vượt giới hạn ${MAX_REF_IMAGES}.`],
+  [/select needs|select option|duplicate select/i, 'Ô chọn chưa hợp lệ: cần 2–12 lựa chọn, giá trị không trùng.'],
+  [/reference images exceed/i, 'Tổng số ảnh (cố định + khách) vượt giới hạn của model.'],
+  [/reference images below/i, 'Model cần thêm ảnh: thêm ô ảnh hoặc ảnh cố định.'],
   [/is not available/i, 'Model video không khả dụng.'],
   [/not allowed for/i, 'Thông số không hợp lệ cho model đã chọn.'],
   [/does not exist/i, 'Không tìm thấy mục này trong work_space.'],
 ];
+
+/** Model-level problems come without a field path: pin them under the image section so they show. */
+function pathForServerMessage(path: string, message: string): string {
+  if (path) return path;
+  if (/^reference images/i.test(message)) return 'inputSchema.imageSlots';
+  if (/^fixedReferences "/i.test(message)) return 'fixedReferences';
+  return path;
+}
 
 function translateServerMessage(message: string, path: string): string {
   if (path.endsWith('.slug') || path === 'slug') return 'Mã mẫu không hợp lệ.';
@@ -353,8 +464,9 @@ function translateServerMessage(message: string, path: string): string {
 export function issuesFromServerErrors(errors: readonly string[]): TemplateIssue[] {
   return errors.map((raw) => {
     const split = raw.indexOf(': ');
-    const path = split === -1 ? '' : raw.slice(0, split);
+    const rawPath = split === -1 ? '' : raw.slice(0, split);
     const message = split === -1 ? raw : raw.slice(split + 2);
+    const path = pathForServerMessage(rawPath, split === -1 ? raw : message);
     return { path, message: translateServerMessage(message, path) };
   });
 }

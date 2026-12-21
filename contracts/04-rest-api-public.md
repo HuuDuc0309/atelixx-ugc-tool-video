@@ -73,7 +73,7 @@ type ProjectSummaryDto = Pick<ProjectDto, 'id' | 'title' | 'templateSlug' | 'sta
   - `inputValues`: JSON string `Record<string,string>`
   - `note`: string (tuỳ chọn, ≤ `MAX_NOTE_CHARS`)
   - `images[<slotKey>]`: file (lặp lại cho nhiều ảnh cùng slot)
-- Validate theo `template.inputSchema`: field `required`, `maxLength`, số ảnh mỗi slot trong `[min,max]`, mime, size.
+- Validate theo `template.inputSchema`: field `required`, `maxLength`, **ô `select` (v7): bắt buộc chọn khi `required`, giá trị phải thuộc `options`**, số ảnh mỗi slot trong `[min,max]` (template không có ô ảnh thì submit 0 ảnh), mime, size, và tổng ảnh khách + ảnh cố định của template ≤ giới hạn ảnh của model (v7).
 - Thứ tự xử lý: validate → upload ảnh MinIO → `$push referenceImages` + set `inputValues`, `note`, `templateVersion` → **lock** (`draft→running`) → insert message `user` (nội dung = note, bỏ qua nếu rỗng) → insert run `queued` → enqueue `agent.run` → event `run.started`.
 - 202: `{ runId: string }`
 - Lỗi: 400 `INVALID_PARAMS` (kèm `message` chỉ rõ trường/slot), 404, 409 `PROJECT_LOCKED`.

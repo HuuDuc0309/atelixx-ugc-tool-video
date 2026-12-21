@@ -7,9 +7,11 @@ import {
   AppError,
   SLUG_REGEX,
   TemplateSchema,
+  fixedReferenceMime,
   formatZodIssues,
   resolveAgentModel as pickAgentModel,
   type AgentConfig,
+  type ImageMime,
   type Template,
 } from '@ugc/core';
 import { resolveSafePath, safePath } from './paths.js';
@@ -64,6 +66,11 @@ export type Workspace = {
   readText(rel: string): Promise<string>;
   /** Raw bytes of a work_space-relative file (T-911 sample reference images). */
   readBinary(rel: string): Promise<Buffer>;
+  /**
+   * Bytes of a template's fixed reference image (T-917, `fixed:<key>`), read from the template folder.
+   * INVALID_PARAMS when the template has no such key or the file is gone.
+   */
+  readFixedReference(slug: string, key: string): Promise<{ key: string; mime: ImageMime; data: Buffer }>;
   /** Absolute path + stat of a work_space-relative file. */
   statFile(rel: string): Promise<{ path: string; size: number; updatedAt: Date }>;
   /** Files directly inside a template folder, sorted by path. */
@@ -307,6 +314,34 @@ export function createWorkspace(root: string): Workspace {
 
     async readBinary(rel) {
       return readFile(await resolveSafePath(root, rel));
+    },
+
+    async readFixedReference(slug, key) {
+      const template = await workspace.getTemplate(slug);
+      const ref = template.fixedReferences.find((candidate) => candidate.key === key);
+      if (!ref) {
+        throw new AppError('INVALID_PARAMS', undefined, {
+          errors: [`template "${slug}" has no fixed reference "${key}"`],
+        });
+      }
+      const mime = fixedReferenceMime(ref.file);
+      if (!mime) {
+        throw new AppError('INVALID_PARAMS', undefined, {
+          errors: [`fixed reference "${key}": unsupported image type "${ref.file}"`],
+        });
+      }
+      try {
+        return { key, mime, data: await workspace.readBinary(`templates/${slug}/${ref.file}`) };
+      } catch (err) {
+        if (err instanceof AppError) throw err;
+        if (isEnoent(err)) {
+          throw new AppError('INVALID_PARAMS', undefined, {
+            errors: [`fixed reference "${key}": file "${ref.file}" is missing in template "${slug}"`],
+            cause: err,
+          });
+        }
+        throw err;
+      }
     },
 
     async statFile(rel) {

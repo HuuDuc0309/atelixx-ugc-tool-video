@@ -95,6 +95,7 @@ function buildTemplate(req: CreateTemplateReq): Template {
     enabled: true,
     order: ADMIN_TEMPLATES.length,
     inputSchema: base?.inputSchema ?? { textFields: [], imageSlots: [] },
+    fixedReferences: base?.fixedReferences ?? [],
     video: base?.video ?? { provider: 'gemini', model: 'veo-omni', params: { durationSec: 8, aspectRatio: '9:16' } },
     agent: { model: null },
     instructionsFile: 'instructions.md',

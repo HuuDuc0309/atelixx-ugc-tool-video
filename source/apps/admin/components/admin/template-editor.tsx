@@ -9,8 +9,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
-  FIELD_KEY_REGEX,
+  SELECT_MAX_OPTIONS,
+  SELECT_MIN_OPTIONS,
   type AdminVideoModelDto,
+  type FixedReference,
   type ImageSlot,
   type LlmModelDto,
   type Template,
@@ -18,6 +20,11 @@ import {
 } from '@ugc/core';
 import { api } from '@/lib/api';
 import { errorMessage, isApiError } from '@/lib/api-error';
+import {
+  applyChangeToJson,
+  applyFixedReferenceChange,
+  type FixedReferenceChange,
+} from '@/lib/template-fixed-refs';
 import { setCoverInJson, setPreviewInJson } from '@/lib/template-preview';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -34,6 +41,7 @@ import {
 } from './admin-controls';
 import { FileHistoryPanel, type HistoryEntry } from './file-history';
 import { TemplateMediaControl } from './template-cover-control';
+import { TemplateFixedReferences } from './template-fixed-references';
 import { DANGER_BUTTON, DeleteTemplateDialog, slugError } from './template-list';
 import {
   draftFromAdminDto,
@@ -42,6 +50,7 @@ import {
   findVideoModel,
   issueMap,
   issuesFromServerErrors,
+  newFieldKeyError,
   toTemplateJson,
   validateTemplateDraft,
   type TemplateIssueMap,
@@ -86,16 +95,9 @@ function parseList(text: string): string[] {
     .filter(Boolean);
 }
 
-/** Field key check for the inline "thêm mục" rows (Vietnamese, admin only). */
-export function newFieldKeyError(key: string, existing: readonly string[]): string | null {
-  if (!key) return 'Nhập mã mục.';
-  if (!FIELD_KEY_REGEX.test(key)) return 'Bắt đầu bằng chữ, chỉ chữ/số/gạch dưới, tối đa 40 ký tự.';
-  if (existing.includes(key)) return 'Mã này đã dùng.';
-  return null;
-}
 
 function defaultTextField(): TextField {
-  return { key: '', label: '', required: false, maxLength: 200, multiline: false };
+  return { key: '', label: '', type: 'text', required: false, maxLength: 200, multiline: false };
 }
 
 function defaultImageSlot(): ImageSlot {
@@ -215,6 +217,69 @@ export function TemplateEditor({ slug, onDeleted }: { slug: string; onDeleted?: 
     if (!draft) return;
     updateInputSchema({
       imageSlots: draft.inputSchema.imageSlots.map((s, i) => (i === index ? { ...s, ...patch } : s)),
+    });
+  }
+
+  /** A fixed-image add/replace/remove was already stored in template.json: mirror it in the draft and the snapshot. */
+  function onFixedStored(change: FixedReferenceChange) {
+    setDraft((prev) =>
+      prev ? { ...prev, fixedReferences: applyFixedReferenceChange(prev.fixedReferences, change) } : prev,
+    );
+    setSaved((prev) => (prev ? { ...prev, templateJson: applyChangeToJson(prev.templateJson, change) } : prev));
+  }
+
+  function patchFixedReference(index: number, patch: Partial<Pick<FixedReference, 'label' | 'role'>>) {
+    setDraft((prev) =>
+      prev
+        ? { ...prev, fixedReferences: prev.fixedReferences.map((r, i) => (i === index ? { ...r, ...patch } : r)) }
+        : prev,
+    );
+  }
+
+  function changeFieldType(index: number, type: TextField['type']) {
+    if (!draft) return;
+    const current = draft.inputSchema.textFields[index];
+    if (!current) return;
+    const options =
+      type === 'select'
+        ? current.options && current.options.length > 0
+          ? current.options
+          : [
+              { value: '', label: '' },
+              { value: '', label: '' },
+            ]
+        : undefined;
+    // A text field keeps its old options in the draft (harmless: only a select writes them).
+    patchTextField(index, { type, ...(options ? { options } : {}), ...(type === 'select' ? { multiline: false } : {}) });
+  }
+
+  function patchOption(fieldIndex: number, optionIndex: number, patch: Partial<{ value: string; label: string }>) {
+    if (!draft) return;
+    const options = (draft.inputSchema.textFields[fieldIndex]?.options ?? []).map((o, i) =>
+      i === optionIndex ? { ...o, ...patch } : o,
+    );
+    updateInputSchema({
+      textFields: draft.inputSchema.textFields.map((f, i) => (i === fieldIndex ? { ...f, options } : f)),
+    });
+  }
+
+  function addOption(fieldIndex: number) {
+    if (!draft) return;
+    const field = draft.inputSchema.textFields[fieldIndex];
+    if (!field) return;
+    updateInputSchema({
+      textFields: draft.inputSchema.textFields.map((f, i) =>
+        i === fieldIndex ? { ...f, options: [...(field.options ?? []), { value: '', label: '' }] } : f,
+      ),
+    });
+  }
+
+  function removeOption(fieldIndex: number, optionIndex: number) {
+    if (!draft) return;
+    updateInputSchema({
+      textFields: draft.inputSchema.textFields.map((f, i) =>
+        i === fieldIndex ? { ...f, options: (f.options ?? []).filter((_, j) => j !== optionIndex) } : f,
+      ),
     });
   }
 
@@ -497,6 +562,17 @@ export function TemplateEditor({ slug, onDeleted }: { slug: string; onDeleted?: 
                                 onChange={(placeholder) => patchTextField(index, { placeholder: placeholder || undefined })}
                               />
                             </AdminField>
+                            <AdminField label="Loại ô" htmlFor={`tf-type-${index}`}>
+                              <AdminSelect
+                                id={`tf-type-${index}`}
+                                value={field.type}
+                                options={[
+                                  { value: 'text', label: 'Ô chữ' },
+                                  { value: 'select', label: 'Ô chọn' },
+                                ]}
+                                onChange={(value) => changeFieldType(index, value as TextField['type'])}
+                              />
+                            </AdminField>
                             <AdminField label="Độ dài tối đa" htmlFor={`tf-max-${index}`} error={issueFor(`${path}.maxLength`)}>
                               <AdminTextInput
                                 id={`tf-max-${index}`}
@@ -507,6 +583,46 @@ export function TemplateEditor({ slug, onDeleted }: { slug: string; onDeleted?: 
                               />
                             </AdminField>
                           </div>
+                          {field.type === 'select' && (
+                            <div className="mt-3 space-y-2" role="group" aria-label={`Lựa chọn của ${field.label || field.key}`}>
+                              <p className="text-small font-medium text-muted">
+                                Lựa chọn ({SELECT_MIN_OPTIONS}–{SELECT_MAX_OPTIONS}) — khách chọn 1; agent nhận “giá trị”
+                              </p>
+                              {(field.options ?? []).map((option, optionIndex) => (
+                                <div key={optionIndex} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                                  <AdminTextInput
+                                    aria-label={`Nhãn lựa chọn ${optionIndex + 1}`}
+                                    placeholder="Nhãn khách thấy"
+                                    value={option.label}
+                                    maxLength={80}
+                                    onChange={(label) => patchOption(index, optionIndex, { label })}
+                                  />
+                                  <AdminTextInput
+                                    aria-label={`Giá trị lựa chọn ${optionIndex + 1}`}
+                                    placeholder="Giá trị gửi cho agent"
+                                    value={option.value}
+                                    maxLength={field.maxLength}
+                                    onChange={(value) => patchOption(index, optionIndex, { value })}
+                                  />
+                                  <Button variant="ghost" onClick={() => removeOption(index, optionIndex)}>
+                                    Xoá
+                                  </Button>
+                                </div>
+                              ))}
+                              {issueFor(`${path}.options`) && (
+                                <p role="alert" className="text-small text-danger">
+                                  {issueFor(`${path}.options`)}
+                                </p>
+                              )}
+                              <Button
+                                variant="secondary"
+                                disabled={(field.options ?? []).length >= SELECT_MAX_OPTIONS}
+                                onClick={() => addOption(index)}
+                              >
+                                Thêm lựa chọn
+                              </Button>
+                            </div>
+                          )}
                           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                             <div className="flex flex-wrap items-center gap-4">
                               <AdminCheckbox
@@ -514,11 +630,13 @@ export function TemplateEditor({ slug, onDeleted }: { slug: string; onDeleted?: 
                                 checked={field.required}
                                 onChange={(required) => patchTextField(index, { required })}
                               />
-                              <AdminCheckbox
-                                label="Nhiều dòng"
-                                checked={field.multiline}
-                                onChange={(multiline) => patchTextField(index, { multiline })}
-                              />
+                              {field.type !== 'select' && (
+                                <AdminCheckbox
+                                  label="Nhiều dòng"
+                                  checked={field.multiline}
+                                  onChange={(multiline) => patchTextField(index, { multiline })}
+                                />
+                              )}
                             </div>
                             <Button
                               variant="ghost"
@@ -579,7 +697,7 @@ export function TemplateEditor({ slug, onDeleted }: { slug: string; onDeleted?: 
               <section aria-label="Ô ảnh">
                 <h3 className="mb-2 text-body font-semibold text-text">Ô ảnh</h3>
                 {draft.inputSchema.imageSlots.length === 0 ? (
-                  <p className="text-small text-danger">Cần ít nhất 1 ô ảnh.</p>
+                  <p className="text-small text-muted">Chưa có ô ảnh khách (mẫu chỉ dùng ảnh cố định).</p>
                 ) : (
                   <ul className="space-y-3">
                     {draft.inputSchema.imageSlots.map((slot, index) => {
@@ -696,6 +814,20 @@ export function TemplateEditor({ slug, onDeleted }: { slug: string; onDeleted?: 
                 </div>
               </section>
             </div>
+          </Card>
+
+          <Card>
+            <TemplateFixedReferences
+              slug={slug}
+              refs={draft.fixedReferences}
+              usedKeys={[
+                ...draft.inputSchema.textFields.map((f) => f.key),
+                ...draft.inputSchema.imageSlots.map((s) => s.key),
+              ]}
+              issueFor={issueFor}
+              onPatch={patchFixedReference}
+              onStored={onFixedStored}
+            />
           </Card>
 
           <Card>

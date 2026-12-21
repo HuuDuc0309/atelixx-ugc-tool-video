@@ -63,13 +63,17 @@ Khi `ctx.project.debug === true` (lượt chạy thử admin), agent-service ph�
 ## User prompt (build từ ctx)
 
 ```
+Hôm nay: <YYYY-MM-DD> (Asia/Ho_Chi_Minh)                     # v7: agent-service tính (UTC+7), để skill chạy --date
 Template: <template.name> (<slug>)
 Model video: <provider>/<model>, <durationSec>s, <aspectRatio>
+Giới hạn: prompt tối đa <N> ký tự (cả phần Negative prompt); tối đa <M> ảnh tham chiếu (ảnh khách + ảnh cố định)   # v7, chỉ khi ctx.videoLimits != null
 Thông tin khách:
-- <label>: <value>   (mỗi textField)
+- <label>: <value>   (mỗi textField; ô select: "<option.label> (<value>)")
 Ghi chú thêm của khách: <note | "(không có)">
 Ảnh tham chiếu:
 - <imageId> — <slotLabel> (<slot>)
+Ảnh cố định của template (luôn dùng được; thứ tự id trong referenceImageIds = Image 1..N gửi cho model):   # v7, chỉ khi có
+- fixed:<key> — <role> (<label>)
 Hướng dẫn template:
 <instructions>
 Quy tắc:
@@ -87,8 +91,8 @@ Quy tắc:
 ### `generate_video`
 - Input (zod):
   ```ts
-  { prompt: z.string().min(1).max(MAX_PROMPT_CHARS),
-    referenceImageIds: z.array(z.string()).min(1).max(MAX_REF_IMAGES),
+  { prompt: z.string().min(1).max(MAX_PROMPT_CHARS),            // v7: trần toàn cục 25 000; api kiểm tiếp theo model (prompt.maxChars ?? 20 000)
+    referenceImageIds: z.array(z.string()).min(1).max(MAX_REF_IMAGES),   // v7: id ảnh khách và/hoặc 'fixed:<key>'; thứ tự = Image 1..N gửi model; không trùng
     durationSec: z.number().int().optional(),
     aspectRatio: z.enum(['9:16','16:9']).optional() }
   ```
@@ -99,14 +103,15 @@ Quy tắc:
   4. `succeeded` → trả `{ ok: true, videoUrl, durationSec }`; `failed` → `{ error }`; quá thời gian → `{ error: { code: 'TIMEOUT' } }`.
 - Output luôn là JSON text; tool **không throw**.
 - Gọi lần 2 trong cùng run → api trả `409 GENERATION_EXISTS` → tool trả lỗi.
+- **Ngoại lệ v7:** nếu `POST /internal/media/jobs` trả `INVALID_PARAMS` (vd prompt vượt giới hạn model — message nêu số ký tự hiện tại và giới hạn; id ảnh sai) thì chưa tạo job/chưa trừ credit → tool cho agent sửa và gọi lại, tối đa `MAX_INVALID_PARAMS_ATTEMPTS = 3` lần gọi trong 1 run; lỗi khác (402, 429, provider…) vẫn không gọi lại. `status prompt/done` chỉ phát ở lần đầu.
 
 ## Luật SYSTEM_PROMPT (nội dung tối thiểu, viết trong `src/prompts.ts`)
 
 1. Bạn là engine viết **master prompt** cho model video theo đúng template. Không trò chuyện lan man.
 2. Đọc kỹ hướng dẫn template + quy tắc. Không tự thêm format ngoài template.
-3. Viết **đúng 1** master prompt theo ngôn ngữ/cấu trúc template yêu cầu; không vượt `MAX_PROMPT_CHARS`.
-4. Chọn ảnh tham chiếu phù hợp từ danh sách (theo slot), dùng đúng id.
+3. Viết **đúng 1** master prompt theo ngôn ngữ/cấu trúc template yêu cầu; không vượt giới hạn "Giới hạn" trong user prompt (trần `MAX_PROMPT_CHARS`). Prompt là **một chuỗi**: phần "Negative prompt:" (nếu template yêu cầu) nối vào cùng chuỗi, không có tham số phủ định riêng.
+4. Chọn ảnh tham chiếu phù hợp từ danh sách ảnh khách **và ảnh cố định `fixed:<key>`** (theo role), dùng đúng id, mỗi id một lần, đúng thứ tự "Image N" trong prompt.
 5. Gọi `generate_video` **đúng 1 lần**. Không bịa kết quả.
 6. Kết thúc bằng 1–2 câu tiếng Việt cho khách (vd "Video của bạn đã sẵn sàng."). Không lộ prompt, tên model, đường dẫn file.
-7. Nếu tool trả lỗi: thông báo ngắn gọn bằng tiếng Việt theo `error.message` rồi dừng.
+7. Nếu tool trả lỗi: thông báo ngắn gọn bằng tiếng Việt theo `error.message` rồi dừng. Ngoại lệ: lỗi "prompt quá dài" → rút gọn prompt dưới giới hạn và gọi lại.
 8. Trước khi viết prompt, gọi `POST /internal/events status {step:'prompt', state:'running'}` — **do code wrapper làm** khi bắt đầu query, không phải model.

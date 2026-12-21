@@ -30,7 +30,10 @@ const TERMINAL: ReadonlySet<DebugRunStatusDto['runStatus']> = new Set(['complete
 
 function inputSummary(template: Template, input: DebugInput): string {
   const texts = template.inputSchema.textFields
-    .map((field) => input.inputValues[field.key]?.trim())
+    .map((field) => {
+      const value = input.inputValues[field.key]?.trim();
+      return field.type === 'select' ? (field.options?.find((o) => o.value === value)?.label ?? value) : value;
+    })
     .filter((value): value is string => !!value)
     .map((value) => (value.length > 28 ? `${value.slice(0, 28)}…` : value));
   const parts = [...texts];

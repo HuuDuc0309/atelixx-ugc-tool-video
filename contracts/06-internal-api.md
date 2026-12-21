@@ -20,6 +20,10 @@ type ProjectContextDto = {
   instructions: string;                                  // nội dung instructions.md
   rules: { name: string; content: string }[];            // nội dung các rule template khai báo
   referenceImages: { id: string; slot: string; slotLabel: string; mime: string }[];
+  // v7 (T-917): ảnh cố định của template — id dùng nguyên văn trong generate_video.referenceImageIds
+  fixedReferences: { id: string /* 'fixed:<key>' */; key: string; label: string; role: string; mime: string }[];  // default []
+  // v7: giới hạn của model video của template; null khi không tra được model
+  videoLimits: { maxPromptChars: number /* effectivePromptMaxChars */; maxRefImages: number /* effectiveMaxRefImages */ } | null;
   agentModel: string;                                    // đã resolve theo thứ tự ở 01-template.md
   agentConfig: AgentConfig;
 };
@@ -52,15 +56,15 @@ Body:
 type CreateMediaJobReq = {
   runId: string; projectId: string; kind: 'video';
   params: {
-    prompt: string;                    // master prompt, 1..MAX_PROMPT_CHARS
-    referenceImageIds: string[];       // 1..min(MAX_REF_IMAGES, model.maxRefImages), phải thuộc project
+    prompt: string;                    // master prompt, 1..MAX_PROMPT_CHARS (25 000) rồi ≤ giới hạn của model (v7): prompt.maxChars ?? 20 000
+    referenceImageIds: string[];       // 1..min(MAX_REF_IMAGES, model.maxRefImages); mỗi id là ảnh của project HOẶC `fixed:<key>` của template (v7); không trùng; THỨ TỰ = Image 1..N gửi cho model
     durationSec?: number;              // mặc định template.video.params.durationSec
     aspectRatio?: '9:16' | '16:9';     // mặc định template
   };
   stub?: boolean;                      // v5 (T-911): chỉ có tác dụng khi project debug
 };
 ```
-Thứ tự kiểm tra: token → schema (`400`) → run `running` & khớp project (`409 RUN_NOT_ACTIVE`) → ảnh thuộc project (`400`) → giới hạn model (`400`) → rate limit (`429`) → reserve credit (`402`) → insert generation (`409 GENERATION_EXISTS`) → enqueue `media.video` → event `status {step:'video', state:'running'}`.
+Thứ tự kiểm tra: token → schema (`400`) → run `running` & khớp project (`409 RUN_NOT_ACTIVE`) → id không trùng + ảnh thuộc project / `fixed:<key>` có trong template và file còn tồn tại (`400`) → độ dài prompt so với model (`400`, message tiếng Việt nêu số ký tự hiện tại + giới hạn để agent rút gọn) → giới hạn model: duration/aspect/resolution/số ảnh (`400`) → rate limit (`429`) → reserve credit (`402`) → insert generation (`409 GENERATION_EXISTS`) → enqueue `media.video` → event `status {step:'video', state:'running'}`.
 
 202:
 ```ts

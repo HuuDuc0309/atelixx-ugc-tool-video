@@ -1,9 +1,13 @@
 import { randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ERROR_MESSAGES, type Generation, type Project, type RunEvent, type RunEventDoc } from '@ugc/core';
 import { FakeVideoProvider, TeinVideoProvider, type FakeMode } from '@ugc/providers';
 import { UnrecoverableError } from 'bullmq';
+import { createWorkspace } from '../workspace/index.js';
 import { runMediaVideoJob, type Deps } from './media-video.js';
 
 function fixture(mode: FakeMode = 'success', failTimes?: number) {
@@ -113,6 +117,82 @@ describe('runMediaVideoJob (offline)', () => {
       generationId: f.generation._id, videoUrl: `/api/projects/${f.project._id}/video`, durationSec: 2,
     } });
     expect(f.order).toEqual(['stored', 'succeeded', 'finalize', 'insert:status', 'publish:status', 'insert:artifact.created', 'publish:artifact.created']);
+  });
+
+  // --- T-917: template fixed reference images come from the work_space, not MinIO ---
+  it('loads fixed:<key> images from the work_space and keeps the id order given to the model', async () => {
+    const f = fixture();
+    f.generation.referenceImageIds = ['fixed:size', 'second', 'fixed:style', 'first'];
+    const readFixedReference = vi.fn(async (slug: string, key: string) => ({
+      mime: 'image/jpeg', data: Buffer.from(`fixed:${slug}/${key}`),
+    }));
+    await runMediaVideoJob(f.job, { ...f.deps, readFixedReference });
+    expect(f.generation.status).toBe('succeeded');
+    const sent = f.generate.mock.calls[0]![0].referenceImages;
+    expect(sent.map((image) => image.id)).toEqual(['fixed:size', 'second', 'fixed:style', 'first']);
+    expect(sent[0]).toMatchObject({ mime: 'image/jpeg' });
+    expect(sent[0]!.data.toString()).toBe('fixed:counter-promo/size');
+    expect(sent[1]!.data.toString()).toContain('/second.png');
+    expect(sent[2]!.data.toString()).toBe('fixed:counter-promo/style');
+    expect(readFixedReference).toHaveBeenCalledWith('counter-promo', 'size');
+    // fixed images never touch MinIO
+    expect(f.deps.storage.getObject).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads a fixed-only template image from a real work_space folder (no customer image at all)', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'ugc-fixed-worker-'));
+    try {
+      const dir = join(root, 'templates', 'counter-promo');
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, 'template.json'), JSON.stringify({
+        slug: 'counter-promo', name: 'Fixed only',
+        inputSchema: { textFields: [], imageSlots: [] },
+        fixedReferences: [
+          { key: 'size', file: 'ref-size.jpg', label: 'Cỡ hộp', role: 'size reference' },
+          { key: 'look', file: 'ref-look.png', label: 'Phong cách', role: 'look reference' },
+        ],
+        video: { provider: 'gemini', model: 'gemini-omni-1.1-flash', params: { durationSec: 8 } },
+      }));
+      await writeFile(join(dir, 'ref-size.jpg'), Buffer.from('SIZE-BYTES'));
+      await writeFile(join(dir, 'ref-look.png'), Buffer.from('LOOK-BYTES'));
+      const workspace = createWorkspace(root);
+
+      const f = fixture();
+      f.project.referenceImages = [];
+      f.generation.referenceImageIds = ['fixed:look', 'fixed:size'];
+      await runMediaVideoJob(f.job, { ...f.deps, readFixedReference: (slug, key) => workspace.readFixedReference(slug, key) });
+      expect(f.generation.status).toBe('succeeded');
+      const sent = f.generate.mock.calls[0]![0].referenceImages;
+      expect(sent.map((image) => [image.id, image.mime, image.data.toString()])).toEqual([
+        ['fixed:look', 'image/png', 'LOOK-BYTES'],
+        ['fixed:size', 'image/jpeg', 'SIZE-BYTES'],
+      ]);
+      expect(f.deps.storage.getObject).not.toHaveBeenCalled();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('fails INVALID_PARAMS with a refund, and no provider call, when a fixed image cannot be read', async () => {
+    const f = fixture();
+    f.generation.referenceImageIds = ['fixed:size', 'first'];
+    const readFixedReference = vi.fn(async () => { throw new Error('file "ref-size.jpg" is missing'); });
+    await expect(runMediaVideoJob(f.job, { ...f.deps, readFixedReference })).rejects.toBeInstanceOf(UnrecoverableError);
+    expect(f.provider.calls).toBe(0);
+    expect(f.generation).toMatchObject({ status: 'failed', error: { code: 'INVALID_PARAMS' } });
+    expect(f.deps.credit.refund).toHaveBeenCalledWith(800, expect.objectContaining({ generationId: f.generation._id }));
+    expect(f.deps.logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ err: expect.objectContaining({ message: expect.stringContaining('fixed:size') }) }),
+      expect.any(String),
+    );
+  });
+
+  it('fails INVALID_PARAMS when the worker was wired without fixed image support', async () => {
+    const f = fixture();
+    f.generation.referenceImageIds = ['fixed:size'];
+    await expect(runMediaVideoJob(f.job, f.deps)).rejects.toBeInstanceOf(UnrecoverableError);
+    expect(f.provider.calls).toBe(0);
+    expect(f.generation.error?.code).toBe('INVALID_PARAMS');
   });
 
   it('requeues retryable failure without refund, then succeeds on attempt two', async () => {

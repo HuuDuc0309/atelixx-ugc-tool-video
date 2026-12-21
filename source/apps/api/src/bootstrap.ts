@@ -83,10 +83,13 @@ export async function bootstrap(
     agentRun: new Queue<AgentRunJob>(QUEUE_AGENT_RUN, { connection }),
     mediaVideo: new Queue<MediaVideoJob>(QUEUE_MEDIA_VIDEO, { connection }),
   };
+  const workspace = createWorkspace(config.WORK_SPACE_DIR);
   const worker = createMediaVideoWorker(
     {
       repos: createMediaVideoRepos(repos),
       storage,
+      // T-917: template fixed reference images live in the work_space (api mounts it rw).
+      readFixedReference: (templateSlug, key) => workspace.readFixedReference(templateSlug, key),
       getVideoProvider,
       probe: probeVideo,
       credit: createCreditService(repos.credit),
@@ -134,7 +137,7 @@ export async function bootstrap(
     redis,
     storage,
     repos,
-    workspace: createWorkspace(config.WORK_SPACE_DIR),
+    workspace,
     queues,
   };
   const server = createServer(ctx);

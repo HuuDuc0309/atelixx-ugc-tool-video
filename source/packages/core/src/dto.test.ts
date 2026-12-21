@@ -185,9 +185,13 @@ describe('internal request schemas', () => {
     const bad = (params: object) =>
       CreateMediaJobReqSchema.safeParse({ ...validJob, params: { ...validJob.params, ...params } });
     expect(bad({ prompt: '' }).success).toBe(false);
-    expect(bad({ prompt: 'x'.repeat(4001) }).success).toBe(false);
+    expect(bad({ prompt: 'x'.repeat(10_000) }).success).toBe(true);
+    expect(bad({ prompt: 'x'.repeat(25_001) }).success).toBe(false);
     expect(bad({ referenceImageIds: [] }).success).toBe(false);
-    expect(bad({ referenceImageIds: ['1', '2', '3', '4', '5', '6', '7'] }).success).toBe(false);
+    expect(bad({ referenceImageIds: ['1', '2', '3', '4', '5', '6', '7'] }).success).toBe(true);
+    expect(
+      bad({ referenceImageIds: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11'] }).success,
+    ).toBe(false);
     expect(bad({ aspectRatio: '1:1' }).success).toBe(false);
     expect(bad({ durationSec: 2.5 }).success).toBe(false);
     expect(CreateMediaJobReqSchema.safeParse({ ...validJob, kind: 'image' }).success).toBe(false);
@@ -290,5 +294,65 @@ describe('DebugEventDtoSchema (T-913)', () => {
       expect(DebugEventDtoSchema.safeParse({ ...row, kind, output: 'x' }).success).toBe(true);
     }
     expect(DebugEventDtoSchema.safeParse({ ...row, output: 'x'.repeat(65_537) }).success).toBe(false);
+  });
+});
+
+describe('validateSubmission: select + image budget (T-917)', () => {
+  const schema = TemplateSchema.parse({
+    slug: 'sel',
+    name: 'x',
+    inputSchema: {
+      textFields: [
+        {
+          key: 'style',
+          label: 'Phong cách',
+          type: 'select',
+          required: true,
+          options: [
+            { value: 'warm', label: 'Ấm áp' },
+            { value: 'fun', label: 'Vui nhộn' },
+          ],
+        },
+        {
+          key: 'tone',
+          label: 'Giọng',
+          type: 'select',
+          options: [
+            { value: 'a', label: 'A' },
+            { value: 'b', label: 'B' },
+          ],
+        },
+      ],
+      imageSlots: [{ key: 'product', label: 'Ảnh sản phẩm', min: 0, max: 4 }],
+    },
+    video: { provider: 'gemini', model: 'm', params: { durationSec: 8 } },
+  }).inputSchema;
+  const img = (slot = 'product') => ({ slot, mime: 'image/jpeg', size: 10 });
+
+  it('accepts a listed value and an empty optional select', () => {
+    expect(validateSubmission(schema, { inputValues: { style: 'warm' }, images: [] })).toEqual([]);
+    expect(validateSubmission(schema, { inputValues: { style: 'fun', tone: '' }, images: [] })).toEqual([]);
+  });
+
+  it('asks to choose when a required select is empty', () => {
+    const issues = validateSubmission(schema, { inputValues: {}, images: [] });
+    expect(issues).toEqual([{ field: 'inputValues.style', message: 'Vui lòng chọn "Phong cách".' }]);
+  });
+
+  it('rejects a value that is not an option', () => {
+    const issues = validateSubmission(schema, { inputValues: { style: 'warm', tone: 'zzz' }, images: [] });
+    expect(issues.map((i) => i.field)).toEqual(['inputValues.tone']);
+    expect(issues[0]!.message).toContain('không hợp lệ');
+  });
+
+  it('customer images + fixed images must fit the model budget', () => {
+    const images = [img(), img(), img()];
+    const base = { inputValues: { style: 'warm' }, images };
+    expect(validateSubmission(schema, base)).toEqual([]);
+    expect(validateSubmission(schema, base, { fixedCount: 2, maxImages: 6 })).toEqual([]);
+    const over = validateSubmission(schema, base, { fixedCount: 4, maxImages: 6 });
+    expect(over).toEqual([{ field: 'images', message: 'Tối đa 2 ảnh.' }]);
+    const none = validateSubmission(schema, base, { fixedCount: 6, maxImages: 6 });
+    expect(none[0]?.message).toBe('Mẫu này không nhận thêm ảnh.');
   });
 });

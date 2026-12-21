@@ -58,7 +58,7 @@ const RUNNING_SNAPSHOT: GetProjectRes = {
     previewUrl: null,
     previewDurationSec: null,
     inputSchema: {
-      textFields: [{ key: 'storeName', label: 'Tên cửa hàng', required: true, maxLength: 60, multiline: false }],
+      textFields: [{ key: 'storeName', label: 'Tên cửa hàng', type: 'text', required: true, maxLength: 60, multiline: false }],
       imageSlots: [{ key: 'product', label: 'Hộp sữa', min: 1, max: 2 }],
     },
   },

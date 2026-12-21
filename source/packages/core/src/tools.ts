@@ -14,6 +14,11 @@ export type GetProjectContextInput = z.infer<typeof GetProjectContextInputSchema
 // --- generate_video ---
 export const GenerateVideoToolInputShape = {
   prompt: z.string().min(1).max(MAX_PROMPT_CHARS),
+  /**
+   * Customer image ids and/or `fixed:<key>` template images. The ORDER is the order the model
+   * receives them (Image 1..N). ≥ 1 after merging: a template made only of fixed images passes
+   * its `fixed:*` ids here.
+   */
   referenceImageIds: z.array(z.string()).min(1).max(MAX_REF_IMAGES),
   durationSec: z.number().int().optional(),
   aspectRatio: AspectRatioSchema.optional(),

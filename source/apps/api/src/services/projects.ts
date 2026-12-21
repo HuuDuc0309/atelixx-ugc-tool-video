@@ -22,6 +22,7 @@ import {
   MIME_TO_EXT,
   PROJECT_DEBUG_NOTE,
   ProjectSchema,
+  effectiveMaxRefImages,
   SubmitProjectReqSchema,
   toPublicTemplateDto,
   validateSubmission,
@@ -41,6 +42,7 @@ import {
   type Template,
 } from '@ugc/core';
 import { newId, type Repositories } from '@ugc/db';
+import type { VideoModelListItem } from '@ugc/providers';
 import { keys, type EmitInput, type Storage } from '@ugc/shared';
 import type { Workspace } from '../workspace/index.js';
 
@@ -62,6 +64,11 @@ export type ProjectsServiceDeps = {
   repos: Repositories;
   storage: Pick<Storage, 'putObject' | 'getObject' | 'statObject' | 'getRange'>;
   workspace: Workspace;
+  /**
+   * `@ugc/providers.listVideoModels`: submit checks customer + fixed images against the template
+   * model's budget (T-917). Without it the global `MAX_REF_IMAGES` is used.
+   */
+  listVideoModels?: () => VideoModelListItem[];
   /** Producer for `agent.run` (jobId = runId). */
   enqueueAgentRun: (job: AgentRunJob) => Promise<void>;
   /** `@ugc/shared` emitEvent bound to the app's Mongo + Redis. */
@@ -499,15 +506,25 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
     const template = await workspace.getTemplate(project.templateSlug);
     const { inputValues, note } = parseSubmitFields(submission);
 
-    const issues = validateSubmission(template.inputSchema, {
-      inputValues,
-      note,
-      images: submission.images.map((img) => ({
-        slot: img.slot,
-        mime: img.mime,
-        size: img.data.length,
-      })),
-    });
+    const modelInfo = deps
+      .listVideoModels?.()
+      .find((m) => m.provider === template.video.provider && m.model === template.video.model);
+    const issues = validateSubmission(
+      template.inputSchema,
+      {
+        inputValues,
+        note,
+        images: submission.images.map((img) => ({
+          slot: img.slot,
+          mime: img.mime,
+          size: img.data.length,
+        })),
+      },
+      {
+        fixedCount: template.fixedReferences.length,
+        ...(modelInfo ? { maxImages: effectiveMaxRefImages(modelInfo) } : {}),
+      },
+    );
     if (issues.length > 0) throw invalidParams(issues);
 
     // Upload before touching the project: a failed upload must leave it `draft`.

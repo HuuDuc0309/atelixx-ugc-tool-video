@@ -5,6 +5,7 @@
 // extends `Uint8Array`, so adapters can pass/return Buffers; @ugc/providers may specialise
 // the generics with `Buffer` (e.g. `GenerateVideoOutput<Buffer>`).
 import { z } from 'zod';
+import { DEFAULT_MODEL_PROMPT_CHARS, MAX_PROMPT_CHARS, MAX_REF_IMAGES } from './constants.js';
 import {
   AspectRatioSchema,
   VideoProviderIdSchema,
@@ -240,6 +241,26 @@ export function isDurationAllowed(durations: VideoDurations, durationSec: number
   if (!Number.isInteger(durationSec)) return false;
   if (Array.isArray(durations)) return durations.includes(durationSec);
   return durationSec >= durations.min && durationSec <= durations.max;
+}
+
+/**
+ * Master prompt limit (characters) of a model: its documented `prompt.maxChars`, or
+ * {@link DEFAULT_MODEL_PROMPT_CHARS} when undocumented, never above the global {@link MAX_PROMPT_CHARS}.
+ */
+export function effectivePromptMaxChars(model: Pick<VideoModelInfo, 'prompt'>): number {
+  return Math.min(MAX_PROMPT_CHARS, model.prompt.maxChars ?? DEFAULT_MODEL_PROMPT_CHARS);
+}
+
+/**
+ * Most reference images (customer + template fixed) one video of this model may carry:
+ * the app limit `maxRefImages`, the documented `inputs.images.maxCount` when stricter, and the
+ * global {@link MAX_REF_IMAGES}.
+ */
+export function effectiveMaxRefImages(
+  model: Pick<VideoModelInfo, 'maxRefImages' | 'inputs'>,
+): number {
+  const documented = model.inputs.images.maxCount;
+  return Math.min(MAX_REF_IMAGES, model.maxRefImages, documented ?? Number.POSITIVE_INFINITY);
 }
 
 /**

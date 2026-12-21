@@ -23,6 +23,7 @@ const ctx: ProjectContextDto = {
     enabled: true,
     order: 0,
     inputSchema: { textFields: [], imageSlots: [{ key: 'product', label: 'Ảnh', min: 0, max: 1 }] },
+    fixedReferences: [],
     video: { provider: 'gemini', model: 'm', params: { durationSec: 8, aspectRatio: '9:16' } },
     agent: { model: null },
     instructionsFile: 'instructions.md',
@@ -32,6 +33,8 @@ const ctx: ProjectContextDto = {
   instructions: '',
   rules: [],
   referenceImages: [],
+  fixedReferences: [],
+  videoLimits: null,
   agentModel: 'chang-chanh',
   agentConfig: { defaultModel: 'chang-chanh', maxTurns: 20, extraSystemPrompt: '' },
 };

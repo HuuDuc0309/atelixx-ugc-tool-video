@@ -41,6 +41,8 @@ export function createAdminRoutes(ctx: ApiContext): FastifyPluginAsync {
     repos: ctx.repos,
     storage: ctx.storage,
     workspace: ctx.workspace,
+    // Per-model image budget for submit validation (T-917).
+    listVideoModels,
     enqueueAgentRun: async (job) => {
       await ctx.queues.agentRun.add('agent.run', job, {
         ...AGENT_RUN_JOB_OPTIONS,
@@ -56,6 +58,7 @@ export function createAdminRoutes(ctx: ApiContext): FastifyPluginAsync {
   const runs = createRunsService({
     repos: ctx.repos,
     workspace: ctx.workspace,
+    listVideoModels,
     emit: (input) => emitEvent({ repos: ctx.repos, redis: ctx.redis }, input) as Promise<RunEvent>,
     publish: (channel, payload) => publish(ctx.redis, channel, payload),
     logger: {

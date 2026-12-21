@@ -85,11 +85,13 @@ function harness(balance = 100) {
     SERVICE_TOKEN: 'test-token', WEB_ORIGIN: 'http://localhost:3000', RATE_VIDEO_PER_MIN: 100,
     VIDEO_PRICING: { 'gemini:gemini-omni-1.1-flash': { perSec: 1 } } as VideoPricing,
   };
+  // T-917: template fixed reference images exist unless a test makes statFile fail.
+  const statFile = vi.fn(async () => ({ path: 'x', size: 1, updatedAt: new Date() }));
   let count = 0;
   const incr = vi.fn(async () => ++count);
   const app = createServer({
     config, repos, logger, db, storage: {},
-    workspace: { getTemplate: vi.fn(async () => template) },
+    workspace: { getTemplate: vi.fn(async () => template), statFile, },
     redis: { incr, expire: vi.fn(async () => 1), ttl: vi.fn(async () => 30), publish },
     queues: { agentRun: { add: vi.fn() }, mediaVideo: { add } },
   } as unknown as ApiContext);
@@ -98,7 +100,7 @@ function harness(balance = 100) {
   const headers = { 'x-service-token': config.SERVICE_TOKEN };
   const post = (payload: unknown = body) => app.inject({ method: 'POST', url: '/internal/media/jobs', headers, payload: payload as object });
   const get = (id: string) => app.inject({ method: 'GET', url: `/internal/media/jobs/${id}`, headers });
-  return { app, post, get, body, state, run, project, template, config, add, publish, logger, incr, repos };
+  return { app, post, get, body, state, run, project, template, config, add, publish, logger, incr, repos, statFile };
 }
 const apps: ReturnType<typeof createServer>[] = [];
 afterEach(async () => { await Promise.all(apps.splice(0).map(app => app.close())); });
@@ -341,5 +343,101 @@ describe('internal media jobs', () => {
     expect((await h.post()).statusCode).toBe(500);
     expect(h.state.balance).toBe(92);
     expect(h.logger.error).toHaveBeenCalledWith(expect.objectContaining({ estimatedCost: 8 }), expect.stringContaining('compensation failed'));
+  });
+
+  // --- T-917: fixed reference images + per-model prompt limit ---------------------------------
+  const fixedRef = (key: string) => ({ key, file: `ref-${key}.jpg`, label: `Ảnh ${key}`, role: `role ${key}` });
+
+  it('accepts fixed:<key> ids mixed with customer images and stores them in the given order', async () => {
+    const h = harness();
+    h.template.fixedReferences = [fixedRef('size'), fixedRef('style')];
+    const customer = h.project.referenceImages[0]!.id;
+    const ids = ['fixed:style', customer, 'fixed:size'];
+    const res = await h.post({ ...h.body, params: { ...h.body.params, referenceImageIds: ids } });
+    expect(res.statusCode).toBe(202);
+    expect(h.state.generations[0]!.referenceImageIds).toEqual(ids);
+    expect(h.statFile).toHaveBeenCalledWith('templates/demo/ref-style.jpg');
+    expect(h.statFile).toHaveBeenCalledWith('templates/demo/ref-size.jpg');
+  });
+
+  it('a template with only fixed images runs without any customer image', async () => {
+    const h = harness();
+    h.template.inputSchema.imageSlots = [];
+    h.template.fixedReferences = [fixedRef('size')];
+    h.project.referenceImages = [];
+    const res = await h.post({ ...h.body, params: { ...h.body.params, referenceImageIds: ['fixed:size'] } });
+    expect(res.statusCode).toBe(202);
+  });
+
+  it('400 for a fixed id the template does not declare, before rate limit and credit', async () => {
+    const h = harness();
+    h.template.fixedReferences = [fixedRef('size')];
+    const res = await h.post({ ...h.body, params: { ...h.body.params, referenceImageIds: ['fixed:nope'] } });
+    expect(res.statusCode).toBe(400);
+    expect(JSON.stringify(res.json())).toContain('fixed:nope');
+    expect(h.incr).not.toHaveBeenCalled();
+    expect(h.state).toMatchObject({ balance: 100, generations: [], ledger: [] });
+  });
+
+  it('400 naming the image when the fixed file is gone from the template folder', async () => {
+    const h = harness();
+    h.template.fixedReferences = [fixedRef('size')];
+    h.statFile.mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' }));
+    const res = await h.post({ ...h.body, params: { ...h.body.params, referenceImageIds: ['fixed:size'] } });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.message).toContain('Ảnh size');
+    expect(h.state).toMatchObject({ balance: 100, generations: [], ledger: [] });
+  });
+
+  it('400 for a duplicated id (the order is the model Image 1..N)', async () => {
+    const h = harness();
+    h.template.fixedReferences = [fixedRef('size')];
+    const res = await h.post({ ...h.body, params: { ...h.body.params, referenceImageIds: ['fixed:size', 'fixed:size'] } });
+    expect(res.statusCode).toBe(400);
+    expect(h.state.generations).toHaveLength(0);
+  });
+
+  it('400 when customer + fixed images exceed the model limit (gemini: 6)', async () => {
+    const h = harness();
+    h.template.fixedReferences = Array.from({ length: 6 }, (_, i) => fixedRef(`r${i}`));
+    const ids = [h.project.referenceImages[0]!.id, ...h.template.fixedReferences.map(r => `fixed:${r.key}`)];
+    const res = await h.post({ ...h.body, params: { ...h.body.params, referenceImageIds: ids } });
+    expect(res.statusCode).toBe(400);
+    expect(JSON.stringify(res.json())).toContain('reference image count 7');
+    expect(h.incr).not.toHaveBeenCalled();
+  });
+
+  it('a ~10 000 character prompt passes for a model with no documented limit (default 20 000)', async () => {
+    const h = harness();
+    const prompt = 'x'.repeat(10_000);
+    const res = await h.post({ ...h.body, params: { ...h.body.params, prompt } });
+    expect(res.statusCode).toBe(202);
+    expect(h.state.generations[0]!.masterPrompt).toHaveLength(10_000);
+  });
+
+  it('rejects a prompt over the model limit with the numbers the agent needs to shorten it', async () => {
+    const h = harness();
+    const res = await h.post({ ...h.body, params: { ...h.body.params, prompt: 'x'.repeat(20_001) } });
+    expect(res.statusCode).toBe(400);
+    const error = res.json().error;
+    expect(error.code).toBe('INVALID_PARAMS');
+    expect(error.message).toContain('20001');
+    expect(error.message).toContain('20000');
+    expect(h.incr).not.toHaveBeenCalled();
+    expect(h.state).toMatchObject({ balance: 100, generations: [], ledger: [] });
+  });
+
+  it('applies the documented limit of the template model (MAGI-2: 15 000)', async () => {
+    const h = harness();
+    h.template.video = { provider: 'tein', model: 'magi-2', params: { durationSec: 8, aspectRatio: '9:16' } };
+    h.config.VIDEO_PRICING = { 'tein:magi-2': { perSec: 1 } } as VideoPricing;
+    const ok = await h.post({ ...h.body, params: { ...h.body.params, prompt: 'x'.repeat(15_000) } });
+    expect(ok.statusCode).toBe(202);
+    const h2 = harness();
+    h2.template.video = { provider: 'tein', model: 'magi-2', params: { durationSec: 8, aspectRatio: '9:16' } };
+    h2.config.VIDEO_PRICING = { 'tein:magi-2': { perSec: 1 } } as VideoPricing;
+    const bad = await h2.post({ ...h2.body, params: { ...h2.body.params, prompt: 'x'.repeat(15_001) } });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().error.message).toContain('15000');
   });
 });

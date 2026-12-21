@@ -3,8 +3,9 @@
 // testable with stub repositories, a stub rate limiter and stub provider helpers.
 //
 // Check order is part of the contract and is load-bearing for money:
-//   schema (400) → run running & matching project (409) → images belong to project (400) →
-//   model limits/pricing (400) → rate limit (429) → estimateCost → reserve + insert (402/409)
+//   schema (400) → run running & matching project (409) → images belong to project / template
+//   fixed images exist (400) → prompt length + model limits/pricing (400) → rate limit (429) →
+//   estimateCost → reserve + insert (402/409)
 //   → enqueue `media.video` → status video/running.
 // Nothing moves credit before the rate-limit gate. `repos.createGenerationWithReserve`
 // (contract 02) uses a guarded atomic debit and compensates insert failures. The combined
@@ -15,10 +16,13 @@ import {
   AppError,
   CreateMediaJobReqSchema,
   CreateMediaJobResSchema,
+  FIXED_REFERENCE_ID_PREFIX,
   GetMediaJobResSchema,
   IdSchema,
   MediaVideoJobSchema,
   checkVideoParams,
+  effectivePromptMaxChars,
+  parseFixedReferenceId,
   statusPayload,
   type CreateMediaJobReq,
   type CreateMediaJobRes,
@@ -34,7 +38,8 @@ import type { VideoRateLimiter } from './rate-limit.js';
 
 export type GenerationsServiceDeps = {
   repos: Pick<Repositories, 'projects' | 'runs' | 'generations' | 'credit' | 'createGenerationWithReserve'>;
-  workspace: Pick<Workspace, 'getTemplate'>;
+  /** `statFile` checks that a template's fixed reference image still exists (T-917). */
+  workspace: Pick<Workspace, 'getTemplate' | 'statFile'>;
   rateLimiter: VideoRateLimiter;
   /** `@ugc/providers.estimateCost` bound to the api config's VIDEO_PRICING (resolution optional). */
   estimateCost: (provider: string, model: string, durationSec: number, resolution?: string) => number;
@@ -95,17 +100,52 @@ export function createGenerationsService(deps: GenerationsServiceDeps): Generati
     // agent-service forwards `ctx.project.stub`; a non-debug project can never set it.
     const stub = (req.stub ?? false) && project.debug === true;
 
-    // --- reference images must belong to this project --------------------------------
-    const projectImageIds = new Set(project.referenceImages.map((image) => image.id));
-    const foreign = params.referenceImageIds.filter((id) => !projectImageIds.has(id));
-    if (foreign.length > 0) {
-      throw new AppError('INVALID_PARAMS', undefined, {
-        errors: [`referenceImageIds not in project ${req.projectId}: ${foreign.join(', ')}`],
-      });
+    // --- the order of referenceImageIds is the model's Image 1..N: no duplicates -----------
+    const duplicated = params.referenceImageIds.filter(
+      (id, index) => params.referenceImageIds.indexOf(id) !== index,
+    );
+    if (duplicated.length > 0) {
+      throw new AppError(
+        'INVALID_PARAMS',
+        `Mỗi ảnh chỉ được dùng một lần trong referenceImageIds (trùng: ${[...new Set(duplicated)].join(', ')}).`,
+        { errors: [`referenceImageIds has duplicates: ${[...new Set(duplicated)].join(', ')}`] },
+      );
     }
 
     // --- provider/model + limits come from the template (contract 01) ----------------
     const template = await workspace.getTemplate(project.templateSlug);
+
+    // --- reference images: customer images belong to this project, `fixed:<key>` ones to the
+    //     template (T-917). Nothing reads the bytes here — only existence is checked. ---------
+    const projectImageIds = new Set(project.referenceImages.map((image) => image.id));
+    const fixedByKey = new Map(template.fixedReferences.map((ref) => [ref.key, ref]));
+    const foreign: string[] = [];
+    for (const id of params.referenceImageIds) {
+      const fixedKey = parseFixedReferenceId(id);
+      if (fixedKey === null) {
+        if (id.startsWith(FIXED_REFERENCE_ID_PREFIX) || !projectImageIds.has(id)) foreign.push(id);
+        continue;
+      }
+      const fixed = fixedByKey.get(fixedKey);
+      if (!fixed) {
+        foreign.push(id);
+        continue;
+      }
+      try {
+        await workspace.statFile(`templates/${template.slug}/${fixed.file}`);
+      } catch (err) {
+        throw new AppError(
+          'INVALID_PARAMS',
+          `Ảnh cố định "${fixed.label}" của mẫu không còn trên hệ thống, nhờ admin kiểm tra lại mẫu.`,
+          { errors: [`fixed reference ${id}: file "${fixed.file}" is missing in template ${template.slug}`], cause: err },
+        );
+      }
+    }
+    if (foreign.length > 0) {
+      throw new AppError('INVALID_PARAMS', undefined, {
+        errors: [`referenceImageIds not in project ${req.projectId} or template fixedReferences: ${foreign.join(', ')}`],
+      });
+    }
     const { provider, model } = template.video;
     const durationSec = params.durationSec ?? template.video.params.durationSec;
     const aspectRatio = params.aspectRatio ?? template.video.params.aspectRatio;
@@ -117,6 +157,19 @@ export function createGenerationsService(deps: GenerationsServiceDeps): Generati
       throw new AppError('INVALID_PARAMS', MODEL_UNAVAILABLE, {
         errors: [`unknown video model ${provider}/${model} (template ${template.slug})`],
       });
+    }
+    // --- prompt length is a per-model limit (T-917); say the number so the agent can shorten it ---
+    const maxPromptChars = effectivePromptMaxChars(modelInfo);
+    if (params.prompt.length > maxPromptChars) {
+      throw new AppError(
+        'INVALID_PARAMS',
+        `Prompt dài ${params.prompt.length} ký tự, vượt giới hạn ${maxPromptChars} ký tự của model video. Hãy rút gọn prompt xuống dưới ${maxPromptChars} ký tự rồi gọi lại generate_video.`,
+        {
+          errors: [
+            `prompt is ${params.prompt.length} characters, over the ${maxPromptChars} limit of ${provider}/${model}`,
+          ],
+        },
+      );
     }
     const problems = checkVideoParams(modelInfo, {
       durationSec,

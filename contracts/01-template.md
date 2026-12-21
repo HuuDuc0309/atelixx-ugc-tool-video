@@ -9,6 +9,7 @@ source/apps/agent-service/work_space/
 │  ├─ template.json                  # bắt buộc
 │  ├─ instructions.md                # bắt buộc — hướng dẫn agent viết master prompt
 │  ├─ cover.jpg|png|webp             # tuỳ chọn — poster trên card (v4: giữ nguyên)
+│  ├─ ref-<key>.jpg|png|webp         # tuỳ chọn (v7) — ảnh cố định, khai báo trong `fixedReferences`
 │  └─ preview.mp4|webm               # tuỳ chọn (v4) — video mẫu phát khi hover/mở modal
 ├─ .claude/skills/<name>/SKILL.md    # skill agent nạp (settingSources: ['project'])
 ├─ rules/*.md                        # rule chung (nhãn, điều cấm…)
@@ -25,7 +26,12 @@ source/apps/agent-service/work_space/
 const TextFieldSchema = z.object({
   key: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/),
   label: z.string().min(1).max(80),          // tiếng Việt, hiện cho khách
-  placeholder: z.string().max(120).optional(),
+  type: z.enum(['text', 'select']).default('text'),   // v7: 'select' = khách chọn 1 trong `options`
+  options: z.array(z.object({
+    value: z.string().min(1).max(1000),      // gửi cho agent / lưu trong inputValues
+    label: z.string().min(1).max(80),        // tiếng Việt, hiện cho khách
+  })).max(12).optional(),                    // v7: bắt buộc cho select (2–12), value ≤ maxLength, không trùng
+  placeholder: z.string().max(120).optional(),   // select: chữ của lựa chọn rỗng ("Chọn…")
   required: z.boolean().default(false),
   maxLength: z.number().int().min(1).max(1000).default(200),
   multiline: z.boolean().default(false),
@@ -35,9 +41,17 @@ const ImageSlotSchema = z.object({
   key: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/),
   label: z.string().min(1).max(80),
   hint: z.string().max(200).optional(),       // vd "Chụp rõ mặt trước hộp sữa"
-  min: z.number().int().min(0).max(6),
-  max: z.number().int().min(1).max(6),
+  min: z.number().int().min(0).max(10),       // v7: trần = MAX_REF_IMAGES (10)
+  max: z.number().int().min(1).max(10),
 });                                            // refine: min <= max
+
+// v7 — ảnh cố định: gửi kèm cho model ở MỌI lần chạy, khách không thấy.
+const FixedReferenceSchema = z.object({
+  key: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/),     // id cho agent = `fixed:<key>`
+  file: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,98}\.(jpg|png|webp)$/i), // tên file trong thư mục template (không có "/")
+  label: z.string().min(1).max(80),          // tiếng Việt, chỉ Admin thấy
+  role: z.string().min(1).max(300),          // tiếng Anh, cho agent: vd "size reference: the 4-pack held in a real adult hand"
+});
 
 const TemplateSchema = z.object({
   slug: z.string().regex(/^[a-z0-9][a-z0-9-]{1,48}$/),
@@ -49,8 +63,9 @@ const TemplateSchema = z.object({
   order: z.number().int().default(0),         // sắp xếp hiển thị
   inputSchema: z.object({
     textFields: z.array(TextFieldSchema).max(10).default([]),
-    imageSlots: z.array(ImageSlotSchema).min(1).max(6),
+    imageSlots: z.array(ImageSlotSchema).max(10),   // v7: được rỗng (template chỉ có ảnh cố định)
   }),
+  fixedReferences: z.array(FixedReferenceSchema).max(10).default([]),   // v7
   video: z.object({
     provider: z.enum(VideoProviderId),
     model: z.string().min(1),
@@ -71,7 +86,9 @@ const TemplateSchema = z.object({
 ```
 
 **Refine khi lưu (api trả `422 TEMPLATE_INVALID`):**
-- `key` không trùng trong cùng template; tổng `imageSlots[].max` ≤ `MAX_REF_IMAGES`.
+- `key` không trùng trong cùng template (gộp `textFields` + `imageSlots` + `fixedReferences`); tổng `imageSlots[].max` + `fixedReferences.length` ≤ `MAX_REF_IMAGES` (10).
+- **v7 ô chọn:** `type: 'select'` cần `options` 2–12, `value` không trống/không trùng/≤ `maxLength`. Khi submit giá trị phải thuộc `options` (rỗng chỉ được khi không `required`).
+- **v7 ảnh:** mỗi `fixedReferences[].file` tồn tại trong thư mục template. Tổng ảnh tối đa (`imageSlots[].max` + ảnh cố định) ≤ `effectiveMaxRefImages(model)` = `min(MAX_REF_IMAGES, maxRefImages, inputs.images.maxCount)` và ≥ `model.minRefImages` (template chỉ có ảnh cố định vẫn hợp lệ nếu đủ). Khi submit: ảnh khách + ảnh cố định ≤ cùng giới hạn.
 - `video.provider/model` có trong catalog, `available=true`; `durationSec`, `aspectRatio` nằm trong giới hạn app của model (`10-video-provider.md`); `resolution` (nếu có) phải thuộc `output.resolutions` khi model khai báo danh sách đó (model `resolutions: null` thì không kiểm tra). Resolution quyết định giá credit (`VIDEO_PRICING.byResolution`). Model catalog-only vẫn hiện Admin nhưng không lưu được vào template chạy thật.
 - `instructionsFile` tồn tại; mọi `skills`/`rules` tồn tại.
 
@@ -79,8 +96,8 @@ const TemplateSchema = z.object({
 
 | Phần | Field | Trả ra màn khách? |
 |---|---|---|
-| Hiển thị | `slug`, `name`, `description`, `cover`, `preview`, `inputSchema` | ✅ (`PublicTemplateDto`) |
-| Nội bộ | `video`, `agent`, `instructionsFile`, `skills`, `rules`, `enabled`, `order` | ❌ chỉ Admin + agent |
+| Hiển thị | `slug`, `name`, `description`, `cover`, `preview`, `inputSchema` (gồm `type`/`options` của ô chọn) | ✅ (`PublicTemplateDto`) |
+| Nội bộ | `fixedReferences` (v7), `video`, `agent`, `instructionsFile`, `skills`, `rules`, `enabled`, `order` | ❌ chỉ Admin + agent |
 
 ```ts
 type PublicTemplateDto = {

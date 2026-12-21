@@ -4,16 +4,36 @@ import {
   AGENT_MAX_TURNS,
   ApiPaths,
   FIELD_KEY_REGEX,
+  FIXED_REFERENCE_ID_PREFIX,
   MAX_REF_IMAGES,
+  SELECT_MAX_OPTIONS,
+  SELECT_MIN_OPTIONS,
   SLUG_REGEX,
+  type ImageMime,
 } from './constants.js';
 import { AspectRatioSchema, VideoProviderIdSchema } from './enums.js';
-import { checkVideoParams, type VideoModelInfo } from './provider.js';
+import { checkVideoParams, effectiveMaxRefImages, type VideoModelInfo } from './provider.js';
+
+/** `text` (default, backward compatible) or `select` (T-917: pick one of `options`). */
+export const TextFieldTypeSchema = z.enum(['text', 'select']);
+export type TextFieldType = z.infer<typeof TextFieldTypeSchema>;
+
+/** One choice of a `select` field: `value` goes to `inputValues`/agent, `label` is what the customer sees. */
+export const SelectOptionSchema = z.object({
+  value: z.string().min(1).max(1000),
+  /** Vietnamese, shown to the customer. */
+  label: z.string().min(1).max(80),
+});
+export type SelectOption = z.infer<typeof SelectOptionSchema>;
 
 export const TextFieldSchema = z.object({
   key: z.string().regex(FIELD_KEY_REGEX),
   /** Vietnamese, shown to the customer. */
   label: z.string().min(1).max(80),
+  /** T-917: `select` renders a drop-down of `options`; missing = `text`. */
+  type: TextFieldTypeSchema.default('text'),
+  /** T-917: required for `select` (2–12 options, each value ≤ maxLength, values unique). */
+  options: z.array(SelectOptionSchema).max(SELECT_MAX_OPTIONS).optional(),
   placeholder: z.string().max(120).optional(),
   required: z.boolean().default(false),
   maxLength: z.number().int().min(1).max(1000).default(200),
@@ -21,23 +41,85 @@ export const TextFieldSchema = z.object({
 });
 export type TextField = z.infer<typeof TextFieldSchema>;
 
+/** Problems of a `select` field (empty = fine). Pure: shared by the template refine and the admin form. */
+export function selectFieldProblems(field: Pick<TextField, 'type' | 'options' | 'maxLength'>): string[] {
+  if (field.type !== 'select') return [];
+  const options = field.options ?? [];
+  const problems: string[] = [];
+  if (options.length < SELECT_MIN_OPTIONS || options.length > SELECT_MAX_OPTIONS) {
+    problems.push(`select needs ${SELECT_MIN_OPTIONS}-${SELECT_MAX_OPTIONS} options (got ${options.length})`);
+  }
+  const seen = new Set<string>();
+  for (const option of options) {
+    if (option.value.trim() === '') problems.push('select option value must not be blank');
+    if (option.value.length > field.maxLength) {
+      problems.push(`select option value "${option.value.slice(0, 20)}" is longer than maxLength ${field.maxLength}`);
+    }
+    if (seen.has(option.value)) problems.push(`duplicate select option value "${option.value.slice(0, 20)}"`);
+    seen.add(option.value);
+  }
+  return problems;
+}
+
 export const ImageSlotSchema = z
   .object({
     key: z.string().regex(FIELD_KEY_REGEX),
     label: z.string().min(1).max(80),
     /** e.g. "Chụp rõ mặt trước hộp sữa" */
     hint: z.string().max(200).optional(),
-    min: z.number().int().min(0).max(6),
-    max: z.number().int().min(1).max(6),
+    min: z.number().int().min(0).max(MAX_REF_IMAGES),
+    max: z.number().int().min(1).max(MAX_REF_IMAGES),
   })
   .refine((s) => s.min <= s.max, { message: 'min must be <= max', path: ['min'] });
 export type ImageSlot = z.infer<typeof ImageSlotSchema>;
 
 export const TemplateInputSchemaSchema = z.object({
   textFields: z.array(TextFieldSchema).max(10).default([]),
-  imageSlots: z.array(ImageSlotSchema).min(1).max(6),
+  /** T-917: may be empty (a template made only of `fixedReferences`). */
+  imageSlots: z.array(ImageSlotSchema).max(MAX_REF_IMAGES),
 });
 export type TemplateInputSchema = z.infer<typeof TemplateInputSchemaSchema>;
+
+/** File name of a fixed image: plain name (no folder) inside the template folder, jpg/png/webp. */
+const FIXED_REFERENCE_FILE_REGEX = /^[A-Za-z0-9][A-Za-z0-9._-]{0,98}\.(jpg|png|webp)$/i;
+
+/**
+ * Reference image shipped with the template (T-917), sent to the model on every run in addition
+ * to the customer's images. Never shown to the customer. The agent sees it as id `fixed:<key>`.
+ */
+export const FixedReferenceSchema = z.object({
+  key: z.string().regex(FIELD_KEY_REGEX),
+  /** Image file in the template folder (jpg/png/webp). */
+  file: z.string().regex(FIXED_REFERENCE_FILE_REGEX),
+  /** Vietnamese, admin only. */
+  label: z.string().min(1).max(80),
+  /** English, for the agent: what this image is for (e.g. "size reference: the 4-pack held in a real adult hand"). */
+  role: z.string().min(1).max(300),
+});
+export type FixedReference = z.infer<typeof FixedReferenceSchema>;
+
+/** `referenceImageIds` entry for a fixed reference: `fixed:<key>`. */
+export function fixedReferenceId(key: string): string {
+  return `${FIXED_REFERENCE_ID_PREFIX}${key}`;
+}
+
+/** Key of a `fixed:<key>` id, or null when `id` is a customer image id. */
+export function parseFixedReferenceId(id: string): string | null {
+  if (!id.startsWith(FIXED_REFERENCE_ID_PREFIX)) return null;
+  const key = id.slice(FIXED_REFERENCE_ID_PREFIX.length);
+  return FIELD_KEY_REGEX.test(key) ? key : null;
+}
+
+const FIXED_REFERENCE_MIME: Readonly<Record<string, ImageMime>> = {
+  jpg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+};
+
+/** Mime of a fixed reference file by extension (null when unsupported). */
+export function fixedReferenceMime(file: string): ImageMime | null {
+  return FIXED_REFERENCE_MIME[file.slice(file.lastIndexOf('.') + 1).toLowerCase()] ?? null;
+}
 
 export const TemplateVideoParamsSchema = z.object({
   durationSec: z.number().int().min(1).max(30),
@@ -80,6 +162,8 @@ export const TemplateBaseSchema = z.object({
   enabled: z.boolean().default(true),
   order: z.number().int().default(0),
   inputSchema: TemplateInputSchemaSchema,
+  /** T-917: images shipped with the template, offered to the agent as `fixed:<key>` (position in the prompt = the agent's order). */
+  fixedReferences: z.array(FixedReferenceSchema).max(MAX_REF_IMAGES).default([]),
   video: TemplateVideoSchema,
   agent: TemplateAgentSchema.default({ model: null }),
   instructionsFile: z.string().default('instructions.md'),
@@ -91,8 +175,9 @@ export const TemplateBaseSchema = z.object({
 
 /**
  * template.json. Includes the I/O-free refines from contract 01:
- * - keys unique within the template (across textFields + imageSlots)
- * - sum(imageSlots[].max) <= MAX_REF_IMAGES
+ * - keys unique within the template (across textFields + imageSlots + fixedReferences)
+ * - select fields have 2–12 unique options whose values fit maxLength
+ * - sum(imageSlots[].max) + fixedReferences.length <= MAX_REF_IMAGES
  * Model-limit checks need the adapter list → use `validateTemplateAgainstModels`.
  * File-existence checks (instructionsFile, skills, rules) are done by api.
  */
@@ -107,16 +192,25 @@ export const TemplateSchema = TemplateBaseSchema.superRefine((t, ctx) => {
       key: s.key,
       path: ['inputSchema', 'imageSlots', i, 'key'],
     })),
+    ...t.fixedReferences.map((r, i) => ({
+      key: r.key,
+      path: ['fixedReferences', i, 'key'],
+    })),
   ];
   for (const { key, path } of keys) {
     if (seen.has(key)) ctx.addIssue({ code: 'custom', message: `duplicate key "${key}"`, path });
     seen.add(key);
   }
-  const totalMax = t.inputSchema.imageSlots.reduce((sum, s) => sum + s.max, 0);
+  t.inputSchema.textFields.forEach((field, i) => {
+    for (const message of selectFieldProblems(field)) {
+      ctx.addIssue({ code: 'custom', message, path: ['inputSchema', 'textFields', i, 'options'] });
+    }
+  });
+  const totalMax = t.inputSchema.imageSlots.reduce((sum, s) => sum + s.max, 0) + t.fixedReferences.length;
   if (totalMax > MAX_REF_IMAGES) {
     ctx.addIssue({
       code: 'custom',
-      message: `total imageSlots max (${totalMax}) exceeds MAX_REF_IMAGES (${MAX_REF_IMAGES})`,
+      message: `total reference images (imageSlots max + fixedReferences = ${totalMax}) exceeds MAX_REF_IMAGES (${MAX_REF_IMAGES})`,
       path: ['inputSchema', 'imageSlots'],
     });
   }
@@ -137,11 +231,27 @@ export function validateTemplateAgainstModels(
   const { provider, model, params, resolution } = template.video;
   const info = models.find((m) => m.provider === provider && m.model === model);
   if (!info) return [`video model ${provider}/${model} is not available`];
-  return checkVideoParams(info, {
+  const problems = checkVideoParams(info, {
     durationSec: params.durationSec,
     aspectRatio: params.aspectRatio,
     ...(resolution !== undefined ? { resolution } : {}),
   });
+  // T-917: fixed + customer images must fit the chosen model (the most a submit can send, and
+  // the least a template can ever reach).
+  const fixed = template.fixedReferences.length;
+  const slotsMax = template.inputSchema.imageSlots.reduce((sum, s) => sum + s.max, 0);
+  const limit = effectiveMaxRefImages(info);
+  if (fixed + slotsMax > limit) {
+    problems.push(
+      `reference images exceed the limit of ${limit} for ${provider}/${model} (fixedReferences ${fixed} + imageSlots max ${slotsMax})`,
+    );
+  }
+  if (fixed + slotsMax < info.minRefImages) {
+    problems.push(
+      `reference images below the minimum of ${info.minRefImages} for ${provider}/${model} (fixedReferences ${fixed} + imageSlots max ${slotsMax})`,
+    );
+  }
+  return problems;
 }
 
 /** Customer-visible template (contract 01 "PublicTemplateDto"). */

@@ -15,6 +15,10 @@ import {
   ProjectContextDtoSchema,
   StartRunReqSchema,
   debugEventsChannel,
+  effectiveMaxRefImages,
+  effectivePromptMaxChars,
+  fixedReferenceId,
+  fixedReferenceMime,
   statusPayload,
   type FinishRunReq,
   type ListDebugEventsRes,
@@ -22,12 +26,18 @@ import {
   type RunEvent,
 } from '@ugc/core';
 import { toDebugEvent, type Repositories } from '@ugc/db';
+import type { VideoModelListItem } from '@ugc/providers';
 import type { EmitInput } from '@ugc/shared';
 import type { Workspace } from '../workspace/index.js';
 
 export type RunsServiceDeps = {
   repos: Pick<Repositories, 'projects' | 'runs' | 'messages' | 'debugEvents'>;
   workspace: Workspace;
+  /**
+   * `@ugc/providers.listVideoModels`: lets the context tell the agent the prompt/image limits of the
+   * template's model (T-917). Without it `videoLimits` is null.
+   */
+  listVideoModels?: () => VideoModelListItem[];
   /** `@ugc/shared` emitEvent bound to the app's Mongo + Redis. */
   emit: (input: EmitInput) => Promise<RunEvent>;
   /** Raw Redis publish (T-911: `debug:<runId>` timeline channel, admin only). */
@@ -77,6 +87,9 @@ export function createRunsService(deps: RunsServiceDeps): RunsService {
     // fallback lives in agent-service's env, not api's (see Ghi chú in T-014).
     const agentModel = await workspace.resolveAgentModel(template, agentConfig);
     const slotLabels = new Map(template.inputSchema.imageSlots.map((slot) => [slot.key, slot.label]));
+    const modelInfo = deps
+      .listVideoModels?.()
+      .find((m) => m.provider === template.video.provider && m.model === template.video.model);
 
     return ProjectContextDtoSchema.parse({
       project: {
@@ -99,6 +112,20 @@ export function createRunsService(deps: RunsServiceDeps): RunsService {
         slotLabel: slotLabels.get(image.slot) ?? image.slot,
         mime: image.mime,
       })),
+      // T-917: template images the agent can always use; `id` goes into generate_video.referenceImageIds.
+      fixedReferences: template.fixedReferences.map((ref) => ({
+        id: fixedReferenceId(ref.key),
+        key: ref.key,
+        label: ref.label,
+        role: ref.role,
+        mime: fixedReferenceMime(ref.file) ?? 'image/jpeg',
+      })),
+      videoLimits: modelInfo
+        ? {
+            maxPromptChars: effectivePromptMaxChars(modelInfo),
+            maxRefImages: effectiveMaxRefImages(modelInfo),
+          }
+        : null,
       agentModel,
       agentConfig,
     });

@@ -35,8 +35,11 @@ export const StatusState      = ['running', 'done', 'error'] as const;
 
 | Tên | Giá trị | Ghi chú |
 |---|---|---|
-| `MAX_PROMPT_CHARS` | 4000 | env `MAX_PROMPT_CHARS` |
-| `MAX_REF_IMAGES` | 6 | env `MAX_REF_IMAGES` |
+| `MAX_PROMPT_CHARS` | 25000 | v7: **trần toàn cục** của master prompt; giới hạn thật theo model (`VideoModelInfo.prompt.maxChars`, `null` → `DEFAULT_MODEL_PROMPT_CHARS`). env `MAX_PROMPT_CHARS` (chưa dùng) |
+| `DEFAULT_MODEL_PROMPT_CHARS` | 20000 | v7: giới hạn prompt khi model không công bố |
+| `MAX_REF_IMAGES` | 10 | v7 (6 → 10): **trần toàn cục** số ảnh tham chiếu/video (ảnh khách + ảnh cố định); giới hạn thật theo model (`effectiveMaxRefImages`). env `MAX_REF_IMAGES` (chưa dùng) |
+| `FIXED_REFERENCE_ID_PREFIX` | `fixed:` | v7: id ảnh cố định trong `referenceImageIds` = `fixed:<key>` |
+| `SELECT_MIN_OPTIONS` / `SELECT_MAX_OPTIONS` | 2 / 12 | v7: số lựa chọn của ô `select` |
 | `MAX_IMAGE_BYTES` | 10 MB | mỗi ảnh upload |
 | `ALLOWED_IMAGE_MIME` | `image/jpeg`, `image/png`, `image/webp` | |
 | `MAX_NOTE_CHARS` | 1000 | ghi chú khách gõ thêm |

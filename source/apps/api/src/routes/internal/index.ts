@@ -27,6 +27,7 @@ export function createInternalRoutes(ctx: ApiContext): FastifyPluginAsync {
   const runs = createRunsService({
     repos: ctx.repos,
     workspace: ctx.workspace,
+    listVideoModels,
     emit: (input) => emitEvent({ repos: ctx.repos, redis: ctx.redis }, input) as Promise<RunEvent>,
     // T-911: debug timeline channel, admin-only subscribers.
     publish: (channel, payload) => publish(ctx.redis, channel, payload),
