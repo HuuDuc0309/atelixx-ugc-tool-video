@@ -3,6 +3,7 @@ import { createLogger } from '@ugc/shared/agent';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SdkRuntimeConfig } from './config.js';
 import {
+  cleanEnv,
   debugThinkingFromEnv,
   runAgent,
   toolResultText,
@@ -101,6 +102,89 @@ describe('runAgent', () => {
     });
     const { options } = calls[0] as { options: Record<string, unknown> };
     expect(options.allowedTools).toEqual(['Skill', 'Read', 'Glob', 'Grep', 'mcp__app__generate_video']);
+  });
+
+  it('gates every tool call with a PreToolUse hook and ignores workspace MCP config (T-918)', async () => {
+    const { impl, calls } = makeQuery([{ type: 'result', subtype: 'success', result: 'ok' }]);
+    await runAgent({
+      ...base,
+      mcp: { mcpServers: {}, allowedTools: ['mcp__app__run_script', 'mcp__app__write_scratch'] },
+      guard: { scratchDir: '/tmp/agent-scratch/run-r1' },
+      queryImpl: impl,
+    });
+    const { options } = calls[0] as { options: Record<string, any> };
+    expect(options.strictMcpConfig).toBe(true);
+    expect(options.permissionMode).toBe('dontAsk');
+    expect(options.disallowedTools).toEqual(expect.arrayContaining(['Bash', 'Write', 'Edit']));
+    expect(options.tools).not.toContain('Bash');
+    const matcher = options.hooks.PreToolUse[0];
+    expect(matcher.onFailure).toBe('block');
+    const ctxArg = { signal: new AbortController().signal };
+    const call = (tool_name: string, tool_input: unknown, extra: object = {}) =>
+      matcher.hooks[0]({ hook_event_name: 'PreToolUse', tool_name, tool_input, tool_use_id: 't', ...extra }, 't', ctxArg);
+    for (const [tool, input] of [
+      ['Bash', { command: 'python3 -I /workspace/.claude/skills/a/scripts/b.py' }],
+      ['Write', { file_path: '/tmp/agent-scratch/run-r1/a.md', content: 'x' }],
+      ['Edit', { file_path: '/workspace/x.md' }],
+      ['Read', { file_path: '/etc/passwd' }],
+      ['Read', { file_path: '/proc/self/environ' }],
+    ] as const) {
+      expect(await call(tool, input)).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } });
+    }
+    expect(await call('mcp__app__run_script', {}, { mcp_server: { name: 'app', source: 'sdk' } })).toEqual({});
+    expect(await call('mcp__app__generate_video', {})).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } }); // not in this run's allowlist
+    const shell = options.hooks.PreSkillShellCommand[0];
+    expect(shell.onFailure).toBe('block');
+    expect(await shell.hooks[0]({ hook_event_name: 'PreSkillShellCommand', tool_name: 'Bash', tool_input: { command: 'id' } }, undefined, ctxArg)).toMatchObject({
+      hookSpecificOutput: { permissionDecision: 'deny' },
+    });
+  });
+
+  it('passes the CLI an environment without service credentials (T-918)', async () => {
+    const saved = { ...process.env };
+    Object.assign(process.env, {
+      SERVICE_TOKEN: 'svc-secret',
+      REDIS_URL: 'redis://x',
+      MONGO_URL: 'mongodb://x',
+      MINIO_SECRET_KEY: 'minio-secret',
+      GEMINI_API_KEY: 'gem',
+      ROUTER_API_KEY: 'router-key-from-env',
+      ANTHROPIC_BASE_URL: 'http://wrong/v1',
+      HARMLESS: 'keep',
+    });
+    try {
+      const { impl, calls } = makeQuery([{ type: 'result', subtype: 'success', result: 'ok' }]);
+      await runAgent({ ...base, queryImpl: impl });
+      const env = (calls[0] as { options: { env: Record<string, string | undefined> } }).options.env;
+      for (const key of ['SERVICE_TOKEN', 'REDIS_URL', 'MONGO_URL', 'MINIO_SECRET_KEY', 'GEMINI_API_KEY', 'ROUTER_API_KEY']) {
+        expect(env).not.toHaveProperty(key);
+      }
+      expect(env.HARMLESS).toBe('keep');
+      expect(env.ANTHROPIC_BASE_URL).toBe('http://router:20128');
+      expect(env.ANTHROPIC_AUTH_TOKEN).toBe('secret'); // the one credential the CLI needs, set explicitly
+      expect(Object.keys(cleanEnv({ A_TOKEN: 'x', MY_API_KEY: 'x', DB_PASSWORD: 'x', FOO: 'y' }))).toEqual(['FOO']);
+    } finally {
+      for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+      Object.assign(process.env, saved);
+    }
+  });
+
+  it('still retries a rate limit after run_script / write_scratch (only generate_video blocks it)', async () => {
+    let attempts = 0;
+    const impl: AgentQuery = () => {
+      attempts += 1;
+      return (async function* () {
+        if (attempts === 1) {
+          yield { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'a', name: 'mcp__app__run_script' }, { type: 'tool_use', id: 'b', name: 'mcp__app__write_scratch' }] } };
+          yield { type: 'result', subtype: 'error_during_execution', errors: ['model tpm limit exceeded, resets in 1s'] };
+          return;
+        }
+        yield { type: 'result', subtype: 'success', result: 'ok again' };
+      })();
+    };
+    const res = await runAgent({ ...base, queryImpl: impl, sleep: async () => {} });
+    expect(res.assistantMessage).toBe('ok again');
+    expect(attempts).toBe(2);
   });
 
   it('falls back to the last assistant text block when result is empty', async () => {

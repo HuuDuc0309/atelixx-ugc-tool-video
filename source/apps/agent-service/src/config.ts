@@ -1,7 +1,10 @@
 // agent-service config: validate env (contracts/11) and derive the SDK runtime settings.
 // Only `@ugc/shared/agent` is imported here — no @ugc/db / minio / ioredis (contracts/12).
+import os from 'node:os';
+import path from 'node:path';
 import { MEDIA_JOB_TIMEOUT_MS } from '@ugc/core';
 import { AgentEnvSchema, loadConfig, type AgentEnv } from '@ugc/shared/agent';
+import { z } from 'zod';
 
 export type AgentServiceConfig = AgentEnv;
 
@@ -25,14 +28,36 @@ export type SdkRuntimeConfig = {
   queryTimeoutMs: number;
   /** Max query attempts on a router rate-limit before any MCP tool ran (see sdk.ts). */
   maxAttempts: number;
+  /** T-918: script sandbox (python interpreter + scratch root). Absent → built from defaults. */
+  scripts?: { pythonBin: string; scratchRoot: string };
 };
+
+/** Optional T-918 env (contracts/11): not part of the shared AgentEnv schema, all have defaults. */
+const ScriptEnvSchema = z.object({
+  AGENT_PYTHON_BIN: z.string().trim().min(1).optional(),
+  AGENT_SCRATCH_ROOT: z.string().trim().min(1).optional(),
+});
+
+export function defaultScriptsConfig(env: NodeJS.ProcessEnv = process.env): { pythonBin: string; scratchRoot: string } {
+  const parsed = ScriptEnvSchema.parse({
+    AGENT_PYTHON_BIN: env.AGENT_PYTHON_BIN || undefined,
+    AGENT_SCRATCH_ROOT: env.AGENT_SCRATCH_ROOT || undefined,
+  });
+  return {
+    pythonBin: parsed.AGENT_PYTHON_BIN ?? 'python3',
+    scratchRoot: path.resolve(parsed.AGENT_SCRATCH_ROOT ?? path.join(os.tmpdir(), 'agent-scratch')),
+  };
+}
 
 /** 9router base URL must not end with `/v1` (contract 11); also trim trailing slashes. */
 export function normalizeRouterBaseUrl(url: string): string {
   return url.replace(/\/+$/, '').replace(/\/v1$/, '');
 }
 
-export function createSdkRuntimeConfig(config: AgentServiceConfig): SdkRuntimeConfig {
+export function createSdkRuntimeConfig(
+  config: AgentServiceConfig,
+  env: NodeJS.ProcessEnv = process.env,
+): SdkRuntimeConfig {
   return {
     routerBaseUrl: normalizeRouterBaseUrl(config.ROUTER_BASE_URL),
     routerApiKey: config.ROUTER_API_KEY,
@@ -41,5 +66,6 @@ export function createSdkRuntimeConfig(config: AgentServiceConfig): SdkRuntimeCo
     // generate_video may poll up to MEDIA_JOB_TIMEOUT_MS; give the query a 2-minute margin on top.
     queryTimeoutMs: MEDIA_JOB_TIMEOUT_MS + 120_000,
     maxAttempts: 3,
+    scripts: defaultScriptsConfig(env),
   };
 }

@@ -45,6 +45,13 @@ export const SYSTEM_PROMPT = [
   '8. If some requested content breaks a rule, silently drop it from the prompt and, in the final',
   '   Vietnamese message, say only something short such as "Một số nội dung chưa thể đưa vào',
   '   video, shop kiểm tra lại giúp em nhé."',
+  '9. Skills may tell you to run `python3 scripts/<name>.py ...` or to save a draft file. You have no',
+  '   shell: use the `run_script` tool (script = "<skill>/scripts/<name>.py", args = an argv array,',
+  '   not quoted) and the `write_scratch` tool (a plain file name such as "script_v1.md"; it is the',
+  '   only place you can write; scripts read it and may write results next to it). Other commands,',
+  '   paths and file writes are refused. A `run_script` result is `{ ok, exitCode, stdout, stderr }`',
+  '   or `{ error }`: read stdout/stderr and fix the input; rules 4-6 apply only to `generate_video`.',
+  '   Never show script output, file names or paths to the customer.',
 ].join('\n');
 
 /** SYSTEM_PROMPT plus the template's shared extra system prompt (contract 09 SDK options). */

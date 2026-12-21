@@ -7,10 +7,20 @@ import {
   type ProjectContextDto,
 } from '@ugc/core';
 import { createLogger } from '@ugc/shared/agent';
-import { describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { createDebugEmitter } from './debug-events.js';
 import type { InternalClient } from './internal-client.js';
-import { APP_ALLOWED_TOOLS, MAX_INVALID_PARAMS_ATTEMPTS, createAppMcp, createAppTools } from './mcp-tools.js';
+import {
+  APP_ALLOWED_TOOLS,
+  MAX_INVALID_PARAMS_ATTEMPTS,
+  SCRIPT_ALLOWED_TOOLS,
+  createAppMcp,
+  createAppTools,
+} from './mcp-tools.js';
+import { createScriptSandbox, type ScriptSandbox } from './script-sandbox.js';
 import type { JobContext } from './worker.js';
 
 const logger = createLogger({ service: 'agent-service-test', level: 'silent' });
@@ -342,5 +352,77 @@ describe('generate_video debug steps (T-913)', () => {
     ]);
     expect(debugPayloads.slice(1).map((p) => JSON.parse(p.output!).status)).toEqual(['queued', 'running', 'succeeded']);
     expect(JSON.parse(debugPayloads[0]!.output!)).toMatchObject({ stub: true, estimatedCost: 800 });
+  });
+});
+
+describe('script tools (T-918)', () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 't918-mcp-'));
+  afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+  let n = 0;
+  const makeSandbox = (): ScriptSandbox =>
+    createScriptSandbox({
+      runId: `mcp${++n}`,
+      workSpaceDir: path.join(tmp, 'ws'),
+      config: { pythonBin: 'python3', scratchRoot: path.join(tmp, 'scratch') },
+      logger,
+    });
+  const parse = (res: { content: unknown[] }): Record<string, unknown> =>
+    JSON.parse((res.content[0] as { text: string }).text) as Record<string, unknown>;
+
+  it('registers run_script + write_scratch (and allows them) only when the run has a sandbox', () => {
+    const { client } = makeClient();
+    const without = createAppMcp({ client, jobCtx: makeJobCtx(), logger });
+    expect(without.allowedTools).not.toContain('mcp__app__run_script');
+    const sandbox = makeSandbox();
+    const withSandbox = createAppMcp({ client, jobCtx: makeJobCtx(), logger, sandbox });
+    expect(withSandbox.allowedTools).toEqual([...APP_ALLOWED_TOOLS, ...SCRIPT_ALLOWED_TOOLS]);
+    expect(SCRIPT_ALLOWED_TOOLS).toEqual(['mcp__app__run_script', 'mcp__app__write_scratch']);
+    const tools = createAppTools({ client, jobCtx: makeJobCtx(), logger });
+    expect(tools.runScript).toBeUndefined();
+    expect(tools.writeScratch).toBeUndefined();
+    sandbox.dispose();
+  });
+
+  it('write_scratch writes into scratch and refuses everything else (JSON error, no throw)', async () => {
+    const { client } = makeClient();
+    const sandbox = makeSandbox();
+    const tools = createAppTools({ client, jobCtx: makeJobCtx(), logger, sandbox });
+    const ok = parse(await tools.writeScratch!.handler({ path: 'script_v1.md', content: 'xin chào' }, undefined));
+    expect(ok).toMatchObject({ ok: true, bytes: Buffer.byteLength('xin chào') });
+    expect(String(ok.path)).toBe(path.join(sandbox.scratchDir, 'script_v1.md'));
+    for (const bad of ['/etc/cron.d/x.md', '../x.md', 'evil.py', 'a/b/c/d.md', 'C:\\x.md']) {
+      const res = parse(await tools.writeScratch!.handler({ path: bad, content: 'x' }, undefined));
+      expect(res).toMatchObject({ error: { code: 'INVALID_PARAMS' } });
+    }
+    sandbox.dispose();
+  });
+
+  it('run_script refuses anything outside the skill-script allowlist without throwing', async () => {
+    const { client } = makeClient();
+    const sandbox = makeSandbox();
+    const tools = createAppTools({ client, jobCtx: makeJobCtx(), logger, sandbox });
+    for (const script of ['bash -c id', 'python3 -I x.py', '/usr/bin/python3', 'demo/scripts/x.py; id', '../../x.py']) {
+      const res = parse(await tools.runScript!.handler({ script, args: undefined }, undefined));
+      expect(res).toMatchObject({ error: { code: 'INVALID_PARAMS' } });
+    }
+    sandbox.dispose();
+  });
+
+  it('turns an unexpected sandbox failure into an INTERNAL tool error', async () => {
+    const { client } = makeClient();
+    const broken = {
+      scratchDir: '/s',
+      skillsRoot: '/k',
+      runScript: async () => {
+        throw new Error('boom');
+      },
+      writeScratch: () => {
+        throw new Error('boom');
+      },
+      dispose: () => {},
+    } as ScriptSandbox;
+    const tools = createAppTools({ client, jobCtx: makeJobCtx(), logger, sandbox: broken });
+    expect(parse(await tools.runScript!.handler({ script: 'a/scripts/b.py', args: undefined }, undefined))).toMatchObject({ error: { code: 'INTERNAL' } });
+    expect(parse(await tools.writeScratch!.handler({ path: 'a.md', content: 'x' }, undefined))).toMatchObject({ error: { code: 'INTERNAL' } });
   });
 });

@@ -4,8 +4,9 @@
 import { createLogger } from '@ugc/shared/agent';
 import { fileURLToPath } from 'node:url';
 import { Worker, type ConnectionOptions } from 'bullmq';
-import { createSdkRuntimeConfig, loadAgentConfig, type AgentServiceConfig } from './config.js';
+import { createSdkRuntimeConfig, defaultScriptsConfig, loadAgentConfig, type AgentServiceConfig } from './config.js';
 import { createInternalClient } from './internal-client.js';
+import { sweepStaleScratch } from './scratch.js';
 import { createAgentRunWorker } from './worker.js';
 
 export const PACKAGE_NAME = '@ugc/agent-service';
@@ -30,6 +31,8 @@ export {
   type DebugLimits,
 } from './debug-events.js';
 export { SYSTEM_PROMPT, buildSystemPrompt } from './prompts.js';
+export { createScriptSandbox, type ScriptSandbox, type ScriptSandboxConfig } from './script-sandbox.js';
+export { createToolPolicy, createPreToolUseHook } from './tool-policy.js';
 export { processAgentRun, createAgentRunWorker } from './worker.js';
 export type { AgentServiceConfig, SdkRuntimeConfig } from './config.js';
 export type { InternalClient } from './internal-client.js';
@@ -57,7 +60,11 @@ export async function main(
     baseUrl: config.API_INTERNAL_URL,
     serviceToken: config.SERVICE_TOKEN,
   });
-  const runtime = createSdkRuntimeConfig(config);
+  const runtime = createSdkRuntimeConfig(config, env);
+
+  // T-918: drop scratch dirs a crashed run left behind (a live run's dir is far younger than 6 h).
+  const swept = sweepStaleScratch((runtime.scripts ?? defaultScriptsConfig(env)).scratchRoot, 6 * 3600_000);
+  if (swept > 0) logger.info({ swept }, 'removed stale scratch dirs');
 
   // BullMQ workers require maxRetriesPerRequest = null on their connection.
   const connection: ConnectionOptions = { url: config.REDIS_URL, maxRetriesPerRequest: null };

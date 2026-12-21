@@ -13,6 +13,7 @@ import {
 import type { Logger } from '@ugc/shared/agent';
 import { query, type McpServerConfig, type Options } from '@anthropic-ai/claude-agent-sdk';
 import type { SdkRuntimeConfig } from './config.js';
+import { createPreToolUseHook, createToolPolicy, denySkillShellHook } from './tool-policy.js';
 
 /** Base built-in tools the model may see. Limiting this hides ~18 default tools (Task, Cron…). */
 export const BASE_TOOLS = ['Skill', 'Read', 'Glob', 'Grep'] as const;
@@ -46,6 +47,8 @@ export type RunAgentParams = {
   mcp: AgentMcp;
   /** Skills to load from work_space; defaults to the template's declared skills. */
   skills?: string[];
+  /** T-918: this run's scratch dir (readable by Read/Glob/Grep). Absent → script tools are not wired. */
+  guard?: { scratchDir?: string };
   /** T-911: admin debug timeline (no-op when absent — normal runs never emit debug events). */
   debug?: AgentDebugObserver;
   /** Graceful-shutdown signal; aborts the query. */
@@ -150,12 +153,20 @@ const defaultQuery: AgentQuery = (params) =>
 
 const defaultSleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Strip inherited Anthropic/Claude vars so the child CLI talks only to the configured router. */
-function cleanEnv(): Record<string, string> {
+/**
+ * Names that must never reach the CLI child: service credentials and anything that smells like a
+ * key/secret. The CLI has no shell tool, so this is defence in depth (the model could otherwise
+ * only reach its own environment through a path the tool policy already blocks).
+ */
+const SENSITIVE_ENV = /(^|_)(TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|CREDENTIALS?)($|_)|^(MONGO|REDIS|MINIO|GEMINI|HIGGSFIELD|TEIN|SERVICE_TOKEN|ROUTER)_/;
+
+/** Strip inherited Anthropic/Claude vars (child talks only to the configured router) and secrets. */
+export function cleanEnv(source: NodeJS.ProcessEnv = process.env): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
+  for (const [key, value] of Object.entries(source)) {
     if (value === undefined) continue;
     if (/^(ANTHROPIC_|CLAUDE_|CLAUDECODE)/.test(key)) continue;
+    if (SENSITIVE_ENV.test(key)) continue;
     out[key] = value;
   }
   return out;
@@ -321,6 +332,17 @@ async function runOnce(args: {
   }
   const timer = setTimeout(() => abort.abort(), config.queryTimeoutMs);
 
+  // T-918: single deny-by-default gate for every tool call (see tool-policy.ts).
+  const policy = createToolPolicy({
+    allowedTools: [...BASE_TOOLS, ...mcp.allowedTools],
+    workSpaceDir: config.workSpaceDir,
+    ...(params.guard?.scratchDir ? { scratchDir: params.guard.scratchDir } : {}),
+    ...(config.claudeConfigDir ? { claudeConfigDir: config.claudeConfigDir } : {}),
+  });
+  const toolGate = createPreToolUseHook(policy, (tool, reason) => {
+    logger.warn({ tool, reason }, 'tool call denied by policy');
+  });
+
   const options: Options = {
     cwd: config.workSpaceDir,
     settingSources: ['project'],
@@ -333,6 +355,12 @@ async function runOnce(args: {
     allowedTools: [...BASE_TOOLS, ...mcp.allowedTools],
     disallowedTools: [...AGENT_DISALLOWED_TOOLS],
     mcpServers: mcp.mcpServers,
+    // T-918: ignore any MCP server declared in work_space (.mcp.json etc.); only ours exists.
+    strictMcpConfig: true,
+    hooks: {
+      PreToolUse: [{ hooks: [toolGate], onFailure: 'block' }],
+      PreSkillShellCommand: [{ hooks: [denySkillShellHook], onFailure: 'block' }],
+    },
     abortController: abort,
     stderr: (data: string) => {
       const line = data.trimEnd();
@@ -385,7 +413,8 @@ async function runOnce(args: {
             } else if (block.type === 'redacted_thinking') {
               params.debug?.thinking('[redacted thinking]');
             } else if (block.type === 'tool_use') {
-              if (block.name?.startsWith('mcp__')) mcpToolUsed = true;
+              // Only the paid tool blocks a retry; run_script / write_scratch / get_project_context are idempotent.
+              if (block.name === `mcp__${MCP_SERVER_NAME}__${TOOL_GENERATE_VIDEO}`) mcpToolUsed = true;
               if (block.id) toolNames.set(block.id, block.name ?? 'tool');
               params.debug?.toolCall(block.name ?? 'tool', block.input, block.id);
               // Read/Glob/Grep/Skill leave a file-level trace in the admin timeline.

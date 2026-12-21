@@ -62,8 +62,13 @@ ROUTER_API_KEY=
 AGENT_MODEL=                    # fallback model/combo trên 9router
 WORK_SPACE_DIR=/workspace
 CLAUDE_CONFIG_DIR=/claude-config
+AGENT_PYTHON_BIN=python3                    # tuỳ chọn (v7 T-918): interpreter chạy script skill; mặc định python3 (Dockerfile.agent đã set)
+AGENT_SCRATCH_ROOT=/tmp/agent-scratch       # tuỳ chọn (v7 T-918): cha của thư mục scratch mỗi run (run-<runId>/); mặc định <tmpdir>/agent-scratch
 ```
 Agent-service **không được** có `GEMINI_*`, `HIGGSFIELD_*`, `TEIN_*`, `MINIO_*`.
+- **Image agent (T-918)**: `Dockerfile.agent` (stage runtime) cài `python3` (apt, chỉ stdlib — không pip, không gói ngoài) để chạy script của skill qua tool `run_script` (xem `09-agent-mcp-tools.md` §"run_script"). Script skill chỉ được dùng thư viện chuẩn.
+- Scratch nằm trong `/tmp` của container (user `node`); `work_space` vẫn mount `:ro`. Biến env của agent-service (token, URL redis/mongo, router key) **không** được truyền cho script (env tiến trình script dựng từ đầu) và bị lọc khỏi env của tiến trình CLI Claude (chỉ `ANTHROPIC_BASE_URL`/`ANTHROPIC_AUTH_TOKEN`/`CLAUDE_CONFIG_DIR` được đặt tường minh).
+- Khuyến nghị (không bắt buộc, chưa đổi compose): `agent-service` thêm `tmpfs: /tmp` để scratch không ghi xuống layer container.
 
 ### web
 ```

@@ -5,7 +5,17 @@ import {
   GenerateVideoToolInputSchema,
   GenerateVideoToolInputShape,
   GenerateVideoToolOutputSchema,
+  RunScriptInputSchema,
+  RunScriptOutputSchema,
+  WriteScratchInputSchema,
+  WriteScratchOutputSchema,
 } from './tools.js';
+import {
+  AGENT_ALLOWED_TOOLS,
+  AGENT_DISALLOWED_TOOLS,
+  SCRATCH_ALLOWED_EXTENSIONS,
+  SCRIPT_MAX_ARGS,
+} from './constants.js';
 import { GenerationSchema, ProjectSchema, eventCounterId } from './models.js';
 import {
   checkVideoParams,
@@ -65,6 +75,42 @@ describe('MCP tools', () => {
         .success,
     ).toBe(true);
     expect(GenerateVideoToolOutputSchema.safeParse({ ok: false }).success).toBe(false);
+  });
+});
+
+describe('script sandbox tools (T-918)', () => {
+  it('run_script input: argv array with bounded size', () => {
+    expect(RunScriptInputSchema.safeParse({ script: 'a/scripts/b.py' }).success).toBe(true);
+    expect(RunScriptInputSchema.safeParse({ script: 'a/scripts/b.py', args: ['--n', '5'] }).success).toBe(true);
+    expect(RunScriptInputSchema.safeParse({ script: '' }).success).toBe(false);
+    expect(RunScriptInputSchema.safeParse({ script: 'x', args: 'a b' }).success).toBe(false);
+    expect(RunScriptInputSchema.safeParse({ script: 'x', args: Array(SCRIPT_MAX_ARGS + 1).fill('a') }).success).toBe(false);
+    expect(RunScriptInputSchema.safeParse({ script: 'x', args: ['a'.repeat(2001)] }).success).toBe(false);
+  });
+
+  it('run_script output: result (even non-zero exit) or error', () => {
+    const base = { ok: false, exitCode: 2, stdout: '', stderr: 'e', truncated: false, durationMs: 5 };
+    expect(RunScriptOutputSchema.safeParse(base).success).toBe(true);
+    expect(RunScriptOutputSchema.safeParse({ ...base, exitCode: null }).success).toBe(true);
+    expect(RunScriptOutputSchema.safeParse({ error: { code: 'TIMEOUT', message: 'slow' } }).success).toBe(true);
+    expect(RunScriptOutputSchema.safeParse({ ok: true }).success).toBe(false);
+  });
+
+  it('write_scratch input/output', () => {
+    expect(WriteScratchInputSchema.safeParse({ path: 'a.md', content: 'x' }).success).toBe(true);
+    expect(WriteScratchInputSchema.safeParse({ path: 'a.md', content: 'x'.repeat(100_001) }).success).toBe(false);
+    expect(WriteScratchInputSchema.safeParse({ path: '', content: 'x' }).success).toBe(false);
+    expect(WriteScratchOutputSchema.safeParse({ ok: true, path: '/tmp/x/a.md', bytes: 1 }).success).toBe(true);
+    expect(WriteScratchOutputSchema.safeParse({ error: { code: 'INVALID_PARAMS', message: 'no' } }).success).toBe(true);
+  });
+
+  it('keeps Bash/Write/Edit disallowed and only code-free file types writable', () => {
+    for (const name of ['Bash', 'Write', 'Edit', 'WebFetch', 'WebSearch']) {
+      expect(AGENT_DISALLOWED_TOOLS).toContain(name);
+      expect(AGENT_ALLOWED_TOOLS).not.toContain(name);
+    }
+    expect(AGENT_ALLOWED_TOOLS).toEqual(expect.arrayContaining(['mcp__app__run_script', 'mcp__app__write_scratch']));
+    for (const ext of ['.py', '.sh', '.js', '.exe']) expect(SCRATCH_ALLOWED_EXTENSIONS).not.toContain(ext);
   });
 });
 

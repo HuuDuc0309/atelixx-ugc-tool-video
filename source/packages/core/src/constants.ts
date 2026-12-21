@@ -96,14 +96,38 @@ export const WORKSPACE_ALLOWED_EXTENSIONS = [
 export const MCP_SERVER_NAME = 'app';
 export const TOOL_GET_PROJECT_CONTEXT = 'get_project_context';
 export const TOOL_GENERATE_VIDEO = 'generate_video';
+/** T-918: run a skill's Python script (no shell) / write a file into the run's scratch dir. */
+export const TOOL_RUN_SCRIPT = 'run_script';
+export const TOOL_WRITE_SCRATCH = 'write_scratch';
 export const AGENT_ALLOWED_TOOLS = [
   'Read',
   'Glob',
   'Grep',
   'mcp__app__get_project_context',
   'mcp__app__generate_video',
+  'mcp__app__run_script',
+  'mcp__app__write_scratch',
 ] as const;
+/** Built-in shell/file/web tools stay OFF (T-918: scripts + scratch files go through the `app` MCP tools). */
 export const AGENT_DISALLOWED_TOOLS = ['Write', 'Edit', 'Bash', 'WebFetch', 'WebSearch'] as const;
+
+// --- Skill script sandbox (T-918, contracts/09 §"Script sandbox") ---
+/** Wall clock per `run_script` call; the process group is SIGKILLed after this. */
+export const SCRIPT_TIMEOUT_MS = 20_000;
+/** stdout and stderr are each cut to this many bytes in the tool result. */
+export const SCRIPT_OUTPUT_MAX_BYTES = 32_768;
+/** Max `run_script` calls per agent run. */
+export const SCRIPT_MAX_CALLS_PER_RUN = 40;
+export const SCRIPT_MAX_ARGS = 32;
+export const SCRIPT_ARG_MAX_CHARS = 2_000;
+/** Address-space cap (bytes) applied to the Python child via RLIMIT_AS on POSIX. */
+export const SCRIPT_MEMORY_LIMIT_BYTES = 512 * 1024 * 1024;
+/** Scratch dir limits: per file, files per run, total bytes per run. */
+export const SCRATCH_MAX_FILE_CHARS = 100_000;
+export const SCRATCH_MAX_FILES = 40;
+export const SCRATCH_MAX_TOTAL_BYTES = 2_000_000;
+/** Extensions `write_scratch` accepts (data the skill scripts read; never executable code). */
+export const SCRATCH_ALLOWED_EXTENSIONS = ['.md', '.txt', '.json', '.csv'] as const;
 
 // --- Public URL paths served by api (04-rest-api-public). Relative to NEXT_PUBLIC_API_URL. ---
 /** Admin-only media paths (T-911): a debug project is invisible to the public API. */

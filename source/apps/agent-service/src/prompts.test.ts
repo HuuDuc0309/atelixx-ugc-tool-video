@@ -35,6 +35,13 @@ describe('SYSTEM_PROMPT (contract 09)', () => {
     expect(SYSTEM_PROMPT).toContain('"Giới hạn"');
   });
 
+  it('explains run_script / write_scratch instead of a shell (T-918)', () => {
+    expect(SYSTEM_PROMPT).toContain('`run_script`');
+    expect(SYSTEM_PROMPT).toContain('`write_scratch`');
+    expect(SYSTEM_PROMPT).toMatch(/no\s+shell/);
+    expect(SYSTEM_PROMPT).toMatch(/rules 4-6 apply only to `generate_video`/);
+  });
+
   it('reports a tool error back in Vietnamese and stops', () => {
     expect(SYSTEM_PROMPT).toMatch(/On `\{ error: \{ message \} \}`/);
   });

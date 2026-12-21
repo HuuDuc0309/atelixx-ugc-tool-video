@@ -12,8 +12,12 @@ import {
   MCP_SERVER_NAME,
   MEDIA_JOB_TIMEOUT_MS,
   MEDIA_POLL_INTERVAL_MS,
+  RunScriptInputShape,
   TOOL_GENERATE_VIDEO,
   TOOL_GET_PROJECT_CONTEXT,
+  TOOL_RUN_SCRIPT,
+  TOOL_WRITE_SCRATCH,
+  WriteScratchInputShape,
   isAppError,
   statusPayload,
   type GenerateVideoToolInput,
@@ -30,6 +34,7 @@ import {
 import type { InternalClient } from './internal-client.js';
 import type { DebugEmitter } from './debug-events.js';
 import type { AgentMcp } from './sdk.js';
+import type { ScriptSandbox } from './script-sandbox.js';
 import type { JobContext } from './worker.js';
 
 /** Fully-qualified MCP tool names the SDK exposes (see SDK_NOTES.md). */
@@ -38,6 +43,11 @@ export const GET_PROJECT_CONTEXT_TOOL = `mcp__${MCP_SERVER_NAME}__${TOOL_GET_PRO
 
 /** Tool names the SDK wrapper must allow (contracts/09 allowedTools). */
 export const APP_ALLOWED_TOOLS = [GET_PROJECT_CONTEXT_TOOL, GENERATE_VIDEO_TOOL] as const;
+
+export const RUN_SCRIPT_TOOL = `mcp__${MCP_SERVER_NAME}__${TOOL_RUN_SCRIPT}`;
+export const WRITE_SCRATCH_TOOL = `mcp__${MCP_SERVER_NAME}__${TOOL_WRITE_SCRATCH}`;
+/** T-918: only present when the run has a script sandbox (scratch dir). */
+export const SCRIPT_ALLOWED_TOOLS = [RUN_SCRIPT_TOOL, WRITE_SCRATCH_TOOL] as const;
 
 /** generate_video calls allowed in one run while the api keeps answering INVALID_PARAMS (T-917). */
 export const MAX_INVALID_PARAMS_ATTEMPTS = 3;
@@ -51,6 +61,8 @@ export type CreateAppMcpServerParams = {
   logger: Logger;
   /** T-911: debug timeline emitter (no-op when absent — normal runs never emit debug events). */
   debug?: DebugEmitter;
+  /** T-918: sandboxed `run_script` / `write_scratch`. Absent → those two tools are not registered. */
+  sandbox?: ScriptSandbox;
   /** T-911: stub video for this run (from ctx.project.stub; only a debug project can set it). */
   stub?: boolean;
   /** Poll cadence (default MEDIA_POLL_INTERVAL_MS). Test seam. */
@@ -96,6 +108,8 @@ function toToolError(err: unknown): ToolError {
 export function createAppTools(params: CreateAppMcpServerParams): {
   getProjectContext: SdkMcpToolDefinition<typeof GetProjectContextInputShape>;
   generateVideo: SdkMcpToolDefinition<typeof GenerateVideoToolInputShape>;
+  runScript?: SdkMcpToolDefinition<typeof RunScriptInputShape>;
+  writeScratch?: SdkMcpToolDefinition<typeof WriteScratchInputShape>;
 } {
   const { client, jobCtx, logger } = params;
   /** T-911: this debug run asked for a stub video (fake provider, no credit). */
@@ -259,19 +273,67 @@ export function createAppTools(params: CreateAppMcpServerParams): {
     }
   }
 
-  return { getProjectContext, generateVideo };
+  const runScript = params.sandbox ? createRunScriptTool(params.sandbox) : undefined;
+  const writeScratch = params.sandbox ? createWriteScratchTool(params.sandbox) : undefined;
+
+  return { getProjectContext, generateVideo, ...(runScript ? { runScript } : {}), ...(writeScratch ? { writeScratch } : {}) };
+}
+
+/** T-918 `run_script`: never throws; refusals/timeouts come back as `{ error }`, exit != 0 as `{ ok: false, exitCode }`. */
+export function createRunScriptTool(sandbox: ScriptSandbox): SdkMcpToolDefinition<typeof RunScriptInputShape> {
+  return tool(
+    TOOL_RUN_SCRIPT,
+    [
+      'Run ONE Python script that ships with a skill (no shell, no network use intended).',
+      `script = "<skill>/scripts/<name>.py" (skills live in ${sandbox.skillsRoot}).`,
+      'args = argv array, passed to the script as-is: do NOT quote or escape. An arg containing "/" is a file path and',
+      `must be inside the scratch dir (${sandbox.scratchDir}) or the skills dir; use absolute paths. A bare file name`,
+      '(no "/") means a file in the scratch dir, e.g. ["--file","script_v1.md"]. Values of --out/--output/-o/--file must be in scratch.',
+      'Limits: 20s per call, output cut at 32KB, 40 calls per run. Returns { ok, exitCode, stdout, stderr, truncated } or { error }.',
+      'Create the input files first with write_scratch.',
+    ].join(' '),
+    RunScriptInputShape,
+    async (input) => {
+      try {
+        return textResult(await sandbox.runScript(input));
+      } catch {
+        return textResult({ error: { code: 'INTERNAL', message: DEFAULT_ERROR_MESSAGES.INTERNAL } });
+      }
+    },
+  );
+}
+
+/** T-918 `write_scratch`: the only way the agent writes a file. */
+export function createWriteScratchTool(sandbox: ScriptSandbox): SdkMcpToolDefinition<typeof WriteScratchInputShape> {
+  return tool(
+    TOOL_WRITE_SCRATCH,
+    [
+      'Write a UTF-8 text file into the run scratch directory so run_script can read it.',
+      'path = a relative file name such as "script_v1.md" (max 3 segments of [A-Za-z0-9._-]; extension .md .txt .json .csv).',
+      'Overwrites an existing file. Limits: 100000 chars per file, 40 files per run.',
+      'Returns { ok, path, bytes } (absolute path) or { error }.',
+    ].join(' '),
+    WriteScratchInputShape,
+    async (input) => {
+      try {
+        return textResult(sandbox.writeScratch(input));
+      } catch {
+        return textResult({ error: { code: 'INTERNAL', message: DEFAULT_ERROR_MESSAGES.INTERNAL } });
+      }
+    },
+  );
 }
 
 /** Build the in-process `app` MCP server for one run (contracts/09 `mcpServers.app`). */
 export function createAppMcpServer(params: CreateAppMcpServerParams): AppMcpServer {
-  const { getProjectContext, generateVideo } = createAppTools(params);
+  const { getProjectContext, generateVideo, runScript, writeScratch } = createAppTools(params);
   return createSdkMcpServer({
     name: MCP_SERVER_NAME,
     version: '1.0.0',
     // MCP tools must load up front; otherwise the model has to ToolSearch first (SDK_NOTES).
     alwaysLoad: true,
     timeout: SERVER_TOOL_TIMEOUT_MS,
-    tools: [getProjectContext, generateVideo],
+    tools: [getProjectContext, generateVideo, ...(runScript ? [runScript] : []), ...(writeScratch ? [writeScratch] : [])],
   });
 }
 
@@ -279,6 +341,6 @@ export function createAppMcpServer(params: CreateAppMcpServerParams): AppMcpServ
 export function createAppMcp(params: CreateAppMcpServerParams): AgentMcp {
   return {
     mcpServers: { [MCP_SERVER_NAME]: createAppMcpServer(params) },
-    allowedTools: [...APP_ALLOWED_TOOLS],
+    allowedTools: [...APP_ALLOWED_TOOLS, ...(params.sandbox ? SCRIPT_ALLOWED_TOOLS : [])],
   };
 }

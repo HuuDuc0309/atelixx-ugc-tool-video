@@ -4,6 +4,9 @@
 # SDK_NOTES.md: the SDK ships a native Claude Code CLI binary through optionalDependencies
 # (@anthropic-ai/claude-agent-sdk-linux-x64) -> glibc image (bookworm), no extra apt packages.
 # No video model keys here, ever: the container only receives env/agent.env.
+# T-918: the runtime image carries python3 (stdlib only) so the agent can run a skill's scripts through
+# the sandboxed `run_script` tool (src/script-runner.ts: no shell, `python3 -I`, minimal env, scratch cwd).
+# Skill scripts must stay stdlib-only: there is no pip and no network policy to rely on.
 
 FROM node:22-bookworm-slim AS base
 ENV PNPM_HOME=/pnpm \
@@ -38,13 +41,15 @@ RUN pnpm --filter @ugc/agent-service deploy --prod /out
 
 FROM node:22-bookworm-slim AS runtime
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates \
+    && apt-get install -y --no-install-recommends ca-certificates python3 \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /workspace /claude-config \
     && chown node:node /workspace /claude-config
 ENV NODE_ENV=production \
     WORK_SPACE_DIR=/workspace \
-    CLAUDE_CONFIG_DIR=/claude-config
+    CLAUDE_CONFIG_DIR=/claude-config \
+    AGENT_PYTHON_BIN=python3 \
+    AGENT_SCRATCH_ROOT=/tmp/agent-scratch
 WORKDIR /app
 COPY --from=build --chown=node:node /out ./
 COPY --chown=node:node docker/healthcheck-agent.mjs /app/healthcheck.mjs

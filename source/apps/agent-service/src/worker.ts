@@ -21,11 +21,12 @@ import {
 } from '@ugc/core';
 import type { Logger } from '@ugc/shared/agent';
 import { Worker, type ConnectionOptions } from 'bullmq';
-import type { SdkRuntimeConfig } from './config.js';
+import { defaultScriptsConfig, type SdkRuntimeConfig } from './config.js';
 import { createDebugEmitter, createDebugObserver, type DebugEmitter } from './debug-events.js';
 import type { InternalClient } from './internal-client.js';
 import { createAppMcp } from './mcp-tools.js';
 import { buildSystemPrompt } from './prompts.js';
+import { createScriptSandbox, type ScriptSandbox } from './script-sandbox.js';
 import {
   runAgent as defaultRunAgent,
   type AgentDebugObserver,
@@ -56,7 +57,9 @@ export type AgentRunDeps = {
   /** Default: the real SDK wrapper. Tests inject a mock. */
   runAgent?: RunAgent;
   /** Override the `app` MCP server (tests). Default: the real server (contracts/09). */
-  createMcp?: (jobCtx: JobContext, debug?: DebugEmitter) => AgentMcp;
+  createMcp?: (jobCtx: JobContext, debug?: DebugEmitter, sandbox?: ScriptSandbox) => AgentMcp;
+  /** Override the per-run script sandbox (tests). Default: a real scratch dir + python runner (T-918). */
+  createSandbox?: (runId: string, log: Logger) => ScriptSandbox | undefined;
   /** Override the system prompt (tests). Default: SYSTEM_PROMPT + extraSystemPrompt (contract 09). */
   buildSystemPrompt?: (ctx: ProjectContextDto) => string;
   /** Graceful-shutdown signal forwarded to the SDK query. */
@@ -163,6 +166,22 @@ export async function processAgentRun(job: AgentRunJob, deps: AgentRunDeps): Pro
     ? createDebugObserver(debugEmitter)
     : undefined;
 
+  // T-918: per-run scratch dir + script runner. Failing to create it only disables the two script
+  // tools; the run itself (read skills, write prompt, generate_video) still works.
+  let sandbox: ScriptSandbox | undefined;
+  try {
+    sandbox = deps.createSandbox
+      ? deps.createSandbox(runId, log)
+      : createScriptSandbox({
+          runId,
+          workSpaceDir: deps.config.workSpaceDir,
+          config: deps.config.scripts ?? defaultScriptsConfig(),
+          logger: log,
+        });
+  } catch (err) {
+    log.warn({ err }, 'script sandbox unavailable, running without run_script/write_scratch');
+  }
+
   try {
     // Contract 09 §8: the wrapper (not the model) emits prompt/running before the query.
     await safeEmit(deps, projectId, runId, statusPayload('prompt', 'running'), log);
@@ -171,7 +190,7 @@ export async function processAgentRun(job: AgentRunJob, deps: AgentRunDeps): Pro
     }
 
     const mcp = deps.createMcp
-      ? deps.createMcp(jobCtx, debugEmitter)
+      ? deps.createMcp(jobCtx, debugEmitter, sandbox)
       : createAppMcp({
           client: deps.client,
           jobCtx,
@@ -180,6 +199,7 @@ export async function processAgentRun(job: AgentRunJob, deps: AgentRunDeps): Pro
           jobTimeoutMs: MEDIA_JOB_TIMEOUT_MS,
           debug: debugEmitter,
           stub: debugRun && ctx.project.stub === true,
+          ...(sandbox ? { sandbox } : {}),
         });
     const systemPrompt = (deps.buildSystemPrompt ?? buildSystemPrompt)(ctx);
     const run = deps.runAgent ?? defaultRunAgent;
@@ -192,6 +212,7 @@ export async function processAgentRun(job: AgentRunJob, deps: AgentRunDeps): Pro
       systemPrompt,
       mcp,
       skills: ctx.template.skills,
+      ...(sandbox ? { guard: { scratchDir: sandbox.scratchDir } } : {}),
       ...(debugObserver ? { debug: debugObserver } : {}),
       ...(deps.signal ? { signal: deps.signal } : {}),
     });
@@ -221,6 +242,7 @@ export async function processAgentRun(job: AgentRunJob, deps: AgentRunDeps): Pro
       output: debugJsonSafe({ error: finishBody.error }),
     });
   } finally {
+    sandbox?.dispose();
     await debugEmitter.emit({
       kind: 'step',
       name: 'run_finished',

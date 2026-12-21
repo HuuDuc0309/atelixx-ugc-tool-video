@@ -2,7 +2,13 @@
 // Claude Agent SDK `tool(name, desc, shape, handler)` takes a raw zod shape → use the
 // `*Shape` exports there; use the `*Schema` exports to validate elsewhere.
 import { z } from 'zod';
-import { MAX_PROMPT_CHARS, MAX_REF_IMAGES } from './constants.js';
+import {
+  MAX_PROMPT_CHARS,
+  MAX_REF_IMAGES,
+  SCRATCH_MAX_FILE_CHARS,
+  SCRIPT_ARG_MAX_CHARS,
+  SCRIPT_MAX_ARGS,
+} from './constants.js';
 import { AspectRatioSchema } from './enums.js';
 import { ErrorCodeSchema } from './errors.js';
 
@@ -43,3 +49,47 @@ export const GenerateVideoToolOutputSchema = z.union([
   z.object({ error: ToolErrorSchema }),
 ]);
 export type GenerateVideoToolOutput = z.infer<typeof GenerateVideoToolOutputSchema>;
+
+// --- run_script (T-918) ---
+/**
+ * Run ONE Python script that ships with a skill: `python3 -I <skill>/scripts/<name>.py <args>`.
+ * No shell is involved, so `args` is a plain argv array (free text with quotes/`&`/`;` is safe).
+ */
+export const RunScriptInputShape = {
+  /** `<skill>/scripts/<name>.py`, or the same path under the skills dir (absolute). */
+  script: z.string().min(1).max(300),
+  /** argv after the script. Path-like values must be inside the scratch dir or the skills dir. */
+  args: z.array(z.string().max(SCRIPT_ARG_MAX_CHARS)).max(SCRIPT_MAX_ARGS).optional(),
+};
+export const RunScriptInputSchema = z.object(RunScriptInputShape);
+export type RunScriptInput = z.infer<typeof RunScriptInputSchema>;
+
+/** `ok` is true only for exit code 0; a non-zero exit still returns stdout/stderr (no `error`). */
+export const RunScriptOutputSchema = z.union([
+  z.object({
+    ok: z.boolean(),
+    exitCode: z.number().int().nullable(),
+    stdout: z.string(),
+    stderr: z.string(),
+    truncated: z.boolean(),
+    durationMs: z.number().int().nonnegative(),
+  }),
+  z.object({ error: ToolErrorSchema }),
+]);
+export type RunScriptOutput = z.infer<typeof RunScriptOutputSchema>;
+
+// --- write_scratch (T-918) ---
+/** Write one text file into this run's scratch dir (the only place the agent may write). */
+export const WriteScratchInputShape = {
+  /** Relative path inside the scratch dir, e.g. `script_v1.md` (max 3 segments, [A-Za-z0-9._-]). */
+  path: z.string().min(1).max(120),
+  content: z.string().max(SCRATCH_MAX_FILE_CHARS),
+};
+export const WriteScratchInputSchema = z.object(WriteScratchInputShape);
+export type WriteScratchInput = z.infer<typeof WriteScratchInputSchema>;
+
+export const WriteScratchOutputSchema = z.union([
+  z.object({ ok: z.literal(true), path: z.string(), bytes: z.number().int().nonnegative() }),
+  z.object({ error: ToolErrorSchema }),
+]);
+export type WriteScratchOutput = z.infer<typeof WriteScratchOutputSchema>;

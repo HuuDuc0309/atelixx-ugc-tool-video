@@ -17,13 +17,21 @@ query({
     cwd: env.WORK_SPACE_DIR,                       // /workspace (read-only mount)
     settingSources: ['project'],                   // nạp .claude/skills từ work_space
     systemPrompt: SYSTEM_PROMPT + '\n' + ctx.agentConfig.extraSystemPrompt,
-    allowedTools: ['Read', 'Glob', 'Grep', 'mcp__app__get_project_context', 'mcp__app__generate_video'],
+    tools: ['Skill', 'Read', 'Glob', 'Grep'],       // base built-ins; Bash/Write/Edit/Web* không tồn tại với model
+    permissionMode: 'dontAsk',
+    allowedTools: ['Skill', 'Read', 'Glob', 'Grep', 'mcp__app__get_project_context', 'mcp__app__generate_video',
+                   'mcp__app__run_script', 'mcp__app__write_scratch'],   // v7 T-918: 2 tool cuối chỉ khi run có scratch dir
     disallowedTools: ['Write', 'Edit', 'Bash', 'WebFetch', 'WebSearch'],
     mcpServers: { app: createAppMcpServer(jobCtx) },  // in-process: createSdkMcpServer + tool()
+    strictMcpConfig: true,                         // v7 T-918: bỏ qua mọi MCP server khai báo trong work_space
+    hooks: {                                        // v7 T-918: cổng chặn mọi tool call (deny-by-default)
+      PreToolUse: [{ hooks: [toolGate], onFailure: 'block' }],
+      PreSkillShellCommand: [{ hooks: [denySkillShell], onFailure: 'block' }],
+    },
     model: ctx.agentModel,
     maxTurns: ctx.agentConfig.maxTurns,
     env: {
-      ...process.env,
+      ...cleanEnv(process.env),                    // v7 T-918: bỏ ANTHROPIC_*/CLAUDE_* và mọi biến *_TOKEN/*_SECRET/*_PASSWORD/*_API_KEY, MONGO_*/REDIS_*/MINIO_*/GEMINI_*/HIGGSFIELD_*/TEIN_*/ROUTER_*
       ANTHROPIC_BASE_URL: env.ROUTER_BASE_URL,     // http://llm-router:20128 — KHÔNG có /v1
       ANTHROPIC_AUTH_TOKEN: env.ROUTER_API_KEY,    // Bearer key từ dashboard 9router
       CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR,    // /claude-config (volume)
@@ -32,6 +40,8 @@ query({
 });
 ```
 - Không dùng `resume` (mỗi project 1 lượt).
+- **Không có Bash/Write/Edit** (T-918): agent chạy script skill + ghi file nháp qua 2 MCP tool `run_script`/`write_scratch` (mục "Script sandbox"), không qua shell. Lý do không dùng `Bash` + `canUseTool`: Bash đi qua shell (parse chuỗi dễ bị lách), thừa hưởng toàn bộ env của CLI (router key, service token), có tham số thoát (`dangerouslyDisableSandbox`, `run_in_background`); và với `permissionMode: 'dontAsk'` + `allowedTools` thì `canUseTool` không được gọi — SDK khuyến nghị dùng hook `PreToolUse` để chặn mọi tool call.
+- **Cổng PreToolUse (T-918, `src/tool-policy.ts`)**: chỉ cho tool nằm trong `[...tools, ...allowedTools]`; tool `mcp__*` phải đến từ server in-process (`mcp_server.source === 'sdk'` nếu CLI báo); `Read`/`Glob`/`Grep` chỉ được chạm đường dẫn (sau `realpath`, chặn `..`, `~`, symlink thoát) trong `WORK_SPACE_DIR`, scratch của run, và `<CLAUDE_CONFIG_DIR>/projects` (nơi CLI lưu tool result lớn). `onFailure: 'block'`: hook lỗi = chặn. Skill không được chạy lệnh shell nhúng (`PreSkillShellCommand` luôn deny).
 - Tên option phải đối chiếu lại với version SDK cài thực tế (T-020 ghi vào `source/apps/agent-service/SDK_NOTES.md`). Nếu SDK đổi tên → sửa wrapper, **không** đổi hành vi.
 
 ## Debug events (v5 T-911, mở rộng v6 T-913)
@@ -44,7 +54,7 @@ Khi `ctx.project.debug === true` (lượt chạy thử admin), agent-service ph�
 | `session` (v6) | SDK `system/init` | `init` | — | JSON `DebugSessionInfo`: `model, cwd, tools[], skills[], mcpServers[{name,status}], permissionMode, claudeCodeVersion, stub` |
 | `assistant` | SDK stream (block `text`) — **mọi** đoạn, không chỉ đoạn cuối | — | — | text |
 | `thinking` (v6) | SDK stream (block `thinking` / `redacted_thinking`) | — | — | text (chỉ khi model/router có phát) |
-| `tool_call` | SDK stream (`tool_use` của `Read`/`Glob`/`Grep`/`Skill`/MCP) | tên tool | args JSON đầy đủ | — |
+| `tool_call` | SDK stream (`tool_use` của `Read`/`Glob`/`Grep`/`Skill`/MCP, gồm `mcp__app__run_script` / `mcp__app__write_scratch` từ T-918) | tên tool | args JSON đầy đủ | — |
 | `tool_result` | SDK stream (user block `tool_result`) | tên tool (tra theo `tool_use_id`) | — | nội dung đã flatten thành text (block `text` nối bằng `\n`, ảnh → `[image]`) |
 | `file` | SDK stream (`Read`/`Glob`/`Grep`/`Skill`) | path / skill | — | `{"tool": ...}` (trùng thông tin `tool_call`, UI v6 bỏ qua) |
 | `step` | worker / MCP tools | `run_started`, `query`, `media_job_created`, `media_job_status`, `run_finished`, `debug_truncated`… | — | JSON chi tiết |
@@ -105,6 +115,22 @@ Quy tắc:
 - Gọi lần 2 trong cùng run → api trả `409 GENERATION_EXISTS` → tool trả lỗi.
 - **Ngoại lệ v7:** nếu `POST /internal/media/jobs` trả `INVALID_PARAMS` (vd prompt vượt giới hạn model — message nêu số ký tự hiện tại và giới hạn; id ảnh sai) thì chưa tạo job/chưa trừ credit → tool cho agent sửa và gọi lại, tối đa `MAX_INVALID_PARAMS_ATTEMPTS = 3` lần gọi trong 1 run; lỗi khác (402, 429, provider…) vẫn không gọi lại. `status prompt/done` chỉ phát ở lần đầu.
 
+### `run_script` (v7, T-918)
+- Input (zod, `@ugc/core` `RunScriptInputShape`): `{ script: string, args?: string[] }` — `script = "<skill>/scripts/<name>.py"` (hoặc đường dẫn tuyệt đối tương ứng dưới `<WORK_SPACE_DIR>/.claude/skills`); `args` là **mảng argv** (tối đa 32 phần tử, mỗi phần tử ≤ 2 000 ký tự), **không** quote/escape, không qua shell.
+- Output: `{ ok, exitCode, stdout, stderr, truncated, durationMs }` (`ok = exitCode === 0`; exit ≠ 0 vẫn trả stdout/stderr, **không** phải `error`) hoặc `{ error: { code, message } }` (`INVALID_PARAMS` bị từ chối, `TIMEOUT`, `RATE_LIMITED` quá 40 lần/run, `INTERNAL`). Tool không throw.
+- Allowlist cứng: `<skill>` khớp `^[a-z0-9][a-z0-9_-]{0,63}$`, đúng thư mục `scripts/`, tên file `^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\.py$`, file thật (`realpath`) nằm trong `.claude/skills/<skill>/scripts/` (symlink thoát bị từ chối). Mọi thứ khác (ký tự shell, khoảng trắng, `..`, `.sh`, thư mục con…) bị từ chối **trước khi** chạy tiến trình.
+- Cách chạy: `spawn(AGENT_PYTHON_BIN, ['-I','-X','utf8','-c', <bootstrap>, <script>, ...args], { shell: false, cwd: <scratch>, stdio: ['ignore','pipe','pipe'], detached })`. `-I` = isolated (bỏ `PYTHON*`, user site, cwd khỏi `sys.path`). Bootstrap (POSIX) đặt `RLIMIT_AS` 512 MB, `RLIMIT_FSIZE` 8 MB, `RLIMIT_CPU` = timeout + 2 s, `RLIMIT_NOFILE` 64 rồi `runpy.run_path(script, '__main__')`.
+- **Env của tiến trình** dựng từ đầu, không thừa hưởng gì: `PATH=/usr/local/bin:/usr/bin:/bin`, `LANG/LC_ALL=C.UTF-8`, `TZ=ICT-7` (script dùng "hôm nay" theo giờ VN), `HOME=TMPDIR=<scratch>`. Không có `ROUTER_*`, `SERVICE_TOKEN`, `MONGO_URL`, `REDIS_URL`, `MINIO_*`, `ANTHROPIC_*`…
+- **Args kiểm đường dẫn**: arg (hoặc giá trị sau `--flag=`) chứa `/` hoặc `\`, bắt đầu bằng `~`, hoặc là `.`/`..` coi là **đường dẫn**: resolve (theo cwd = scratch nếu tương đối, theo `realpath`) phải nằm trong scratch **hoặc** thư mục skills; giá trị của cờ ghi (`--out`, `--output`, `-o`, `--file`, `--dest`, `--to`) phải nằm trong **scratch**. Cờ chứa `/` bị từ chối (`-o/etc/x`). Tên file trần (không `/`) = file trong scratch. Text tự do (shop, deal…) đi nguyên văn qua argv nên `& ; $() \`` ` vô hại.
+- Giới hạn (`@ugc/core`): `SCRIPT_TIMEOUT_MS` 20 s (SIGKILL cả process group), `SCRIPT_OUTPUT_MAX_BYTES` 32 KB mỗi luồng stdout/stderr (cắt, `truncated: true`, đuôi `…[truncated]`; in quá 8× trần thì kill), `SCRIPT_MAX_CALLS_PER_RUN` 40 (chỉ tính lệnh hợp lệ), mỗi run chạy tuần tự từng script.
+- Không chặn mạng ở mức OS (container không có `CAP_SYS_ADMIN` để `unshare -n`): an toàn dựa vào việc **chỉ chạy script nằm trong work_space** (admin API không cho upload `.py`: đuôi cho phép chỉ `.json .md .jpg .png .webp .mp4 .webm`), agent không viết được mã thực thi (scratch chỉ nhận `.md .txt .json .csv`), script chạy với env rỗng bí mật, và work_space mount `ro`. Script skill phải chỉ dùng stdlib.
+
+### `write_scratch` (v7, T-918)
+- Input (`WriteScratchInputShape`): `{ path: string, content: string }` — `path` tương đối, tối đa 3 đoạn `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`, tối đa 120 ký tự, đuôi ∈ `SCRATCH_ALLOWED_EXTENSIONS` (`.md .txt .json .csv`); `content` ≤ `SCRATCH_MAX_FILE_CHARS` (100 000).
+- Output: `{ ok: true, path /* tuyệt đối */, bytes }` hoặc `{ error: { code: 'INVALID_PARAMS' | 'INTERNAL', message } }`. Ghi đè file cũ được.
+- Đây là nơi **duy nhất** agent ghi được. Scratch = `<AGENT_SCRATCH_ROOT>/run-<runId>/` (mode 0700), tạo khi run bắt đầu, xoá ở `finally` (và dọn thư mục mồ côi > 6 h khi service khởi động). Hạn mức: `SCRATCH_MAX_FILES` 40 file, `SCRATCH_MAX_TOTAL_BYTES` 2 MB/run. Không ghi qua symlink; mọi đoạn đường dẫn phải là thư mục thật; kiểm `realpath` sau khi ghi.
+- Run không tạo được scratch (vd `/tmp` chỉ đọc) → 2 tool này **không** được đăng ký, run vẫn chạy (đọc skill + `generate_video`).
+
 ## Luật SYSTEM_PROMPT (nội dung tối thiểu, viết trong `src/prompts.ts`)
 
 1. Bạn là engine viết **master prompt** cho model video theo đúng template. Không trò chuyện lan man.
@@ -115,3 +141,4 @@ Quy tắc:
 6. Kết thúc bằng 1–2 câu tiếng Việt cho khách (vd "Video của bạn đã sẵn sàng."). Không lộ prompt, tên model, đường dẫn file.
 7. Nếu tool trả lỗi: thông báo ngắn gọn bằng tiếng Việt theo `error.message` rồi dừng. Ngoại lệ: lỗi "prompt quá dài" → rút gọn prompt dưới giới hạn và gọi lại.
 8. Trước khi viết prompt, gọi `POST /internal/events status {step:'prompt', state:'running'}` — **do code wrapper làm** khi bắt đầu query, không phải model.
+9. (v7, T-918) Skill có thể bảo chạy `python3 scripts/<tên>.py ...` hoặc lưu file nháp: agent **không có shell** — dùng `run_script` (script `"<skill>/scripts/<tên>.py"`, args là mảng argv không quote) và `write_scratch` (tên file trần, vd `script_v1.md`). Lệnh/đường dẫn/ghi file khác bị từ chối. Quy tắc 4–6 (generate_video, báo lỗi, không retry) chỉ áp dụng cho `generate_video`; không bao giờ lộ output script/tên file/đường dẫn cho khách.

@@ -9,6 +9,7 @@ import { createLogger } from '@ugc/shared/agent';
 import { describe, expect, it, vi } from 'vitest';
 import type { SdkRuntimeConfig } from './config.js';
 import type { InternalClient } from './internal-client.js';
+import type { ScriptSandbox } from './script-sandbox.js';
 import { processAgentRun, type JobContext } from './worker.js';
 
 const logger = createLogger({ service: 'agent-service-test', level: 'silent' });
@@ -267,5 +268,107 @@ describe('processAgentRun', () => {
         runAgent: async () => ({ assistantMessage: '', agentModel: 'chang-chanh' }),
       }),
     ).rejects.toThrow(/api down/);
+  });
+});
+
+describe('per-run script sandbox (T-918)', () => {
+  const fakeSandbox = (): ScriptSandbox & { disposed: number } => {
+    const sb = {
+      scratchDir: '/tmp/agent-scratch/run-x',
+      skillsRoot: '/workspace/.claude/skills',
+      disposed: 0,
+      runScript: async () => ({ error: { code: 'INTERNAL' as const, message: 'unused' } }),
+      writeScratch: () => ({ error: { code: 'INTERNAL' as const, message: 'unused' } }),
+      dispose() {
+        sb.disposed += 1;
+      },
+    };
+    return sb;
+  };
+
+  it('creates the sandbox per run, hands it to the MCP factory and the SDK guard, and disposes it after', async () => {
+    const { client, calls } = fakeClient({ mediaStatus: 'succeeded' });
+    const sandbox = fakeSandbox();
+    const created: string[] = [];
+    let mcpSandbox: ScriptSandbox | undefined;
+    let guard: unknown;
+    await processAgentRun(job, {
+      client,
+      config,
+      logger,
+      createSandbox: (id) => {
+        created.push(id);
+        return sandbox;
+      },
+      createMcp: (_jobCtx, _debug, sb) => {
+        mcpSandbox = sb;
+        return { mcpServers: {}, allowedTools: [] };
+      },
+      runAgent: async (params) => {
+        guard = params.guard;
+        expect(sandbox.disposed).toBe(0); // still alive while the agent runs
+        return { assistantMessage: 'ok', agentModel: 'chang-chanh' };
+      },
+    });
+    expect(created).toEqual([runId]);
+    expect(mcpSandbox).toBe(sandbox);
+    expect(guard).toEqual({ scratchDir: sandbox.scratchDir });
+    expect(sandbox.disposed).toBe(1);
+    expect(calls.finish).toHaveLength(1);
+  });
+
+  it('disposes the sandbox when runAgent throws', async () => {
+    const { client } = fakeClient();
+    const sandbox = fakeSandbox();
+    await processAgentRun(job, {
+      client,
+      config,
+      logger,
+      createSandbox: () => sandbox,
+      runAgent: async () => {
+        throw new Error('sdk exploded');
+      },
+    });
+    expect(sandbox.disposed).toBe(1);
+  });
+
+  it('still runs (without script tools) when the sandbox cannot be created', async () => {
+    const { client, calls } = fakeClient({ mediaStatus: 'succeeded' });
+    let guard: unknown = 'unset';
+    let mcpSandbox: ScriptSandbox | undefined = fakeSandbox();
+    await processAgentRun(job, {
+      client,
+      config,
+      logger,
+      createSandbox: () => {
+        throw new Error('tmp is read-only');
+      },
+      createMcp: (_j, _d, sb) => {
+        mcpSandbox = sb;
+        return { mcpServers: {}, allowedTools: [] };
+      },
+      runAgent: async (params) => {
+        guard = params.guard;
+        return { assistantMessage: 'ok', agentModel: 'chang-chanh' };
+      },
+    });
+    expect(guard).toBeUndefined();
+    expect(mcpSandbox).toBeUndefined();
+    expect(calls.finish).toHaveLength(1);
+  });
+
+  it('disposes the sandbox even when finishRun fails', async () => {
+    const { client } = fakeClient({ finishError: new Error('api down') });
+    const sandbox = fakeSandbox();
+    await expect(
+      processAgentRun(job, {
+        client,
+        config,
+        logger,
+        createSandbox: () => sandbox,
+        runAgent: async () => ({ assistantMessage: '', agentModel: 'chang-chanh' }),
+      }),
+    ).rejects.toThrow(/api down/);
+    expect(sandbox.disposed).toBe(1);
   });
 });

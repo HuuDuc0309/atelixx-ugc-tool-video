@@ -1,6 +1,6 @@
 import { ConfigError } from '@ugc/shared/agent';
 import { describe, expect, it } from 'vitest';
-import { createSdkRuntimeConfig, loadAgentConfig, normalizeRouterBaseUrl } from './config.js';
+import { createSdkRuntimeConfig, defaultScriptsConfig, loadAgentConfig, normalizeRouterBaseUrl } from './config.js';
 
 const validEnv = {
   REDIS_URL: 'redis://localhost:6379',
@@ -58,5 +58,14 @@ describe('createSdkRuntimeConfig', () => {
     expect(runtime.claudeConfigDir).toBe('/claude-config');
     expect(runtime.maxAttempts).toBe(3);
     expect(runtime.queryTimeoutMs).toBeGreaterThan(0);
+  });
+
+  it('derives the script sandbox settings with safe defaults and optional env overrides (T-918)', () => {
+    const base = createSdkRuntimeConfig(loadAgentConfig(validEnv), {});
+    expect(base.scripts?.pythonBin).toBe('python3');
+    expect(base.scripts?.scratchRoot).toMatch(/agent-scratch$/);
+    const custom = defaultScriptsConfig({ AGENT_PYTHON_BIN: '/usr/bin/python3.11', AGENT_SCRATCH_ROOT: '/data/scratch' });
+    expect(custom).toEqual({ pythonBin: '/usr/bin/python3.11', scratchRoot: expect.stringMatching(/scratch$/) });
+    expect(defaultScriptsConfig({ AGENT_PYTHON_BIN: '' }).pythonBin).toBe('python3');
   });
 });
