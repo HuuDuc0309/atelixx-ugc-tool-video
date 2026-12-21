@@ -4,11 +4,12 @@ title: "Tích hợp 4 template Grow Gold (UGC, Retailer, Promo quà tặng, Prom
 phase: P1
 track: content
 type: feature
-status: todo
-assignee:
+status: in_progress
+assignee: subagent (opus)
 depends_on: [T-917, T-918]
 contracts: [01-template, 09-agent-mcp-tools]
 estimate: 8h
+started: 2026-12-21
 ---
 
 ## Mục tiêu
