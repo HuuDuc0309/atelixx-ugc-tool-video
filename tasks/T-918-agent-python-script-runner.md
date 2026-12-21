@@ -4,11 +4,12 @@ title: "Agent chạy được script Python của skill (Bash hạn chế, Pytho
 phase: P1
 track: backend
 type: contract-change
-status: todo
-assignee:
+status: in_progress
+assignee: subagent (opus)
 depends_on: [T-917]
 contracts: [09-agent-mcp-tools, 11-env-and-compose]
 estimate: 6h
+started: 2026-12-21
 ---
 
 ## Mục tiêu
