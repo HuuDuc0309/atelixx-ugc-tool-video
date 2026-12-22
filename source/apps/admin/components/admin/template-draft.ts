@@ -8,7 +8,10 @@ import {
   SELECT_MAX_OPTIONS,
   SELECT_MIN_OPTIONS,
   SLUG_REGEX,
+  VOICE_ID_REGEX,
+  VoiceConfigSchema,
   checkVideoParams,
+  isVoicePlaceholder,
   effectiveMaxRefImages,
   type AdminTemplateDto,
   type AdminVideoModelDto,
@@ -18,6 +21,7 @@ import {
   type SelectOption,
   type Template,
   type TextField,
+  type VoiceConfig,
   VideoProviderId as VIDEO_PROVIDER_IDS,
   type VideoProviderId,
 } from '@ugc/core';
@@ -86,6 +90,29 @@ function normalizeFixedReference(raw: unknown): FixedReference {
   return { key: str(r.key), file: str(r.file), label: str(r.label), role: str(r.role) };
 }
 
+function optionalNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+/** `template.json › voice` (T-922): absent/not an object = no voice; invalid numbers are kept so the form can flag them. */
+function normalizeVoice(raw: unknown): VoiceConfig | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const stability = optionalNumber(r.stability);
+  const similarityBoost = optionalNumber(r.similarityBoost);
+  const style = optionalNumber(r.style);
+  const speed = optionalNumber(r.speed);
+  return {
+    provider: 'elevenlabs',
+    voiceId: str(r.voiceId),
+    ...(str(r.modelId) ? { modelId: str(r.modelId) } : {}),
+    ...(stability !== undefined ? { stability } : {}),
+    ...(similarityBoost !== undefined ? { similarityBoost } : {}),
+    ...(style !== undefined ? { style } : {}),
+    ...(speed !== undefined ? { speed } : {}),
+  };
+}
+
 /** Fill every default from a raw `template.json` (or a list item), keeping invalid values so the form can flag them. */
 export function normalizeTemplateDraft(raw: unknown, fallbackSlug: string): Template {
   const r = record(raw);
@@ -94,6 +121,7 @@ export function normalizeTemplateDraft(raw: unknown, fallbackSlug: string): Temp
   const params = record(video.params);
   const provider = str(video.provider);
   const aspectRatio = str(params.aspectRatio);
+  const voice = normalizeVoice(r.voice);
   return {
     slug: str(r.slug, fallbackSlug),
     name: str(r.name),
@@ -121,6 +149,7 @@ export function normalizeTemplateDraft(raw: unknown, fallbackSlug: string): Temp
       ...(str(video.resolution) ? { resolution: str(video.resolution) } : {}),
     },
     agent: { model: str(record(r.agent).model) || null },
+    ...(voice ? { voice } : {}),
     instructionsFile: str(r.instructionsFile, 'instructions.md'),
     skills: stringList(r.skills),
     rules: stringList(r.rules),
@@ -147,6 +176,19 @@ export function emptyTemplateDraft(slug: string, name: string): Template {
     instructionsFile: 'instructions.md',
     skills: [],
     rules: [],
+  };
+}
+
+/** Stable key order, optional fields omitted. */
+function voiceJson(voice: VoiceConfig): VoiceConfig {
+  return {
+    provider: voice.provider,
+    voiceId: voice.voiceId,
+    ...(voice.modelId ? { modelId: voice.modelId } : {}),
+    ...(voice.stability !== undefined ? { stability: voice.stability } : {}),
+    ...(voice.similarityBoost !== undefined ? { similarityBoost: voice.similarityBoost } : {}),
+    ...(voice.style !== undefined ? { style: voice.style } : {}),
+    ...(voice.speed !== undefined ? { speed: voice.speed } : {}),
   };
 }
 
@@ -192,6 +234,8 @@ export function toTemplateJson(draft: Template): string {
       : {}),
     video: draft.video,
     agent: draft.agent,
+    // T-922: only a template with voice-over carries the key (turning it off removes it).
+    ...(draft.voice ? { voice: voiceJson(draft.voice) } : {}),
     instructionsFile: draft.instructionsFile,
     skills: draft.skills,
     rules: draft.rules,
@@ -401,6 +445,32 @@ export function validateTemplateDraft(
         'inputSchema.imageSlots',
         `Model này cần ít nhất ${model.minRefImages} ảnh: thêm ô ảnh hoặc ảnh cố định.`,
       );
+    }
+  }
+
+  if (draft.voice) {
+    const voice = draft.voice;
+    if (isVoicePlaceholder(voice) || !voice.voiceId.trim()) {
+      push(issues, 'voice.voiceId', 'Chưa chọn giọng — chọn một giọng (hoặc nhập mã giọng) trước khi lưu.');
+    } else if (!VOICE_ID_REGEX.test(voice.voiceId)) {
+      push(issues, 'voice.voiceId', 'Mã giọng chỉ gồm chữ, số, gạch ngang, gạch dưới (tối đa 64 ký tự).');
+    }
+    if (voice.modelId !== undefined && (voice.modelId.length < 1 || voice.modelId.length > 100)) {
+      push(issues, 'voice.modelId', 'Tên model giọng từ 1 đến 100 ký tự.');
+    }
+    const ranges: ReadonlyArray<[keyof VoiceConfig, string, string]> = [
+      ['stability', 'Độ ổn định', 'từ 0 đến 1'],
+      ['similarityBoost', 'Độ tương đồng', 'từ 0 đến 1'],
+      ['style', 'Phong cách', 'từ 0 đến 1'],
+      ['speed', 'Tốc độ', 'từ 0.7 đến 1.2'],
+    ];
+    for (const [key, label, range] of ranges) {
+      const value = voice[key];
+      if (value === undefined) continue;
+      // The core schema owns the bounds; only the message is ours.
+      if (!VoiceConfigSchema.safeParse({ provider: voice.provider, voiceId: 'x', [key]: value }).success) {
+        push(issues, `voice.${key}`, `${label} phải ${range}.`);
+      }
     }
   }
 

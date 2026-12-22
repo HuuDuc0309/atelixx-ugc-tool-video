@@ -251,3 +251,34 @@ describe('template-draft — api 422 errors', () => {
     expect(issues['inputSchema.textFields.0.options']).toBe('Ô chọn chưa hợp lệ: cần 2–12 lựa chọn, giá trị không trùng.');
   });
 });
+
+describe('voice (T-925)', () => {
+  it('a template without voice stays free of the key and round-trips unchanged', () => {
+    const d = draft();
+    expect(d.voice).toBeUndefined();
+    expect(JSON.parse(toTemplateJson(d))).not.toHaveProperty('voice');
+  });
+
+  it('keeps voice through normalize + toTemplateJson, and drops it when turned off', () => {
+    const d = normalizeTemplateDraft(
+      { ...JSON.parse(toTemplateJson(draft())), voice: { provider: 'elevenlabs', voiceId: 'abc_123', speed: 1.1 } },
+      'counter-promo',
+    );
+    expect(d.voice).toEqual({ provider: 'elevenlabs', voiceId: 'abc_123', speed: 1.1 });
+    expect(JSON.parse(toTemplateJson(d)).voice).toEqual({ provider: 'elevenlabs', voiceId: 'abc_123', speed: 1.1 });
+    const { voice: _off, ...rest } = d;
+    expect(JSON.parse(toTemplateJson(rest))).not.toHaveProperty('voice');
+  });
+
+  it('refuses the placeholder voiceId, a bad id and out-of-range numbers', () => {
+    const base = draft();
+    const check = (voice: Template['voice']) =>
+      issueMap(validateTemplateDraft({ ...base, ...(voice ? { voice } : {}) }, models));
+    expect(check({ provider: 'elevenlabs', voiceId: 'CHON_GIONG_O_ADMIN' })['voice.voiceId']).toContain('Chưa chọn giọng');
+    expect(check({ provider: 'elevenlabs', voiceId: 'bad id!' })['voice.voiceId']).toContain('Mã giọng');
+    const ranges = check({ provider: 'elevenlabs', voiceId: 'ok', stability: 2, speed: 3 });
+    expect(ranges['voice.stability']).toBeTruthy();
+    expect(ranges['voice.speed']).toBeTruthy();
+    expect(check({ provider: 'elevenlabs', voiceId: 'ok', speed: 1 })).toEqual({});
+  });
+});

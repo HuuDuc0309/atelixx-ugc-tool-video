@@ -22,6 +22,7 @@ import type {
   ListLlmModelsRes,
   ListTemplateFilesRes,
   ListVideoModelsRes,
+  ListVoicesRes,
   ReadFileRes,
   RenameFileRes,
   RestoreFileRes,
@@ -71,6 +72,8 @@ export interface AdminApi {
   listLlmModels(): Promise<ListLlmModelsRes>;
   /** GET /api/admin/video-models */
   listVideoModels(): Promise<ListVideoModelsRes>;
+  /** GET /api/admin/voices (T-922) — ElevenLabs voices; an unconfigured key comes back as an ApiError (PROVIDER_ERROR). */
+  listVoices(): Promise<ListVoicesRes>;
   /** GET /api/admin/generations */
   listGenerations(params?: ListGenerationsParams): Promise<ListGenerationsRes>;
   /** GET /api/admin/generations/:id */

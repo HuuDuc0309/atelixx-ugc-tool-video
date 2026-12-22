@@ -5,6 +5,7 @@
 // With NEXT_PUBLIC_USE_MOCK=1 `api` is the in-memory mock (lib/mock) — same interface.
 import {
   AdjustCreditResSchema,
+  AdminApiPaths,
   CreateDebugRunResSchema,
   CreateDirResSchema,
   CreateTemplateResSchema,
@@ -22,6 +23,7 @@ import {
   ListLlmModelsResSchema,
   ListTemplateFilesResSchema,
   ListVideoModelsResSchema,
+  ListVoicesResSchema,
   ReadFileResSchema,
   RenameFileResSchema,
   RestoreFileResSchema,
@@ -167,6 +169,7 @@ export function createHttpApi(baseUrl: string = API_URL, fetchImpl?: FetchLike):
         request('POST', '/api/admin/files/restore', RestoreFileResSchema, { path, backupPath }),
       listLlmModels: () => request('GET', '/api/admin/llm-models', ListLlmModelsResSchema),
       listVideoModels: () => request('GET', '/api/admin/video-models', ListVideoModelsResSchema),
+      listVoices: () => request('GET', AdminApiPaths.voices, ListVoicesResSchema),
       listGenerations: (params: ListGenerationsParams = {}) =>
         request(
           'GET',

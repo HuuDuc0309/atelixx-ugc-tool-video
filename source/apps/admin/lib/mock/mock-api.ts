@@ -5,6 +5,7 @@ import type {
   AdminTemplateDto,
   CreateTemplateReq,
   DebugEventDto,
+  DebugRunStatusDto,
   FileTreeEntry,
   FileVersionDto,
   GenerationDetailDto,
@@ -15,10 +16,13 @@ import type {
 import { ApiError } from '../api-error';
 import type { ApiClient, ListGenerationsParams } from '../api-types';
 import {
+  MOCK_VIDEO_URL,
   mockAdminTemplates,
   mockGenerations,
   mockLlmModels,
+  mockToneDataUri,
   mockVideoModels,
+  mockVoices,
 } from './data';
 
 const NOW = () => new Date().toISOString();
@@ -141,6 +145,21 @@ function mockTree(): FileTreeEntry[] {
     ...[...MOCK_FILES].map((path) => ({ path, type: 'file' as const })),
   ];
   return entries.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+// --- Debug run scenarios (T-925): a template with voice gets a V2 timeline -------------------------
+
+/** plain = no voice; voice = VO + compose ok; voice-failed / compose-failed = fallback to the original video. */
+type DebugScenario = 'plain' | 'voice' | 'voice-failed' | 'compose-failed';
+const RUN_SCENARIOS = new Map<string, DebugScenario>();
+
+function scenarioFor(slug: string, note: string | undefined): DebugScenario {
+  const template = ADMIN_TEMPLATES.find((t) => t.slug === slug);
+  if (!template || template.valid !== true || !template.voice) return 'plain';
+  const text = (note ?? '').toLowerCase();
+  if (text.includes('loi-voice')) return 'voice-failed';
+  if (text.includes('loi-ghep')) return 'compose-failed';
+  return 'voice';
 }
 
 // --- Pagination --------------------------------------------------------------------------
@@ -270,6 +289,10 @@ export function createMockApi(): ApiClient {
         return { models: mockVideoModels };
       },
 
+      async listVoices() {
+        return { voices: mockVoices };
+      },
+
       async listGenerations(params: ListGenerationsParams = {}) {
         const limit = params.limit ?? 50;
         const filtered: GenerationLogDto[] = mockGenerations.filter(
@@ -303,14 +326,18 @@ export function createMockApi(): ApiClient {
 
       // --- debug E2E (T-911): in-memory demo timeline ---------------------------------
       async createDebugRun(req) {
-        return { projectId: `debug-${Date.now()}`, runId: `debug-run-${Date.now()}` };
+        const runId = `debug-run-${Date.now()}`;
+        RUN_SCENARIOS.set(runId, scenarioFor(req.templateSlug, req.note));
+        return { projectId: `debug-${Date.now()}`, runId };
       },
 
       async listDebugEvents(runId) {
-        return { events: mockDebugEvents(runId) };
+        return { events: mockDebugEvents(runId, RUN_SCENARIOS.get(runId) ?? 'plain') };
       },
 
       async getDebugRun(runId) {
+        const scenario = RUN_SCENARIOS.get(runId) ?? 'plain';
+        if (scenario !== 'plain') return mockVoiceRunStatus(runId, scenario);
         return {
           projectId: `debug-${runId}`,
           runId,
@@ -334,7 +361,7 @@ export function createMockApi(): ApiClient {
       },
 
       streamDebugRun(runId, onEvent) {
-        const timers = mockDebugEvents(runId).map((event, i) =>
+        const timers = mockDebugEvents(runId, RUN_SCENARIOS.get(runId) ?? 'plain').map((event, i) =>
           setTimeout(() => onEvent(event), 400 * (i + 1)),
         );
         return { close: () => timers.forEach(clearTimeout) };
@@ -344,9 +371,150 @@ export function createMockApi(): ApiClient {
 }
 
 /** A small demo timeline so the /debug screen can be demoed without the api (T-913 shapes). */
-function mockDebugEvents(runId: string): DebugEventDto[] {
+function mockDebugEvents(runId: string, scenario: DebugScenario = 'plain'): DebugEventDto[] {
   const start = Date.now();
   type Entry = Pick<DebugEventDto, 'kind'> & Partial<Omit<DebugEventDto, 'kind'>>;
+  const entries: Entry[] = scenario === 'plain' ? plainEntries() : voiceEntries(scenario);
+  return entries.map((entry, i) => ({
+    id: `${runId}-${i}`,
+    projectId: 'mock',
+    runId,
+    seq: i + 1,
+    name: null,
+    input: null,
+    output: null,
+    toolUseId: null,
+    isError: false,
+    createdAt: new Date(start + i * 400).toISOString(),
+    ...entry,
+  }));
+}
+
+type MockEntry = Pick<DebugEventDto, 'kind'> & Partial<Omit<DebugEventDto, 'kind'>>;
+
+const MOCK_VO_SEGMENTS = [
+  { text: 'Mình mở hộp sữa Grow này cho bé nhé.', pauseAfterSec: 0.4 },
+  { text: 'Bé uống rất thích, mẹ yên tâm hơn nhiều.' },
+  { text: 'Ghé cửa hàng nhận ưu đãi hôm nay!' },
+];
+
+function voiceEntries(scenario: Exclude<DebugScenario, 'plain'>): MockEntry[] {
+  const voiceOk = scenario !== 'voice-failed';
+  return [
+    { kind: 'step', name: 'run_started', output: '{"agentModel":"chang-chanh","stub":true}' },
+    { kind: 'prompt', name: 'user', input: 'Template: Mở hộp sản phẩm (mo-hop) — có giọng đọc (VO)' },
+    {
+      kind: 'session',
+      name: 'init',
+      output: JSON.stringify({
+        model: 'chang-chanh',
+        cwd: '/workspace',
+        tools: ['Skill', 'Read', 'mcp__app__generate_voice', 'mcp__app__generate_video'],
+        skills: ['video-prompt-writing'],
+        mcpServers: [{ name: 'app', status: 'connected' }],
+        permissionMode: 'dontAsk',
+        claudeCodeVersion: '2.1.0',
+        stub: true,
+      }),
+    },
+    { kind: 'thinking', output: 'Script has a VO column: write the lines, call generate_voice, then generate_video (no speech in the video prompt).' },
+    {
+      kind: 'tool_call',
+      name: 'mcp__app__generate_voice',
+      input: JSON.stringify({ segments: MOCK_VO_SEGMENTS }),
+      toolUseId: 'toolu_mock_voice',
+    },
+    voiceOk
+      ? { kind: 'step', name: 'voice_generated', output: '{"audioId":"mock-audio","durationSec":9.4,"characters":112,"costUsd":0.02464}' }
+      : { kind: 'step', name: 'voice_failed', output: '{"error":{"code":"PROVIDER_ERROR","message":"Chưa cấu hình giọng đọc."}}' },
+    voiceOk
+      ? {
+          kind: 'tool_result',
+          name: 'mcp__app__generate_voice',
+          output: '{"ok":true,"audioId":"mock-audio","durationSec":9.4,"characters":112,"costUsd":0.02464}',
+          toolUseId: 'toolu_mock_voice',
+        }
+      : {
+          kind: 'tool_result',
+          name: 'mcp__app__generate_voice',
+          output: '{"error":{"code":"PROVIDER_ERROR","message":"Chưa cấu hình giọng đọc."}}',
+          toolUseId: 'toolu_mock_voice',
+          isError: true,
+        },
+    { kind: 'tool_call', name: 'mcp__app__generate_video', input: '{"prompt":"Vertical UGC, background music only, nobody speaks…","referenceImageIds":["img-1"]}', toolUseId: 'toolu_mock_video' },
+    { kind: 'step', name: 'media_job_created', output: '{"jobId":"gen1","estimatedCost":0,"stub":true}' },
+    { kind: 'tool_result', name: 'mcp__app__generate_video', output: '{"ok":true,"status":"accepted"}', toolUseId: 'toolu_mock_video' },
+    { kind: 'step', name: 'agent_finished', output: '{"error":false}' },
+    { kind: 'step', name: 'media_job_status', output: '{"jobId":"gen1","status":"succeeded","stub":true}' },
+    ...(voiceOk
+      ? ([
+          { kind: 'step', name: 'compose_started', output: '{"generationId":"mock-gen"}' },
+          scenario === 'compose-failed'
+            ? { kind: 'step', name: 'compose_failed', output: '{"error":{"code":"COMPOSE_TIMEOUT","message":"ffmpeg quá thời gian chờ."}}' }
+            : { kind: 'step', name: 'compose_succeeded', output: '{"fitApplied":{"removedSec":1.2,"gaps":5,"tempoApplied":1.04}}' },
+          ...(scenario === 'compose-failed'
+            ? ([{ kind: 'step', name: 'compose_fallback', output: '{"reason":"COMPOSE_FAILED"}' }] satisfies MockEntry[])
+            : []),
+        ] satisfies MockEntry[])
+      : ([{ kind: 'step', name: 'compose_fallback', output: '{"reason":"VOICE_FAILED"}' }] satisfies MockEntry[])),
+    { kind: 'assistant', output: 'Video của bạn đã sẵn sàng.' },
+    { kind: 'step', name: 'run_finished', output: '{"status":"completed"}' },
+  ];
+}
+
+/** Completed status of a voice scenario: V2 fields of `DebugRunStatusDto` (T-922). */
+function mockVoiceRunStatus(runId: string, scenario: Exclude<DebugScenario, 'plain'>): DebugRunStatusDto {
+  const voiceOk = scenario !== 'voice-failed';
+  const composed = scenario === 'voice';
+  return {
+    projectId: `debug-${runId}`,
+    runId,
+    videoUrl: MOCK_VIDEO_URL,
+    projectStatus: 'completed',
+    runStatus: 'completed',
+    error: null,
+    generation: {
+      id: 'mock-gen',
+      status: 'succeeded',
+      stub: true,
+      provider: 'gemini',
+      model: 'veo-omni',
+      estimatedCost: 0,
+      actualCost: 0,
+      providerCost: null,
+      videoUrl: MOCK_VIDEO_URL,
+      error: null,
+      rawVideoUrl: composed ? MOCK_VIDEO_URL : null,
+      costs: { videoUsd: 0.4, voiceUsd: voiceOk ? 0.02464 : 0, totalUsd: voiceOk ? 0.42464 : 0.4 },
+      warnings: voiceOk
+        ? composed
+          ? []
+          : [{ code: 'COMPOSE_FAILED', message: 'COMPOSE_TIMEOUT: ffmpeg quá thời gian chờ.' }]
+        : [{ code: 'VOICE_FAILED', message: 'PROVIDER_ERROR: Chưa cấu hình giọng đọc.' }],
+      ...(voiceOk
+        ? composed
+          ? { compose: { status: 'succeeded' as const, fitApplied: { removedSec: 1.2, gaps: 5, tempoApplied: 1.04 } } }
+          : { compose: { status: 'failed' as const, error: { code: 'COMPOSE_TIMEOUT', message: 'ffmpeg quá thời gian chờ.' } } }
+        : {}),
+    },
+    voiceUrl: voiceOk ? mockToneDataUri(330, 1.5) : null,
+    voice: {
+      id: 'mock-audio',
+      status: voiceOk ? 'succeeded' : 'failed',
+      durationSec: voiceOk ? 9.4 : null,
+      characters: voiceOk ? 112 : 0,
+      costUsd: voiceOk ? 0.02464 : 0,
+      voiceId: 'mock-voice-mai',
+      modelId: 'eleven_multilingual_v2',
+      segments: MOCK_VO_SEGMENTS,
+      error: voiceOk ? null : { code: 'PROVIDER_ERROR', message: 'Chưa cấu hình giọng đọc.' },
+      stub: true,
+    },
+  };
+}
+
+function plainEntries(): MockEntry[] {
+  type Entry = MockEntry;
   const entries: Entry[] = [
     { kind: 'step', name: 'run_started', output: '{"agentModel":"chang-chanh","stub":true}' },
     { kind: 'prompt', name: 'system', input: 'You are the master-prompt engine for the video model…' },
@@ -391,17 +559,5 @@ function mockDebugEvents(runId: string): DebugEventDto[] {
     },
     { kind: 'step', name: 'run_finished', output: '{"status":"completed"}' },
   ];
-  return entries.map((entry, i) => ({
-    id: `${runId}-${i}`,
-    projectId: 'mock',
-    runId,
-    seq: i + 1,
-    name: null,
-    input: null,
-    output: null,
-    toolUseId: null,
-    isError: false,
-    createdAt: new Date(start + i * 400).toISOString(),
-    ...entry,
-  }));
+  return entries;
 }

@@ -8,10 +8,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowDownToLine,
+  AudioLines,
   Bot,
   Brain,
   ChevronRight,
   Film,
+  Layers,
   Pause,
   Terminal,
   TriangleAlert,
@@ -34,6 +36,17 @@ import {
   type ConsoleModel,
 } from './group-events';
 import { JsonView } from './json-view';
+import {
+  ComposePanel,
+  CostPanel,
+  FinalVideoPanel,
+  VoicePanel,
+  WarningsBanner,
+  describeFit,
+  describeStepError,
+  fmtSeconds,
+  fmtUsdAmount,
+} from './run-outputs';
 
 // --- formatting ---------------------------------------------------------------------------
 
@@ -303,6 +316,75 @@ function StepBlock({ block }: { block: Extract<ConsoleBlock, { type: 'step' }> }
         </>
       );
       break;
+    case 'voice_generated':
+      label = (
+        <>
+          <AudioLines className="mr-1.5 inline size-3.5 text-primary" aria-hidden />
+          Đã tạo giọng đọc
+          <Chip tone="success" className="ml-2">Xong</Chip>
+          <span className="text-muted">
+            {' '}
+            · {fmtSeconds(typeof data.durationSec === 'number' ? data.durationSec : null)} ·{' '}
+            {fmtNum(typeof data.characters === 'number' ? data.characters : null)} ký tự ·{' '}
+            {fmtUsdAmount(typeof data.costUsd === 'number' ? data.costUsd : null)}
+          </span>
+        </>
+      );
+      break;
+    case 'voice_failed':
+      label = (
+        <>
+          <AudioLines className="mr-1.5 inline size-3.5 text-danger" aria-hidden />
+          Tạo giọng đọc lỗi
+          <Chip tone="danger" className="ml-2">Lỗi</Chip>
+          <span className="ml-2 break-all text-danger">{describeStepError(block.data) ?? block.raw ?? ''}</span>
+        </>
+      );
+      break;
+    case 'compose_started':
+      label = (
+        <>
+          <Layers className="mr-1.5 inline size-3.5 text-primary" aria-hidden />
+          Bắt đầu ghép giọng vào video
+          <Chip tone="primary" className="ml-2">Đang ghép</Chip>
+        </>
+      );
+      break;
+    case 'compose_succeeded':
+      label = (
+        <>
+          <Layers className="mr-1.5 inline size-3.5 text-success" aria-hidden />
+          Ghép xong
+          <Chip tone="success" className="ml-2">Hoàn tất</Chip>
+          <span className="text-muted">
+            {' '}
+            · {describeFit(data.fitApplied !== null && typeof data.fitApplied === 'object' ? (data.fitApplied as Record<string, number>) : null)}
+          </span>
+        </>
+      );
+      break;
+    case 'compose_failed':
+      label = (
+        <>
+          <Layers className="mr-1.5 inline size-3.5 text-danger" aria-hidden />
+          Ghép lỗi
+          <Chip tone="danger" className="ml-2">Lỗi</Chip>
+          <span className="ml-2 break-all text-danger">{describeStepError(block.data) ?? block.raw ?? ''}</span>
+        </>
+      );
+      break;
+    case 'compose_fallback':
+      label = (
+        <>
+          <Layers className="mr-1.5 inline size-3.5 text-danger" aria-hidden />
+          Dùng video gốc không VO
+          <Chip tone="danger" className="ml-2">Fallback</Chip>
+          {(describeStepError(block.data) ?? block.raw) && (
+            <span className="ml-2 break-all text-muted">{describeStepError(block.data) ?? block.raw}</span>
+          )}
+        </>
+      );
+      break;
     case 'debug_truncated':
       label = <span className="text-danger">Log đã chạm trần dung lượng — các sự kiện sau không được ghi.</span>;
       break;
@@ -491,13 +573,22 @@ export function AgentConsole({ events, status, running, streamError, title, acti
   const visible = useMemo(() => applyFilters(model.blocks, filters), [model.blocks, filters]);
   const first = events[0]?.createdAt ?? null;
   const videoUrl = mediaUrl(status?.videoUrl ?? status?.generation?.videoUrl ?? null);
+  // T-922: voice-over outputs (all optional — runs of templates without voice show none of them).
+  const generation = status?.generation ?? null;
+  const voice = status?.voice ?? null;
+  const voiceUrl = mediaUrl(status?.voiceUrl ?? null);
+  const rawVideoUrl = mediaUrl(generation?.rawVideoUrl ?? null);
+  const compose = generation?.compose ?? null;
+  const costs = generation?.costs ?? null;
+  const warnings = generation?.warnings;
+  const tailAt = events.at(-1)?.createdAt ?? '';
 
   // Follow the tail like a terminal; scrolling up pauses it, scrolling back down resumes it.
   useEffect(() => {
     if (!follow) return;
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [events.length, follow, videoUrl, filters]);
+  }, [events.length, follow, videoUrl, filters, voice?.id, compose?.status, costs?.totalUsd]);
 
   function onScroll() {
     const el = scrollRef.current;
@@ -541,6 +632,8 @@ export function AgentConsole({ events, status, running, streamError, title, acti
         </span>
       </div>
 
+      <WarningsBanner warnings={warnings} />
+
       <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
         <div className="mx-auto flex max-w-[1100px] flex-col gap-3">
           {streamError && (
@@ -557,21 +650,28 @@ export function AgentConsole({ events, status, running, streamError, title, acti
               {renderBlock(block, filters)}
             </Row>
           ))}
+          {voice && (
+            <Row at={tailAt} first={first}>
+              <VoicePanel voice={voice} audioUrl={voiceUrl} />
+            </Row>
+          )}
+          {compose && (
+            <Row at={tailAt} first={first}>
+              <ComposePanel compose={compose} />
+            </Row>
+          )}
           {videoUrl && (
-            <Row at={events.at(-1)?.createdAt ?? ''} first={first}>
-              <div className="rounded-field border border-border bg-surface p-3">
-                <SectionLabel>
-                  <span className="inline-flex items-center gap-1.5 text-success">
-                    <Film className="size-3.5" aria-hidden /> Video kết quả
-                  </span>
-                </SectionLabel>
-                <video
-                  src={videoUrl}
-                  controls
-                  playsInline
-                  className="max-h-[60vh] w-full rounded-field bg-black object-contain"
-                />
-              </div>
+            <Row at={tailAt} first={first}>
+              <FinalVideoPanel
+                videoUrl={videoUrl}
+                rawVideoUrl={rawVideoUrl}
+                composed={compose?.status === 'succeeded' && rawVideoUrl !== null}
+              />
+            </Row>
+          )}
+          {costs && (
+            <Row at={tailAt} first={first}>
+              <CostPanel costs={costs} />
             </Row>
           )}
           {running && visible.length > 0 && (

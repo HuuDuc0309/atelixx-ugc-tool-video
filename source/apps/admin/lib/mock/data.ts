@@ -7,6 +7,7 @@ import type {
   GenerationLogDto,
   LlmModelDto,
   PublicTemplateDto,
+  VoiceDto,
 } from '@ugc/core';
 
 /** Public CC0 sample clip (MDN). Real api serves /api/projects/:id/video instead. */
@@ -18,6 +19,44 @@ export function placeholderImage(label: string, from = '#ff8f29', to = '#50301f'
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="540" height="960" viewBox="0 0 540 960"><defs><linearGradient id="g" x1="0" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${to}"/></linearGradient></defs><rect width="540" height="960" fill="url(#g)"/><text x="270" y="500" font-family="sans-serif" font-size="44" font-weight="700" fill="#ffffff" fill-opacity="0.85" text-anchor="middle">${label}</text></svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
+
+/** ~0.5 s sine beep as a `data:audio/wav` URI (offline stand-in for a voice sample / VO clip, T-925). */
+export function mockToneDataUri(frequency = 440, seconds = 0.5): string {
+  const rate = 8000;
+  const samples = Math.round(rate * seconds);
+  const bytes = new Uint8Array(44 + samples * 2);
+  const view = new DataView(bytes.buffer);
+  const text = (offset: number, value: string) => {
+    for (let i = 0; i < value.length; i += 1) view.setUint8(offset + i, value.charCodeAt(i));
+  };
+  text(0, 'RIFF');
+  view.setUint32(4, 36 + samples * 2, true);
+  text(8, 'WAVEfmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  text(36, 'data');
+  view.setUint32(40, samples * 2, true);
+  for (let i = 0; i < samples; i += 1) {
+    const fade = Math.min(1, i / 400, (samples - i) / 400);
+    view.setInt16(44 + i * 2, Math.round(Math.sin((2 * Math.PI * frequency * i) / rate) * 9000 * fade), true);
+  }
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return `data:audio/wav;base64,${btoa(binary)}`;
+}
+
+/** Mock `GET /api/admin/voices` (ElevenLabs-shaped; the last one has no sample). */
+export const mockVoices: VoiceDto[] = [
+  { voiceId: 'mock-voice-mai', name: 'Mai', labels: { gender: 'female', accent: 'vietnamese' }, previewUrl: mockToneDataUri(330) },
+  { voiceId: 'mock-voice-lan', name: 'Lan', labels: { gender: 'female', age: 'young' }, previewUrl: mockToneDataUri(392) },
+  { voiceId: 'mock-voice-nam', name: 'Nam', labels: { gender: 'male', accent: 'vietnamese' }, previewUrl: mockToneDataUri(220) },
+  { voiceId: 'mock-voice-silent', name: 'Giọng không mẫu', previewUrl: null },
+];
 
 const mockTemplates: PublicTemplateDto[] = [
   {
@@ -116,6 +155,10 @@ export const mockAdminTemplates: AdminTemplateDto[] = [
         params: { durationSec: mockTemplateDurations[t.slug] ?? 8, aspectRatio: '9:16' },
       },
       agent: { model: null },
+      // T-925 demo: the third template is a voice-over (V2) one.
+      ...(t.slug === 'mo-hop'
+        ? { voice: { provider: 'elevenlabs' as const, voiceId: 'mock-voice-mai', modelId: 'eleven_multilingual_v2', speed: 1.05 } }
+        : {}),
       instructionsFile: 'instructions.md',
       skills: ['video-prompt-writing'],
       rules: ['brand-safety.md'],
@@ -186,6 +229,8 @@ export const mockGenerations: GenerationLogDto[] = [
     estimatedCost: 8,
     actualCost: 8,
     videoUrl: MOCK_VIDEO_URL,
+    costs: { videoUsd: 0.4, voiceUsd: 0.02662, totalUsd: 0.42662 },
+    compose: { status: 'succeeded', fitApplied: { removedSec: 1.2, gaps: 5 } },
     createdAt: '2026-12-16T10:00:00.000Z',
     durationMs: 142_000,
   },

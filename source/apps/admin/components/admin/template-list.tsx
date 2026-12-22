@@ -379,6 +379,7 @@ export function TemplateList() {
                       {template.enabled ? 'Đang hiện' : 'Đang ẩn'}
                     </Chip>
                   )}
+                  {template.valid && template.voice && <Chip tone="primary">Có giọng đọc</Chip>}
                 </div>
                 {template.valid ? (
                   <p className="text-small text-muted">

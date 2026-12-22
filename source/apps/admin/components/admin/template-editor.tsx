@@ -2,7 +2,7 @@
 
 // Template editor for /templates/[slug] (contracts/01-template.md, 05, 13 §6).
 // Three tabs over one draft:
-//   Nội dung   — structured template.json form (display info, inputSchema, video/agent model)
+//   Nội dung   — structured template.json form (display info, inputSchema, video/agent model, giọng đọc VO)
 //   Hướng dẫn  — instructions.md (monospace textarea) + cover / preview video
 //   Phiên bản  — file history + restore
 // One primary "Lưu"; leaving with unsaved changes is guarded.
@@ -42,6 +42,7 @@ import {
 import { FileHistoryPanel, type HistoryEntry } from './file-history';
 import { TemplateMediaControl } from './template-cover-control';
 import { TemplateFixedReferences } from './template-fixed-references';
+import { TemplateVoiceCard } from './template-voice-card';
 import { DANGER_BUTTON, DeleteTemplateDialog, slugError } from './template-list';
 import {
   draftFromAdminDto,
@@ -961,6 +962,14 @@ export function TemplateEditor({ slug, onDeleted }: { slug: string; onDeleted?: 
                 />
               </AdminField>
             </div>
+          </Card>
+
+          <Card>
+            <TemplateVoiceCard
+              voice={draft.voice}
+              onChange={(voice) => update({ voice })}
+              issueFor={issueFor}
+            />
           </Card>
 
           <Card>
