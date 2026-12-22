@@ -1,7 +1,7 @@
 // MinIO storage (contracts/03). Only api accesses storage.
 import { Client as MinioClient, type BucketItemStat } from 'minio';
 import type { Readable } from 'node:stream';
-import { MIME_TO_EXT, type ImageMime } from '@ugc/core';
+import { MIME_TO_EXT, voiceClipKey, type ImageMime } from '@ugc/core';
 
 export type StorageConfig = {
   endpoint: string; // hostname only; port is separate
@@ -19,6 +19,8 @@ export type ImageExtension = 'jpg' | 'png' | 'webp';
 export type StorageKeys = {
   inputImage(projectId: string, imageId: string, ext: ImageExtension | ImageMime): string;
   video(projectId: string, generationId: string): string;
+  /** T-923: voice-over clip, `projects/<projectId>/voice/<audioId>.mp3` (key built by `@ugc/core`). */
+  voice(projectId: string, audioId: string): string;
 };
 
 function segment(value: string): string {
@@ -37,6 +39,7 @@ export const keys: StorageKeys = {
   video(projectId, generationId) {
     return `projects/${segment(projectId)}/generations/${segment(generationId)}/video.mp4`;
   },
+  voice: voiceClipKey,
 };
 
 export type Storage = {

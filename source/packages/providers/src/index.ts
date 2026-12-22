@@ -11,3 +11,4 @@ export * from './fake.js';
 export * from './catalog.js';
 export * from './registry.js';
 export * from './tein.js';
+export * from './voice/index.js';

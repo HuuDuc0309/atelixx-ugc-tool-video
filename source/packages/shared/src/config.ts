@@ -3,6 +3,9 @@
 // variable fails fast with a message that names the offending variables.
 import {
   DEFAULT_CREDIT_PER_USD,
+  DEFAULT_ELEVENLABS_MAX_RETRIES,
+  DEFAULT_ELEVENLABS_USD_PER_1K_CHARS,
+  ELEVENLABS_DEFAULT_MODEL_ID,
   VideoLimitsSchema,
   VideoPricingSchema,
   formatZodIssues,
@@ -140,6 +143,25 @@ export const ApiEnvSchema = BaseEnvSchema.extend({
   HIGGSFIELD_API_KEY: optionalString,
   HIGGSFIELD_SECRET: optionalString,
   TEIN_API_KEY: optionalString,
+
+  // Voice-over (T-923, contracts/14). Only api holds the key; missing = the voice feature reports
+  // "not configured" and templates without `voice` are unaffected.
+  ELEVENLABS_API_KEY: optionalString,
+  /** USD per 1000 characters; `costUsd = characters x this / 1000`. */
+  ELEVENLABS_USD_PER_1K_CHARS: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.coerce.number().nonnegative().default(DEFAULT_ELEVENLABS_USD_PER_1K_CHARS),
+  ),
+  /** Model used when `template.voice` has no `modelId`. */
+  ELEVENLABS_DEFAULT_MODEL: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().min(1).default(ELEVENLABS_DEFAULT_MODEL_ID),
+  ),
+  /** Retries of a transient failure (429, 5xx, network, timeout) after the first attempt. */
+  ELEVENLABS_MAX_RETRIES: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.coerce.number().int().min(0).max(10).default(DEFAULT_ELEVENLABS_MAX_RETRIES),
+  ),
 
   ROUTER_INTERNAL_URL: z.url(),
   ROUTER_API_KEY: optionalString,

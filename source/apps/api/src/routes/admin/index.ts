@@ -9,6 +9,7 @@ import type { ApiContext } from '../../server.js';
 import { createAdminDebugService } from '../../services/admin-debug.js';
 import { createProjectsService } from '../../services/projects.js';
 import { createRunsService } from '../../services/runs.js';
+import { createVoiceProvider, createVoiceService } from '../../services/voice.js';
 import { createWorkspaceAdmin } from '../../services/workspace-admin.js';
 import { withEffectiveLimits } from '../../workers/video-queues.js';
 import { registerCreditRoutes } from './credit.js';
@@ -17,6 +18,7 @@ import { registerFileRoutes } from './files.js';
 import { registerGenerationRoutes } from './generations.js';
 import { registerModelRoutes } from './models.js';
 import { registerTemplateRoutes } from './templates.js';
+import { registerVoiceAdminRoutes } from './voices.js';
 
 /** Contract 05: no-op in M1 (the admin UI sits behind the operator's network). */
 export const requireAdmin: preHandlerHookHandler = async () => {};
@@ -68,6 +70,19 @@ export function createAdminRoutes(ctx: ApiContext): FastifyPluginAsync {
     },
   });
   const debug = createAdminDebugService({ projects, runs, repos: ctx.repos, redis: ctx.redis });
+  // T-923: ElevenLabs voice list (cached) + the debug run's mp3. Never synthesizes from here.
+  const voice = createVoiceService({
+    repos: ctx.repos,
+    workspace: ctx.workspace,
+    storage: ctx.storage,
+    provider: createVoiceProvider(ctx.config),
+    usdPer1kChars: ctx.config.ELEVENLABS_USD_PER_1K_CHARS,
+    defaultModelId: ctx.config.ELEVENLABS_DEFAULT_MODEL,
+    logger: {
+      warn: (fields, message) => ctx.logger.warn(fields, message),
+      error: (fields, message) => ctx.logger.error(fields, message),
+    },
+  });
 
   return async (app) => {
     app.addHook('preHandler', requireAdmin);
@@ -83,5 +98,6 @@ export function createAdminRoutes(ctx: ApiContext): FastifyPluginAsync {
         error: (fields, message) => ctx.logger.error(fields, message),
       },
     });
+    registerVoiceAdminRoutes(app, voice, { storage: ctx.storage });
   };
 }

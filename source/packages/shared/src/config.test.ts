@@ -43,6 +43,36 @@ describe('ApiEnvSchema', () => {
     expect(env.CREDIT_PER_USD).toBe(1000);
   });
 
+  it('parses the ElevenLabs voice settings (all optional, empty = default)', () => {
+    const base = loadConfig(ApiEnvSchema, { env: API_OK });
+    expect(base.ELEVENLABS_API_KEY).toBeUndefined();
+    expect(base.ELEVENLABS_USD_PER_1K_CHARS).toBe(0.22);
+    expect(base.ELEVENLABS_DEFAULT_MODEL).toBe('eleven_multilingual_v2');
+    expect(base.ELEVENLABS_MAX_RETRIES).toBe(3);
+    const blank = loadConfig(ApiEnvSchema, {
+      env: { ...API_OK, ELEVENLABS_API_KEY: '', ELEVENLABS_USD_PER_1K_CHARS: '', ELEVENLABS_DEFAULT_MODEL: '', ELEVENLABS_MAX_RETRIES: '' },
+    });
+    expect(blank).toMatchObject({ ELEVENLABS_USD_PER_1K_CHARS: 0.22, ELEVENLABS_MAX_RETRIES: 3 });
+    expect(blank.ELEVENLABS_API_KEY).toBeUndefined();
+    const set = loadConfig(ApiEnvSchema, {
+      env: {
+        ...API_OK,
+        ELEVENLABS_API_KEY: 'k',
+        ELEVENLABS_USD_PER_1K_CHARS: '0.3',
+        ELEVENLABS_DEFAULT_MODEL: 'eleven_flash_v2_5',
+        ELEVENLABS_MAX_RETRIES: '1',
+      },
+    });
+    expect(set).toMatchObject({
+      ELEVENLABS_API_KEY: 'k',
+      ELEVENLABS_USD_PER_1K_CHARS: 0.3,
+      ELEVENLABS_DEFAULT_MODEL: 'eleven_flash_v2_5',
+      ELEVENLABS_MAX_RETRIES: 1,
+    });
+    expect(() => loadConfig(ApiEnvSchema, { env: { ...API_OK, ELEVENLABS_USD_PER_1K_CHARS: '-1' } })).toThrow(ConfigError);
+    expect(() => loadConfig(ApiEnvSchema, { env: { ...API_OK, ELEVENLABS_MAX_RETRIES: '1.5' } })).toThrow(ConfigError);
+  });
+
   it('parses CREDIT_PER_USD and VIDEO_PRICING byResolution', () => {
     const env = loadConfig(ApiEnvSchema, {
       env: {

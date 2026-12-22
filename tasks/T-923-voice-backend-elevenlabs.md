@@ -4,7 +4,7 @@ title: "ElevenLabs: adapter TTS (retry 3, chi phí USD) + route internal voice +
 phase: P2
 track: backend
 type: feature
-status: in_progress
+status: review
 assignee: subagent
 depends_on: [T-922]
 contracts: [06-internal-api, 14-voice-and-video-service, 11-env-and-compose]
@@ -35,10 +35,26 @@ Phần backend của giọng đọc, theo **contract 14 + "Thiết kế chung" t
 `source/packages/providers/src/voice/**` (+ `index.ts`, assets nếu cần), `source/packages/shared/src/config.ts` (+ test), `source/apps/api/src/{services/voice.ts,routes/internal/voice.ts,routes/admin/voices.ts}` (+ test), `bootstrap.ts`/`server.ts`/`routes/**/index.ts` chỉ thêm đăng ký, `env/api.env.example` nếu thiếu. Không sửa core/db/contracts, không sửa agent-service/admin/web/docker.
 
 ## Definition of Done
-- [ ] Adapter + test (retry 3, lỗi 4xx không retry, tính phí USD đúng).
-- [ ] 3 route hoạt động (test), có chế độ stub không gọi mạng.
-- [ ] Không lộ khoá trong log/lỗi.
-- [ ] build + typecheck + test pass (providers, shared, api).
+- [x] Adapter + test (retry 3, lỗi 4xx không retry, tính phí USD đúng).
+- [x] 3 route hoạt động (test), có chế độ stub không gọi mạng.
+- [x] Không lộ khoá trong log/lỗi.
+- [x] build + typecheck + test pass (providers, shared, api).
 
 ## Ghi chú
 - Chạy song song với T-924/T-925/T-926 trên cùng cây làm việc: chỉ chạy test của gói mình; nếu typecheck lỗi ở file không phải của bạn, chờ ít phút rồi chạy lại (người khác đang sửa). Không commit; không đụng `CLAUDE.md`, `.gitignore`, `work_space/**`. Không đọc/sửa `env/*.env` thật (khoá ElevenLabs người dùng đã đặt vào `env/api.env`; **cấm gọi ElevenLabs thật trong test**; nếu cần nghe thử giọng thật, PM sẽ làm). KHÔNG docker compose up/restart. Giữ LF. Không kill hàng loạt tiến trình.
+
+## Log
+- 22/12/2026 (subagent): xong, `status: review`.
+  - **Adapter** `packages/providers/src/voice/` (`elevenlabs.ts`, `mp3.ts`, `stub.ts`, `voice.test.ts`; export qua `index.ts`): `ElevenLabsVoiceProvider` (cài `VoiceProvider`), `synthesizeStubVoice`.
+  - **Nhiều segment/pause -> 1 mp3 (không ffmpeg):** gộp các segment liên tiếp không có pause thành 1 request TTS (giữ ngữ điệu); segment có `pauseAfterSec > 0` đóng nhóm; khoảng lặng chèn bằng **frame mp3 im lặng chính xác** (cùng header/sample rate với clip), nối các clip bằng cách nối byte frame (bỏ ID3/Xing/Info). Không dùng `<break>` vì phụ thuộc model (eleven_v3 bỏ qua), tối đa 3s, dễ làm giọng bất ổn. Pause sau segment cuối bị bỏ. Tối đa 2 request song song (giới hạn concurrency của ElevenLabs).
+  - **durationSec:** đếm frame mp3 (`frames x samplesPerFrame / sampleRate`), chính xác, không cần ffprobe.
+  - **Retry:** `ELEVENLABS_MAX_RETRIES` = số lần retry sau lần đầu (3 -> tối đa 4 request); retry 429/5xx/408/504/mạng/timeout/body không đọc được; backoff 0.5s x 2^n (tối đa 8s, +0-20% jitter), tôn trọng `Retry-After` (<=15s); 4xx khác (401, 404, 422...) không retry. Khoá chỉ gửi qua header `xi-api-key`, bị che khỏi mọi message.
+  - **Chi phí:** `voiceCostUsd(characters, ELEVENLABS_USD_PER_1K_CHARS)` tính ở api; stub/clip lỗi = 0.
+  - **shared:** `ApiEnvSchema` thêm `ELEVENLABS_API_KEY?`, `ELEVENLABS_USD_PER_1K_CHARS` (0.22), `ELEVENLABS_DEFAULT_MODEL`, `ELEVENLABS_MAX_RETRIES` (3); `keys.voice` (gọi `voiceClipKey` của core).
+  - **api:** `services/voice.ts` (`createVoiceService`, `createVoiceProvider`), `routes/internal/voice.ts` (`POST /internal/voice`, X-Service-Token như mọi route internal), `routes/admin/voices.ts` (`GET /api/admin/voices` cache 5 phút + `GET /api/admin/debug/runs/:runId/voice` có Range), đăng ký trong `routes/internal/index.ts` và `routes/admin/index.ts` (không đổi `bootstrap.ts`/`server.ts`/`ApiContext`).
+  - **Stub:** project `debug` + `stub` (cờ sẵn có của project) -> mp3 im lặng hợp lệ dài theo số ký tự, `characters` thật, `costUsd = 0`, không cần khoá, không gọi mạng. Project khách không bao giờ stub.
+  - **Mã lỗi:** `INVALID_PARAMS` (segment sai/trống chữ, template không có `voice`), `TEMPLATE_INVALID` (voiceId còn placeholder), `RUN_NOT_ACTIVE`, `GENERATION_EXISTS` (đã có clip, kể cả clip failed; hoặc đang tạo song song - chặn bằng Set in-process + unique `runId`), `PROVIDER_ERROR`/`TIMEOUT` (thiếu khoá cũng PROVIDER_ERROR, "Chưa cấu hình giọng đọc"), `INTERNAL` (MinIO lỗi). Clip lỗi sau khi đã thử provider/MinIO ghi `voice_clips` status `failed` (giữ slot của run); lỗi đầu vào không ghi clip.
+  - Debug step (chỉ project debug): `voice_started`, `voice_generated`, `voice_failed`.
+  - Test: providers 125 pass (voice 23), shared 32 pass, api 324 pass (voice 18). Không gọi ElevenLabs thật (fetch giả / `vi.stubGlobal`).
+- Chưa làm (không thuộc task): cộng chi phí voice vào `generations.costs`/credit, `VOICE_FAILED` warning, join + compose (T-927); route `video?raw=1` (T-927).
+- Điểm chưa chắc: (1) chưa nghe thử giọng thật/nối clip thật (nối byte frame + im lặng đã test với mp3 tổng hợp; PM nên nghe 1 clip nhiều segment có pause thật); (2) `GET /v1/voices` chỉ trả giọng trong "My Voices", không có giọng Voice Library chưa thêm vào tài khoản (admin nhập voiceId thủ công); (3) hàng đợi in-process chỉ chặn trùng trong 1 instance api, instance khác dựa vào unique `runId` (có thể tốn 1 clip thừa, hiếm).

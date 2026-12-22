@@ -16,6 +16,7 @@ describe('storage keys (contract 03)', () => {
 
   it('video builds projects/<id>/generations/<genId>/video.mp4', () => {
     expect(keys.video('p1', 'g1')).toBe('projects/p1/generations/g1/video.mp4');
+    expect(keys.voice('p1', 'a1')).toBe('projects/p1/voice/a1.mp3');
   });
 
   it('rejects unsupported mime/extension and path traversal', () => {
@@ -23,5 +24,6 @@ describe('storage keys (contract 03)', () => {
     expect(() => keys.inputImage('p1', 'img1', 'gif' as 'jpg')).toThrow();
     expect(() => keys.inputImage('../etc', 'img1', 'png')).toThrow(/Invalid storage key segment/);
     expect(() => keys.video('p1', 'g/1')).toThrow(/Invalid storage key segment/);
+    expect(() => keys.voice('p1', '../a')).toThrow(/Invalid storage key segment/);
   });
 });
