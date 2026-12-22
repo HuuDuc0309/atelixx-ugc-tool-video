@@ -4,11 +4,12 @@ title: "ElevenLabs: adapter TTS (retry 3, chi phí USD) + route internal voice +
 phase: P2
 track: backend
 type: feature
-status: todo
-assignee:
+status: in_progress
+assignee: subagent
 depends_on: [T-922]
 contracts: [06-internal-api, 14-voice-and-video-service, 11-env-and-compose]
 estimate: 6h
+started: 2026-12-22
 ---
 
 ## Mục tiêu

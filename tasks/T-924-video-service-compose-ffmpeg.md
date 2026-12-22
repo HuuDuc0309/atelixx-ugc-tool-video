@@ -4,11 +4,12 @@ title: "Service video mới: nhận job video.compose từ Redis, ghép VO vào 
 phase: P2
 track: backend
 type: feature
-status: todo
-assignee:
+status: in_progress
+assignee: subagent
 depends_on: [T-922]
 contracts: [07-queue-jobs, 11-env-and-compose, 12-repo-layout, 14-voice-and-video-service]
 estimate: 8h
+started: 2026-12-22
 ---
 
 ## Mục tiêu

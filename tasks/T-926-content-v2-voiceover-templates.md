@@ -4,11 +4,12 @@ title: "Nội dung V2 (giọng đọc ngoài): skill v1.2 + skill nhạc nền +
 phase: P2
 track: content
 type: feature
-status: todo
-assignee:
+status: in_progress
+assignee: subagent
 depends_on: [T-922]
 contracts: [01-template, 09-agent-mcp-tools, 14-voice-and-video-service]
 estimate: 8h
+started: 2026-12-22
 ---
 
 ## Mục tiêu

@@ -4,11 +4,12 @@ title: "Admin: chọn giọng (ElevenLabs) trong cấu hình template + hiển t
 phase: P2
 track: web
 type: feature
-status: todo
-assignee:
+status: in_progress
+assignee: subagent
 depends_on: [T-922]
 contracts: [05-rest-api-admin, 14-voice-and-video-service, 13-ui-ux]
 estimate: 5h
+started: 2026-12-22
 ---
 
 ## Mục tiêu
