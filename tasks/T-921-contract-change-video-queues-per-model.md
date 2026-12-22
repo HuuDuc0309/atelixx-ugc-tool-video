@@ -4,11 +4,12 @@ title: "Contract-change: hàng đợi gen video theo từng model + giới hạn
 phase: P1
 track: backend
 type: contract-change
-status: todo
-assignee:
+status: in_progress
+assignee: subagent (opus)
 depends_on: [T-920]
 contracts: [07-queue-jobs, 10-video-provider, 11-env-and-compose]
 estimate: 6h
+started: 2026-12-22
 ---
 
 ## Vấn đề
