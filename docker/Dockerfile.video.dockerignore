@@ -1,0 +1,17 @@
+# Build context = repo root. Keep secrets, host artifacts and non-build dirs out of the context.
+.git
+.claude
+contracts
+tasks
+docs
+temp
+env/*.env
+**/.env
+**/node_modules
+**/dist
+**/.next
+**/*.tsbuildinfo
+**/coverage
+**/*.log
+source/apps/agent-service/work_space
+source/apps/agent-service/spike

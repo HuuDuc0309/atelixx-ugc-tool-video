@@ -121,6 +121,21 @@ importers:
         specifier: ^5.12.10
         version: 5.12.10
 
+  source/apps/video-service:
+    dependencies:
+      '@ugc/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@ugc/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      bullmq:
+        specifier: ^6.7.15
+        version: 6.7.15(ioredis@6.2.0)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
   source/apps/web:
     dependencies:
       '@ugc/core':

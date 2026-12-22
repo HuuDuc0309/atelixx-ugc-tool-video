@@ -24,6 +24,7 @@ COPY source/packages/providers/package.json source/packages/providers/package.js
 COPY source/packages/shared/package.json source/packages/shared/package.json
 COPY source/apps/api/package.json source/apps/api/package.json
 COPY source/apps/agent-service/package.json source/apps/agent-service/package.json
+COPY source/apps/video-service/package.json source/apps/video-service/package.json
 COPY source/apps/web/package.json source/apps/web/package.json
 COPY source/apps/admin/package.json source/apps/admin/package.json
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \

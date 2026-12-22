@@ -1,0 +1,56 @@
+# syntax=docker/dockerfile:1.7
+# video-service (BullMQ consumer of `video.compose` + ffmpeg). Build context = repo root:
+#   docker build -f docker/Dockerfile.video .
+# Needs only Redis + MinIO + ffmpeg: no provider keys, no Mongo (env/video.env, contracts/11 + 14).
+# Same stages as the api image; the runtime adds ffmpeg (Debian bookworm ffmpeg 5.1; the code uses
+# only filters present there: silencedetect, atrim/concat, atempo, volume eval=frame, amix normalize=0, alimiter).
+
+FROM node:22-bookworm-slim AS base
+ENV PNPM_HOME=/pnpm \
+    npm_config_store_dir=/pnpm/store \
+    CI=true
+ENV PATH=$PNPM_HOME:$PATH
+RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
+WORKDIR /repo
+
+# --- deps: only manifests + lockfile, so this layer is reused until dependencies change ---
+FROM base AS deps
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY source/packages/core/package.json source/packages/core/package.json
+COPY source/packages/db/package.json source/packages/db/package.json
+COPY source/packages/providers/package.json source/packages/providers/package.json
+COPY source/packages/shared/package.json source/packages/shared/package.json
+COPY source/apps/api/package.json source/apps/api/package.json
+COPY source/apps/agent-service/package.json source/apps/agent-service/package.json
+COPY source/apps/video-service/package.json source/apps/video-service/package.json
+COPY source/apps/web/package.json source/apps/web/package.json
+COPY source/apps/admin/package.json source/apps/admin/package.json
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    pnpm install --frozen-lockfile --filter "@ugc/video-service..." --prefer-offline
+
+# --- build: compile @ugc/video-service and the workspace packages it depends on (core, shared, db) ---
+FROM deps AS build
+COPY tsconfig.base.json ./
+COPY source/packages/core source/packages/core
+COPY source/packages/db source/packages/db
+COPY source/packages/shared source/packages/shared
+COPY source/apps/video-service/package.json source/apps/video-service/tsconfig.json source/apps/video-service/tsconfig.build.json source/apps/video-service/
+COPY source/apps/video-service/src source/apps/video-service/src
+RUN pnpm --filter "@ugc/video-service..." build
+RUN pnpm --filter @ugc/video-service deploy --prod /out
+
+# --- runtime ---
+FROM node:22-bookworm-slim AS runtime
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && ffmpeg -version >/dev/null \
+    && ffprobe -version >/dev/null
+ENV NODE_ENV=production \
+    HEALTH_PORT=3002
+WORKDIR /app
+COPY --from=build --chown=node:node /out ./
+USER node
+# Internal only (compose does not publish it): GET /health
+EXPOSE 3002
+CMD ["node", "dist/index.js"]

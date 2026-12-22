@@ -159,6 +159,44 @@ services:
       retries: 5
       start_period: 15s
 
+  # video-service (T-924, contracts/14): consumes `video.compose`, mixes the voice into the video with ffmpeg,
+  # publishes `video.compose.result`. Needs only Redis + MinIO: NO provider keys, no Mongo. Its health port is
+  # internal (not published). env/video.env is optional for compose to start, but MINIO_ACCESS_KEY/SECRET_KEY
+  # have no default: copy env/video.env.example to env/video.env and fill them (same values as api.env).
+  video:
+    image: abbott-ugc-video:local
+    build: { context: .., dockerfile: docker/Dockerfile.video }
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 60s # let the in-flight ffmpeg job finish on SIGTERM
+    env_file:
+      - path: ../env/video.env
+        required: false # MinIO access keys + optional tuning; no provider secrets
+    environment:
+      REDIS_URL: redis://redis:6379
+      MINIO_ENDPOINT: minio
+      MINIO_PORT: '9000'
+      MINIO_USE_SSL: 'false'
+      HEALTH_PORT: '3002'
+    tmpfs:
+      - /tmp:size=512m # per-job work dirs (removed after each job)
+    depends_on:
+      redis: { condition: service_healthy }
+      minio-init: { condition: service_completed_successfully }
+    healthcheck:
+      # slim image has no curl/wget: Node 22 fetch
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:'+(process.env.HEALTH_PORT||3002)+'/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
   web:
     image: abbott-ugc-web:local
     build:
