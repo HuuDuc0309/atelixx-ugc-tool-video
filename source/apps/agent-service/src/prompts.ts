@@ -56,8 +56,34 @@ export const SYSTEM_PROMPT = [
   '   Never show script output, file names or paths to the customer.',
 ].join('\n');
 
-/** SYSTEM_PROMPT plus the template's shared extra system prompt (contract 09 SDK options). */
+/**
+ * T-927 (contracts/14): appended ONLY when the template has `voice`. The video model speaks Vietnamese
+ * badly, so the video carries background music only and the voice-over is a separate clip the backend
+ * mixes in. Templates without `voice` get the base prompt unchanged.
+ */
+export const VOICE_SYSTEM_PROMPT = [
+  'Voice-over (this template has a voice; it overrides rules 4 and 5 where they conflict):',
+  'V1. The video has background music ONLY: nobody speaks in it. NEVER put any spoken line, dialogue',
+  '    or the voice-over text in the master prompt (people keep relaxed closed mouths, no talking, no',
+  '    lip movement). Do not write the voice-over inside the video prompt in any form.',
+  'V2. Write the Vietnamese spoken lines as the template and skills ask, then call the `generate_voice`',
+  '    tool EXACTLY ONCE with { segments: [{ text, pauseAfterSec? }] }: 1-20 segments, each 1-500',
+  '    characters of plain spoken text only (no stage directions, timecodes, brackets or labels).',
+  '    You do not choose the voice; the template does.',
+  'V3. You MUST call both `generate_voice` and `generate_video`, in either order; calling',
+  '    `generate_voice` first is recommended. Each is called once (a call refused as INVALID_PARAMS,',
+  '    e.g. a blank or over-long line, may be fixed and repeated).',
+  'V4. If `generate_voice` returns `{ error }` (anything other than a fixable INVALID_PARAMS), do NOT',
+  '    retry it and still call `generate_video`: the customer then gets the video without voice-over.',
+  '    Never mention the error to the customer.',
+  'V5. `generate_voice` returning `{ ok: true, ... }` is not the end: call `generate_video` next (if it',
+  '    was not accepted yet). Your session ends right after BOTH tools are done, so write NOTHING more',
+  '    (rule 5 applies after both).',
+].join('\n');
+
+/** SYSTEM_PROMPT plus the voice-over rules (voice templates only) and the template's shared extra system prompt. */
 export function buildSystemPrompt(ctx: ProjectContextDto): string {
+  const base = ctx.template?.voice ? `${SYSTEM_PROMPT}\n${VOICE_SYSTEM_PROMPT}` : SYSTEM_PROMPT;
   const extra = ctx.agentConfig.extraSystemPrompt.trim();
-  return extra ? `${SYSTEM_PROMPT}\n${extra}` : SYSTEM_PROMPT;
+  return extra ? `${base}\n${extra}` : base;
 }

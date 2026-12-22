@@ -21,7 +21,9 @@ export {
   createAppMcp,
   APP_ALLOWED_TOOLS,
   GENERATE_VIDEO_TOOL,
+  GENERATE_VOICE_TOOL,
   GET_PROJECT_CONTEXT_TOOL,
+  VOICE_ALLOWED_TOOLS,
 } from './mcp-tools.js';
 export {
   createDebugEmitter,
@@ -30,7 +32,7 @@ export {
   type DebugContext,
   type DebugLimits,
 } from './debug-events.js';
-export { SYSTEM_PROMPT, buildSystemPrompt } from './prompts.js';
+export { SYSTEM_PROMPT, VOICE_SYSTEM_PROMPT, buildSystemPrompt } from './prompts.js';
 export { createScriptSandbox, type ScriptSandbox, type ScriptSandboxConfig } from './script-sandbox.js';
 export { createToolPolicy, createPreToolUseHook } from './tool-policy.js';
 export { processAgentRun, createAgentRunWorker } from './worker.js';

@@ -1,27 +1,37 @@
 // In-process MCP server `app` for one agent run (contracts/09-agent-mcp-tools.md §"MCP tools").
-// Two tools only:
+// Tools of the model (plus the script tools of T-918):
 //   get_project_context — re-read the run context (optional for the model).
 //   generate_video      — create ONE media job and return as soon as the api accepted it (T-920);
 //                         the agent session is then stopped (sdk.ts PostToolUse hook) and the api's
 //                         media worker closes the run. Never throws.
+//   generate_voice      — T-927, only for a template that has `voice`: ONE synchronous voice-over clip
+//                         through the api (the ElevenLabs key never leaves the api). Never throws. The
+//                         session ends once BOTH `generate_voice` is settled and `generate_video` accepted.
 // Both return JSON text; errors come back as `{ error: { code, message } }` so the agent can
 // relay a Vietnamese message instead of the run crashing.
 import {
   DEFAULT_ERROR_MESSAGES,
   GenerateVideoToolInputShape,
   GenerateVideoToolOutputSchema,
+  GenerateVoiceToolInputShape,
+  GenerateVoiceToolOutputSchema,
   GetProjectContextInputShape,
   MCP_SERVER_NAME,
   RunScriptInputShape,
   TOOL_GENERATE_VIDEO,
+  TOOL_GENERATE_VOICE,
   TOOL_GET_PROJECT_CONTEXT,
   TOOL_RUN_SCRIPT,
   TOOL_WRITE_SCRATCH,
+  VOICE_MAX_INVALID_PARAMS_ATTEMPTS,
   WriteScratchInputShape,
+  countVoiceCharacters,
   isAppError,
   statusPayload,
   type GenerateVideoToolInput,
   type GenerateVideoToolOutput,
+  type GenerateVoiceToolInput,
+  type GenerateVoiceToolOutput,
   type ProjectContextDto,
   type ToolError,
 } from '@ugc/core';
@@ -39,10 +49,13 @@ import type { JobContext } from './worker.js';
 
 /** Fully-qualified MCP tool names the SDK exposes (see SDK_NOTES.md). */
 export const GENERATE_VIDEO_TOOL = `mcp__${MCP_SERVER_NAME}__${TOOL_GENERATE_VIDEO}`;
+export const GENERATE_VOICE_TOOL = `mcp__${MCP_SERVER_NAME}__${TOOL_GENERATE_VOICE}`;
 export const GET_PROJECT_CONTEXT_TOOL = `mcp__${MCP_SERVER_NAME}__${TOOL_GET_PROJECT_CONTEXT}`;
 
 /** Tool names the SDK wrapper must allow (contracts/09 allowedTools). */
 export const APP_ALLOWED_TOOLS = [GET_PROJECT_CONTEXT_TOOL, GENERATE_VIDEO_TOOL] as const;
+/** T-927: only present when the template has `voice` (the tool is not even registered otherwise). */
+export const VOICE_ALLOWED_TOOLS = [GENERATE_VOICE_TOOL] as const;
 
 export const RUN_SCRIPT_TOOL = `mcp__${MCP_SERVER_NAME}__${TOOL_RUN_SCRIPT}`;
 export const WRITE_SCRATCH_TOOL = `mcp__${MCP_SERVER_NAME}__${TOOL_WRITE_SCRATCH}`;
@@ -68,6 +81,8 @@ export type CreateAppMcpServerParams = {
   sandbox?: ScriptSandbox;
   /** T-911: stub video for this run (from ctx.project.stub; only a debug project can set it). */
   stub?: boolean;
+  /** T-927: the template has `voice` → register `generate_voice` and wait for it before ending the session. */
+  voice?: boolean;
 };
 
 export type AppMcpServer = ReturnType<typeof createSdkMcpServer>;
@@ -101,6 +116,7 @@ function toToolError(err: unknown): ToolError {
 export function createAppTools(params: CreateAppMcpServerParams): {
   getProjectContext: SdkMcpToolDefinition<typeof GetProjectContextInputShape>;
   generateVideo: SdkMcpToolDefinition<typeof GenerateVideoToolInputShape>;
+  generateVoice?: SdkMcpToolDefinition<typeof GenerateVoiceToolInputShape>;
   runScript?: SdkMcpToolDefinition<typeof RunScriptInputShape>;
   writeScratch?: SdkMcpToolDefinition<typeof WriteScratchInputShape>;
 } {
@@ -217,10 +233,61 @@ export function createAppTools(params: CreateAppMcpServerParams): {
     return { ok: true, accepted: true, jobId };
   }
 
+  /**
+   * T-927 `generate_voice`: one clip per run; a retry is allowed only after INVALID_PARAMS (nothing was
+   * created or paid), up to VOICE_MAX_INVALID_PARAMS_ATTEMPTS calls. Any other outcome settles the voice:
+   * success, or a final error after which the agent must STILL call generate_video (no voice-over).
+   */
+  let voiceRequested = false;
+  let voiceAttempts = 0;
+
+  const generateVoice = params.voice === true
+    ? tool(
+        TOOL_GENERATE_VOICE,
+        'Create the voice-over of this video from the lines you wrote. segments = the spoken lines in order (plain spoken text only, 1-500 characters each, optional pauseAfterSec). You do not choose the voice. Call this exactly once. Returns { ok: true, audioId, durationSec, characters, costUsd } or { error }. After an error you must still call generate_video (the video is delivered without voice-over).',
+        GenerateVoiceToolInputShape,
+        async (input: GenerateVoiceToolInput) => {
+          const output = await runGenerateVoice(input);
+          const parsed = GenerateVoiceToolOutputSchema.safeParse(output);
+          return textResult(parsed.success ? parsed.data : output);
+        },
+      )
+    : undefined;
+
+  async function runGenerateVoice(input: GenerateVoiceToolInput): Promise<GenerateVoiceToolOutput> {
+    if (voiceRequested) {
+      log.warn('generate_voice called twice in one run, refusing');
+      return { error: { code: 'GENERATION_EXISTS', message: DEFAULT_ERROR_MESSAGES.GENERATION_EXISTS } };
+    }
+    voiceRequested = true;
+    voiceAttempts += 1;
+    params.debug?.step('voice_requested', {
+      attempt: voiceAttempts,
+      segments: input.segments.length,
+      characters: countVoiceCharacters(input.segments),
+    });
+    try {
+      const res = await client.generateVoice({ runId: jobCtx.runId, projectId: jobCtx.projectId, segments: input.segments });
+      jobCtx.voice = { status: 'succeeded', audioId: res.audioId };
+      return { ok: true, audioId: res.audioId, durationSec: res.durationSec, characters: res.characters, costUsd: res.costUsd };
+    } catch (err) {
+      const error = toToolError(err);
+      log.warn({ err, code: error.code }, 'generate_voice failed');
+      // INVALID_PARAMS is decided before anything is created or paid: let the agent fix the lines.
+      if (error.code === 'INVALID_PARAMS' && voiceAttempts < VOICE_MAX_INVALID_PARAMS_ATTEMPTS) {
+        voiceRequested = false;
+      } else {
+        // Final: the run goes on without voice-over (the api falls back to the raw video).
+        jobCtx.voice = { status: 'failed', error: { code: error.code, message: error.message } };
+      }
+      return { error };
+    }
+  }
+
   const runScript = params.sandbox ? createRunScriptTool(params.sandbox) : undefined;
   const writeScratch = params.sandbox ? createWriteScratchTool(params.sandbox) : undefined;
 
-  return { getProjectContext, generateVideo, ...(runScript ? { runScript } : {}), ...(writeScratch ? { writeScratch } : {}) };
+  return { getProjectContext, generateVideo, ...(generateVoice ? { generateVoice } : {}), ...(runScript ? { runScript } : {}), ...(writeScratch ? { writeScratch } : {}) };
 }
 
 /** T-918 `run_script`: never throws; refusals/timeouts come back as `{ error }`, exit != 0 as `{ ok: false, exitCode }`. */
@@ -270,14 +337,14 @@ export function createWriteScratchTool(sandbox: ScriptSandbox): SdkMcpToolDefini
 
 /** Build the in-process `app` MCP server for one run (contracts/09 `mcpServers.app`). */
 export function createAppMcpServer(params: CreateAppMcpServerParams): AppMcpServer {
-  const { getProjectContext, generateVideo, runScript, writeScratch } = createAppTools(params);
+  const { getProjectContext, generateVideo, generateVoice, runScript, writeScratch } = createAppTools(params);
   return createSdkMcpServer({
     name: MCP_SERVER_NAME,
     version: '1.0.0',
     // MCP tools must load up front; otherwise the model has to ToolSearch first (SDK_NOTES).
     alwaysLoad: true,
     timeout: SERVER_TOOL_TIMEOUT_MS,
-    tools: [getProjectContext, generateVideo, ...(runScript ? [runScript] : []), ...(writeScratch ? [writeScratch] : [])],
+    tools: [getProjectContext, generateVideo, ...(generateVoice ? [generateVoice] : []), ...(runScript ? [runScript] : []), ...(writeScratch ? [writeScratch] : [])],
   });
 }
 
@@ -285,8 +352,20 @@ export function createAppMcpServer(params: CreateAppMcpServerParams): AppMcpServ
 export function createAppMcp(params: CreateAppMcpServerParams): AgentMcp {
   return {
     mcpServers: { [MCP_SERVER_NAME]: createAppMcpServer(params) },
-    allowedTools: [...APP_ALLOWED_TOOLS, ...(params.sandbox ? SCRIPT_ALLOWED_TOOLS : [])],
+    allowedTools: [
+      ...APP_ALLOWED_TOOLS,
+      ...(params.voice === true ? VOICE_ALLOWED_TOOLS : []),
+      ...(params.sandbox ? SCRIPT_ALLOWED_TOOLS : []),
+    ],
     // T-920: the session ends as soon as `generate_video` has accepted the job (set by the tool only).
-    stopAfter: { tool: GENERATE_VIDEO_TOOL, isAccepted: () => params.jobCtx.generation.mediaJobId !== null },
+    // T-927: with a voice-over the session ends only once BOTH tools are done, in either order:
+    // video accepted AND voice settled (a clip, or a final error -> the run goes on without voice).
+    stopAfter:
+      params.voice === true
+        ? {
+            tool: [GENERATE_VIDEO_TOOL, GENERATE_VOICE_TOOL],
+            isAccepted: () => params.jobCtx.generation.mediaJobId !== null && params.jobCtx.voice !== undefined,
+          }
+        : { tool: GENERATE_VIDEO_TOOL, isAccepted: () => params.jobCtx.generation.mediaJobId !== null },
   };
 }

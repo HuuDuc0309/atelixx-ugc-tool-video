@@ -23,6 +23,31 @@ describe('createStopAfterToolHook (T-920)', () => {
     expect(onStop).not.toHaveBeenCalled();
   });
 
+  it('watches several tools: the stop fires after whichever tool completes the pair (T-927)', async () => {
+    const onStop = vi.fn();
+    let voiceDone = false;
+    let videoDone = false;
+    const hook = createStopAfterToolHook(
+      ['mcp__app__generate_video', 'mcp__app__generate_voice'],
+      () => voiceDone && videoDone,
+      onStop,
+    );
+    voiceDone = true;
+    expect(await hook(post('mcp__app__generate_voice'), 't', ctxArg)).toEqual({}); // video still to come
+    videoDone = true;
+    expect(await hook(post('mcp__app__generate_video'), 't', ctxArg)).toMatchObject({ continue: false });
+    expect(onStop).toHaveBeenCalledOnce();
+    // video first, voice last
+    const onStop2 = vi.fn();
+    voiceDone = false;
+    const hook2 = createStopAfterToolHook(['mcp__app__generate_video', 'mcp__app__generate_voice'], () => voiceDone && videoDone, onStop2);
+    expect(await hook2(post('mcp__app__generate_video'), 't', ctxArg)).toEqual({});
+    voiceDone = true;
+    expect(await hook2(post('mcp__app__generate_voice'), 't', ctxArg)).toMatchObject({ continue: false });
+    expect(onStop2).toHaveBeenCalledOnce();
+    expect(await hook2(post('mcp__app__run_script'), 't', ctxArg)).toEqual({});
+  });
+
   it('ignores every other tool and every other hook event', async () => {
     const onStop = vi.fn();
     const hook = createStopAfterToolHook('mcp__app__generate_video', () => true, onStop);

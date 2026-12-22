@@ -185,3 +185,16 @@ describe('hooks', () => {
     expect(out).toMatchObject({ hookSpecificOutput: { hookEventName: 'PreSkillShellCommand', permissionDecision: 'deny' } });
   });
 });
+
+describe('generate_voice in the tool policy (T-927)', () => {
+  it('is denied by default (old templates) and allowed once the run lists it, only from our in-process server', () => {
+    expect(policy.decide('mcp__app__generate_voice', { segments: [{ text: 'x' }] }, 'sdk').allow).toBe(false);
+    const withVoice = createToolPolicy({
+      allowedTools: [...ALLOWED, 'mcp__app__generate_voice'],
+      workSpaceDir: ws,
+      scratchDir: scratch,
+    });
+    expect(withVoice.decide('mcp__app__generate_voice', { segments: [{ text: 'x' }] }, 'sdk').allow).toBe(true);
+    expect(withVoice.decide('mcp__app__generate_voice', { segments: [{ text: 'x' }] }, 'user-mcp').allow).toBe(false);
+  });
+});

@@ -64,6 +64,7 @@ function makeClient(overrides: Partial<InternalClient> = {}): {
     getMediaJob: vi.fn(async (): Promise<GetMediaJobRes> => {
       throw new Error('generate_video must not poll the media job');
     }),
+    generateVoice: vi.fn(async () => ({ audioId: 'a1', durationSec: 6.5, characters: 30, costUsd: 0.0066 })),
     ...overrides,
   };
   return { client, events, created };
@@ -342,5 +343,125 @@ describe('script tools (T-918)', () => {
     const tools = createAppTools({ client, jobCtx: makeJobCtx(), logger, sandbox: broken });
     expect(parse(await tools.runScript!.handler({ script: 'a/scripts/b.py', args: undefined }, undefined))).toMatchObject({ error: { code: 'INTERNAL' } });
     expect(parse(await tools.writeScratch!.handler({ path: 'a.md', content: 'x' }, undefined))).toMatchObject({ error: { code: 'INTERNAL' } });
+  });
+});
+
+// --- T-927: generate_voice ----------------------------------------------------------------------
+
+const voiceInput = { segments: [{ text: 'Xin chào các mẹ', pauseAfterSec: undefined }, { text: 'Sữa tốt cho bé', pauseAfterSec: 0.4 }] };
+
+async function callGenerateVoice(
+  tools: ReturnType<typeof createAppTools>,
+  input: { segments: { text: string; pauseAfterSec: number | undefined }[] } = voiceInput,
+): Promise<Record<string, unknown>> {
+  if (!tools.generateVoice) throw new Error('generate_voice is not registered');
+  const res = await tools.generateVoice.handler(input as never, undefined);
+  return JSON.parse((res.content[0] as { text: string }).text) as Record<string, unknown>;
+}
+
+describe('generate_voice (T-927)', () => {
+  it('is not registered (nor allowed) for a template without voice: old templates are untouched', () => {
+    const { client } = makeClient();
+    const tools = createAppTools({ client, jobCtx: makeJobCtx(), logger });
+    expect(tools.generateVoice).toBeUndefined();
+    const mcp = createAppMcp({ client, jobCtx: makeJobCtx(), logger });
+    expect(mcp.allowedTools).not.toContain('mcp__app__generate_voice');
+  });
+
+  it('calls the api with the run ids from the closure and returns the clip facts', async () => {
+    const jobCtx = makeJobCtx();
+    const generateVoice = vi.fn(async () => ({ audioId: 'a1', durationSec: 6.5, characters: 30, costUsd: 0.0066 }));
+    const { client } = makeClient({ generateVoice });
+    const tools = createAppTools({ client, jobCtx, logger, voice: true });
+
+    const out = await callGenerateVoice(tools);
+
+    expect(out).toEqual({ ok: true, audioId: 'a1', durationSec: 6.5, characters: 30, costUsd: 0.0066 });
+    expect(generateVoice).toHaveBeenCalledWith({ runId, projectId, segments: voiceInput.segments });
+    expect(jobCtx.voice).toEqual({ status: 'succeeded', audioId: 'a1' });
+  });
+
+  it('allows the tool and ends the session only once BOTH tools are done, in either order', async () => {
+    for (const order of ['voice-first', 'video-first'] as const) {
+      const { client } = makeClient();
+      const jobCtx = makeJobCtx();
+      const tools = createAppTools({ client, jobCtx, logger, voice: true });
+      const mcp = createAppMcp({ client, jobCtx, logger, voice: true });
+      expect(mcp.allowedTools).toContain('mcp__app__generate_voice');
+      expect(mcp.stopAfter?.tool).toEqual(['mcp__app__generate_video', 'mcp__app__generate_voice']);
+      expect(mcp.stopAfter?.isAccepted()).toBe(false);
+
+      if (order === 'voice-first') {
+        await callGenerateVoice(tools);
+        expect(mcp.stopAfter?.isAccepted()).toBe(false); // the video is still to be made
+        await callGenerateVideo(tools);
+      } else {
+        await callGenerateVideo(tools);
+        expect(mcp.stopAfter?.isAccepted()).toBe(false); // the voice is still to be made
+        await callGenerateVoice(tools);
+      }
+      expect(mcp.stopAfter?.isAccepted()).toBe(true);
+    }
+  });
+
+  it('a final voice error settles the voice: generate_video then completes the pair (no voice-over delivered)', async () => {
+    const { client } = makeClient({
+      generateVoice: vi.fn(async () => {
+        throw new AppError('PROVIDER_ERROR', 'Tạo giọng đọc không thành công.');
+      }),
+    });
+    const jobCtx = makeJobCtx();
+    const tools = createAppTools({ client, jobCtx, logger, voice: true });
+    const mcp = createAppMcp({ client, jobCtx, logger, voice: true });
+
+    const out = await callGenerateVoice(tools);
+
+    expect(out).toEqual({ error: { code: 'PROVIDER_ERROR', message: 'Tạo giọng đọc không thành công.' } });
+    expect(jobCtx.voice).toEqual({ status: 'failed', error: { code: 'PROVIDER_ERROR', message: 'Tạo giọng đọc không thành công.' } });
+    expect(mcp.stopAfter?.isAccepted()).toBe(false); // generate_video must still be called
+    await callGenerateVideo(tools);
+    expect(mcp.stopAfter?.isAccepted()).toBe(true);
+  });
+
+  it('lets the agent fix INVALID_PARAMS (up to 3 calls), then the error is final', async () => {
+    const generateVoice = vi.fn(async () => {
+      throw new AppError('INVALID_PARAMS', 'Đoạn trống');
+    });
+    const { client } = makeClient({ generateVoice });
+    const jobCtx = makeJobCtx();
+    const tools = createAppTools({ client, jobCtx, logger, voice: true });
+
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      const out = await callGenerateVoice(tools);
+      expect((out.error as { code: string }).code).toBe('INVALID_PARAMS');
+      // still retryable until the third refusal
+      expect(jobCtx.voice === undefined).toBe(attempt < 3);
+    }
+    expect(generateVoice).toHaveBeenCalledTimes(3);
+    const fourth = await callGenerateVoice(tools);
+    expect((fourth.error as { code: string }).code).toBe('GENERATION_EXISTS');
+    expect(generateVoice).toHaveBeenCalledTimes(3);
+    expect(jobCtx.voice?.status).toBe('failed');
+  });
+
+  it('refuses a second call after a success without touching the api (one clip per run)', async () => {
+    const generateVoice = vi.fn(async () => ({ audioId: 'a1', durationSec: 1, characters: 3, costUsd: 0 }));
+    const { client } = makeClient({ generateVoice });
+    const tools = createAppTools({ client, jobCtx: makeJobCtx(), logger, voice: true });
+    await callGenerateVoice(tools);
+    const second = await callGenerateVoice(tools);
+    expect((second.error as { code: string }).code).toBe('GENERATION_EXISTS');
+    expect(generateVoice).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes a voice_requested debug step (the api writes voice_generated / voice_failed itself)', async () => {
+    const { client, events } = makeClient();
+    const debug = createDebugEmitter(client, { projectId, runId, debug: true }, logger);
+    const tools = createAppTools({ client, jobCtx: makeJobCtx(), logger, voice: true, debug });
+    await callGenerateVoice(tools);
+    await debug.flush();
+    const steps = events.flatMap((e) => (e.type === 'debug' && e.payload.kind === 'step' ? [e.payload] : []));
+    expect(steps.map((s) => s.name)).toEqual(['voice_requested']);
+    expect(JSON.parse(steps[0]!.output ?? '{}')).toEqual({ attempt: 1, segments: 2, characters: 'Xin chào các mẹSữa tốt cho bé'.length });
   });
 });

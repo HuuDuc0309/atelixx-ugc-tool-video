@@ -828,3 +828,75 @@ describe('createDebugStepWriter (T-920)', () => {
     expect(warn).toHaveBeenCalledOnce();
   });
 });
+
+// --- T-927: voice-over templates hand the finished video to the join instead of closing the run -------
+
+describe('runMediaVideoJob with a voice-over template (T-927)', () => {
+  function composeMock(voice: boolean) {
+    return {
+      isVoiceTemplate: vi.fn(async () => voice),
+      onVideoSucceeded: vi.fn(async () => undefined),
+      onVideoFailed: vi.fn(async () => undefined),
+    };
+  }
+
+  it('settles the VIDEO credit as before, but tells nobody and closes nothing: the join owns the tail', async () => {
+    const f = fixture();
+    f.project.debug = true;
+    const closing = withRunClosing(f);
+    const compose = composeMock(true);
+    await runMediaVideoJob(f.job, { ...f.deps, compose });
+
+    expect(f.generation.status).toBe('succeeded');
+    expect(f.deps.credit.finalize).toHaveBeenCalledWith(800, 200, expect.objectContaining({ generationId: f.generation._id }));
+    expect(compose.onVideoSucceeded).toHaveBeenCalledOnce();
+    expect(compose.onVideoSucceeded).toHaveBeenCalledWith(expect.objectContaining({ _id: f.generation._id, status: 'succeeded' }));
+    // no `status video done`, no artifact.created, the run is not finalized
+    expect(f.events).toHaveLength(0);
+    expect(closing.finalizeCalls).toHaveLength(0);
+    expect(closing.debugSteps.map((s) => s.name)).toEqual(['media_job_status', 'media_job_status']); // running, succeeded; no run_finished
+    expect(compose.onVideoFailed).not.toHaveBeenCalled();
+  });
+
+  it('a stub voice-over generation is still handed to the join (no credit moved)', async () => {
+    const f = fixture();
+    f.generation.stub = true;
+    withRunClosing(f);
+    const compose = composeMock(true);
+    await runMediaVideoJob(f.job, { ...f.deps, compose });
+    expect(f.deps.credit.finalize).not.toHaveBeenCalled();
+    expect(compose.onVideoSucceeded).toHaveBeenCalledOnce();
+  });
+
+  it('a template WITHOUT voice (compose wired) behaves exactly like before', async () => {
+    const f = fixture();
+    const closing = withRunClosing(f);
+    const compose = composeMock(false);
+    await runMediaVideoJob(f.job, { ...f.deps, compose });
+    expect(compose.onVideoSucceeded).not.toHaveBeenCalled();
+    expect(f.published.map((e) => e.type)).toEqual(['status', 'artifact.created']);
+    expect(closing.finalizeCalls).toEqual([
+      { runId: f.generation.runId, status: 'completed', error: null, assistantMessage: RUN_COMPLETED_MESSAGE },
+    ]);
+  });
+
+  it('a failed credit settlement does not stop the hand-off to the join (the video exists)', async () => {
+    const f = fixture();
+    withRunClosing(f);
+    f.deps.credit.finalize = vi.fn(async () => { throw new Error('mongo down'); });
+    const compose = composeMock(true);
+    await expect(runMediaVideoJob(f.job, { ...f.deps, compose })).rejects.toBeInstanceOf(UnrecoverableError);
+    expect(compose.onVideoSucceeded).toHaveBeenCalledOnce();
+  });
+
+  it('video failure: refund + run closed failed as before, and the join is told so a paid voice gets recorded', async () => {
+    const f = fixture('fatal');
+    const closing = withRunClosing(f);
+    const compose = composeMock(true);
+    await expect(runMediaVideoJob(f.job, { ...f.deps, compose })).rejects.toBeInstanceOf(UnrecoverableError);
+    expect(f.deps.credit.refund).toHaveBeenCalledWith(800, expect.objectContaining({ generationId: f.generation._id }));
+    expect(compose.onVideoFailed).toHaveBeenCalledOnce();
+    expect(compose.onVideoSucceeded).not.toHaveBeenCalled();
+    expect(closing.finalizeCalls).toMatchObject([{ status: 'failed' }]);
+  });
+});

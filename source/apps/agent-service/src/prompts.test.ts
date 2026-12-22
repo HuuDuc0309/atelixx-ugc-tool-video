@@ -1,6 +1,6 @@
 import { MAX_PROMPT_CHARS, type ProjectContextDto } from '@ugc/core';
 import { describe, expect, it } from 'vitest';
-import { SYSTEM_PROMPT, buildSystemPrompt } from './prompts.js';
+import { SYSTEM_PROMPT, VOICE_SYSTEM_PROMPT, buildSystemPrompt } from './prompts.js';
 
 function ctx(extraSystemPrompt = ''): ProjectContextDto {
   return { agentConfig: { extraSystemPrompt } } as unknown as ProjectContextDto;
@@ -50,6 +50,30 @@ describe('SYSTEM_PROMPT (contract 09)', () => {
 
   it('reports a tool error back in Vietnamese and stops', () => {
     expect(SYSTEM_PROMPT).toMatch(/On `\{ error: \{ message \} \}`/);
+  });
+});
+
+describe('voice-over rules (T-927)', () => {
+  const voiceCtx = (): ProjectContextDto =>
+    ({ agentConfig: { extraSystemPrompt: '' }, template: { voice: { provider: 'elevenlabs', voiceId: 'v1' } } }) as unknown as ProjectContextDto;
+
+  it('adds them only for a template with voice; other templates get the unchanged base prompt', () => {
+    expect(buildSystemPrompt(voiceCtx())).toBe(`${SYSTEM_PROMPT}\n${VOICE_SYSTEM_PROMPT}`);
+    expect(buildSystemPrompt({ agentConfig: { extraSystemPrompt: '' }, template: {} } as unknown as ProjectContextDto)).toBe(SYSTEM_PROMPT);
+  });
+
+  it('tells the agent: one generate_voice, both tools in any order, still generate_video after a voice error, no VO in the video prompt', () => {
+    expect(VOICE_SYSTEM_PROMPT).toMatch(/`generate_voice`\s+tool EXACTLY ONCE/);
+    expect(VOICE_SYSTEM_PROMPT).toMatch(/MUST call both `generate_voice` and `generate_video`, in either order/);
+    expect(VOICE_SYSTEM_PROMPT).toMatch(/do NOT\s+retry it and still call `generate_video`/);
+    expect(VOICE_SYSTEM_PROMPT).toMatch(/NEVER put any spoken line/);
+    expect(VOICE_SYSTEM_PROMPT).toMatch(/does not choose the voice|do not choose the voice/i);
+  });
+
+  it('keeps the template extra system prompt last', () => {
+    const ctx2 = voiceCtx();
+    ctx2.agentConfig.extraSystemPrompt = 'Extra.';
+    expect(buildSystemPrompt(ctx2)).toBe(`${SYSTEM_PROMPT}\n${VOICE_SYSTEM_PROMPT}\nExtra.`);
   });
 });
 

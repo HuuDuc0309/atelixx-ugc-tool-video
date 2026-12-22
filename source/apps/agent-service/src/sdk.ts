@@ -5,6 +5,7 @@ import {
   AGENT_DISALLOWED_TOOLS,
   MCP_SERVER_NAME,
   TOOL_GENERATE_VIDEO,
+  TOOL_GENERATE_VOICE,
   TOOL_GET_PROJECT_CONTEXT,
   type DebugSessionInfo,
   type DebugUsageInfo,
@@ -36,10 +37,11 @@ export type AgentMcp = {
   allowedTools: string[];
   /**
    * T-920: end the session right after `tool` returns while `isAccepted()` is true (the video job was
-   * accepted; nothing is left for the model to do). Wired as a `PostToolUse` hook (`continue: false`)
-   * — see stop-after-tool.ts. Absent = the model runs until it stops by itself.
+   * accepted; nothing is left for the model to do). T-927: a voice-over template lists both
+   * `generate_voice` and `generate_video` and `isAccepted()` is true only once both are done. Wired as a
+   * `PostToolUse` hook (`continue: false`) — see stop-after-tool.ts. Absent = the model runs until it stops by itself.
    */
-  stopAfter?: { tool: string; isAccepted: () => boolean };
+  stopAfter?: { tool: string | readonly string[]; isAccepted: () => boolean };
 };
 
 export type RunAgentParams = {
@@ -438,8 +440,14 @@ async function runOnce(args: {
             } else if (block.type === 'redacted_thinking') {
               params.debug?.thinking('[redacted thinking]');
             } else if (block.type === 'tool_use') {
-              // Only the paid tool blocks a retry; run_script / write_scratch / get_project_context are idempotent.
-              if (block.name === `mcp__${MCP_SERVER_NAME}__${TOOL_GENERATE_VIDEO}`) mcpToolUsed = true;
+              // Only the paid tools block a retry (T-927: the voice clip costs money too); run_script /
+              // write_scratch / get_project_context are idempotent.
+              if (
+                block.name === `mcp__${MCP_SERVER_NAME}__${TOOL_GENERATE_VIDEO}` ||
+                block.name === `mcp__${MCP_SERVER_NAME}__${TOOL_GENERATE_VOICE}`
+              ) {
+                mcpToolUsed = true;
+              }
               if (block.id) toolNames.set(block.id, block.name ?? 'tool');
               params.debug?.toolCall(block.name ?? 'tool', block.input, block.id);
               // Read/Glob/Grep/Skill leave a file-level trace in the admin timeline.

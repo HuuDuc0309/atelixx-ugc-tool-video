@@ -91,6 +91,7 @@ function fakeClient(options: {
       calls.mediaJob.push(id);
       throw new Error('agent-service must not poll media jobs');
     },
+    generateVoice: async () => ({ audioId: 'a1', durationSec: 5, characters: 10, costUsd: 0.01 }),
   };
   return { client, calls };
 }
@@ -480,5 +481,53 @@ describe('per-run script sandbox (T-918)', () => {
       }),
     ).rejects.toThrow(/api down/);
     expect(sandbox.disposed).toBe(1);
+  });
+});
+
+describe('voice-over template (T-927)', () => {
+  const voiceCtx: ProjectContextDto = {
+    ...ctx,
+    template: { ...ctx.template, voice: { provider: 'elevenlabs', voiceId: 'v1' } },
+  };
+
+  it('wires generate_voice and the voice rules for a template with voice', async () => {
+    const { client, calls } = fakeClient();
+    (client as { getContext: InternalClient['getContext'] }).getContext = async () => voiceCtx;
+    let seenMcp: import('./sdk.js').AgentMcp | undefined;
+    let seenPrompt = '';
+    await processAgentRun(job, {
+      client,
+      config,
+      logger,
+      createSandbox: () => undefined,
+      runAgent: async (params) => {
+        seenMcp = params.mcp;
+        seenPrompt = params.systemPrompt;
+        return { assistantMessage: '', agentModel: 'chang-chanh' };
+      },
+      buildSystemPrompt: (c) => `voice=${c.template.voice ? 'yes' : 'no'}`,
+    });
+    // The real createAppMcp ran with `voice: true` (template has voice) → generate_voice is allowed.
+    expect(seenMcp?.allowedTools).toContain('mcp__app__generate_voice');
+    expect(seenMcp?.stopAfter?.tool).toEqual(['mcp__app__generate_video', 'mcp__app__generate_voice']);
+    expect(seenPrompt).toBe('voice=yes');
+    expect(calls.start).toEqual(['chang-chanh']);
+  });
+
+  it('a template without voice keeps the single-tool wiring', async () => {
+    const { client } = fakeClient();
+    let seenMcp: import('./sdk.js').AgentMcp | undefined;
+    await processAgentRun(job, {
+      client,
+      config,
+      logger,
+      createSandbox: () => undefined,
+      runAgent: async (params) => {
+        seenMcp = params.mcp;
+        return { assistantMessage: '', agentModel: 'chang-chanh' };
+      },
+    });
+    expect(seenMcp?.allowedTools).not.toContain('mcp__app__generate_voice');
+    expect(seenMcp?.stopAfter?.tool).toBe('mcp__app__generate_video');
   });
 });

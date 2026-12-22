@@ -3,7 +3,8 @@
 //
 //   POST /debug/runs                 create + submit a debug project → { projectId, runId }
 //                                    (JSON body, or multipart/form-data with images[<slot>] files — T-913)
-//   GET  /debug/runs/:runId          project/run/generation status
+//   GET  /debug/runs/:runId          project/run/generation status (+ voice clip, compose, costs, warnings)
+//   GET  /debug/runs/:runId/video    final video (`?raw=1` = original without voice-over, T-927)
 //   GET  /debug/runs/:runId/events   stored timeline
 //   GET  /debug/runs/:runId/stream   SSE timeline (replay then live)
 import { AppError, MAX_IMAGE_BYTES, parseSubmitImageFieldName, type DebugEvent } from '@ugc/core';
@@ -108,7 +109,9 @@ export function registerDebugRoutes(
   // streams the same object here. Range supported so <video> can seek.
   app.get('/debug/runs/:runId/video', async (req, reply) => {
     const { runId } = req.params as { runId: string };
-    const video = await debug.getVideo(runId);
+    // T-927: `?raw=1` = the original video without the voice-over (kept as `rawOutput` after compose).
+    const raw = (req.query as { raw?: string } | undefined)?.raw;
+    const video = await debug.getVideo(runId, { raw: raw === '1' || raw === 'true' });
     return sendStorageObject(reply, storage, video, req.headers.range);
   });
 

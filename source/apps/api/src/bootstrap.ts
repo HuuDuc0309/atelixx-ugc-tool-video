@@ -8,6 +8,7 @@ import {
   projectEventsChannel,
   type AgentRunJob,
   type MediaVideoJob,
+  type VideoComposeResult,
 } from '@ugc/core';
 import { closeDb, connectDb, createRepositories, seed } from '@ugc/db';
 import { getVideoProvider, listVideoModels, probeVideo } from '@ugc/providers';
@@ -23,10 +24,17 @@ import {
 import { Queue, Worker, type ConnectionOptions } from 'bullmq';
 import type { FastifyInstance } from 'fastify';
 import { loadApiConfigOrExit, type ApiConfig } from './config.js';
+import { createComposeRepos, createComposeService } from './services/compose.js';
 import { createCreditService } from './services/credit.js';
 import { createRunFinalizer } from './services/runs.js';
 import { createServer, type ApiContext } from './server.js';
 import { createDebugStepWriter, createMediaVideoRepos, createMediaVideoWorker } from './workers/media-video.js';
+import {
+  createComposeResultWorker,
+  createVideoComposeQueue,
+  enqueueVideoCompose,
+  hasVideoComposeWorker,
+} from './workers/compose-result.js';
 import { createMediaVideoQueues, describePlan, mediaWorkerSpecs, planVideoQueues } from './workers/video-queues.js';
 import { createWatchdog, createWatchdogRepos, type Watchdog } from './workers/watchdog.js';
 import { createWorkspace } from './workspace/index.js';
@@ -37,6 +45,8 @@ export type BootedApi = {
   server: FastifyInstance;
   /** One media worker per video model queue + one that drains the legacy `media.video` queue (T-921). */
   workers: Worker<MediaVideoJob, void>[];
+  /** T-927: consumer of `video.compose.result` (the video-service's answers). */
+  composeResultWorker: Worker<VideoComposeResult, void>;
   queues: ApiContext['queues'];
   watchdog: Watchdog;
   close(): Promise<void>;
@@ -86,6 +96,7 @@ export async function bootstrap(
   const queues: ApiContext['queues'] = {
     agentRun: new Queue<AgentRunJob>(QUEUE_AGENT_RUN, { connection }),
     mediaVideo: createMediaVideoQueues(connection),
+    videoCompose: createVideoComposeQueue(connection),
   };
   const workspace = createWorkspace(config.WORK_SPACE_DIR);
   // T-920: the media worker closes the run when the generation is final (the agent session ends right
@@ -100,6 +111,42 @@ export async function bootstrap(
     publish: (channel, payload) => publish(redis, channel, payload),
     logger: { warn: (fields, message) => logger.warn(fields, message) },
   });
+  const publisher = {
+    // The worker persists the envelope itself; only the Redis fanout happens here.
+    publish: async (_runId: string, event: { projectId: string }): Promise<void> => {
+      await publish(redis, projectEventsChannel(event.projectId), event);
+    },
+  };
+  // T-927: voice + video join → video.compose → close the run (the media worker, the voice/handoff routes,
+  // the compose-result worker and the watchdog all go through this one service).
+  const compose = createComposeService({
+    repos: createComposeRepos(repos),
+    templateHasVoice: async (templateSlug) => (await workspace.getTemplate(templateSlug)).voice !== undefined,
+    storage,
+    enqueueCompose: (job) => enqueueVideoCompose(queues.videoCompose!, job),
+    hasComposeWorker: () => hasVideoComposeWorker(queues.videoCompose!),
+    credit: createCreditService(repos.credit),
+    creditPerUsd: config.CREDIT_PER_USD,
+    publisher,
+    finalizeRun,
+    debugStep,
+    logger: {
+      info: (fields, message) => logger.info(fields, message),
+      warn: (fields, message) => logger.warn(fields, message),
+      error: (fields, message) => logger.error(fields, message),
+    },
+  });
+  const composeResultWorker = createComposeResultWorker(
+    {
+      compose,
+      logger: {
+        info: (fields, message) => logger.info(fields, message),
+        warn: (fields, message) => logger.warn(fields, message),
+        error: (fields, message) => logger.error(fields, message),
+      },
+    },
+    { connection },
+  );
   const mediaDeps = {
     repos: createMediaVideoRepos(repos),
     storage,
@@ -111,12 +158,8 @@ export async function bootstrap(
     creditPerUsd: config.CREDIT_PER_USD,
     finalizeRun,
     debugStep,
-    publisher: {
-      // The worker persists the envelope itself; only the Redis fanout happens here.
-      publish: async (_runId: string, event: { projectId: string }): Promise<void> => {
-        await publish(redis, projectEventsChannel(event.projectId), event);
-      },
-    },
+    compose,
+    publisher,
     logger: {
       error: (fields: Record<string, unknown>, message: string) => logger.error(fields, message),
       warn: (fields: Record<string, unknown>, message: string) => logger.warn(fields, message),
@@ -168,6 +211,7 @@ export async function bootstrap(
     redis,
     emit: (input) => emitEvent({ repos, redis }, input),
     debugStep,
+    compose,
     logger: {
       info: (fields, message) => logger.info(fields, message),
       warn: (fields, message) => logger.warn(fields, message),
@@ -186,6 +230,7 @@ export async function bootstrap(
     repos,
     workspace,
     queues,
+    compose,
   };
   const server = createServer(ctx);
 
@@ -201,8 +246,10 @@ export async function bootstrap(
           worker.close().catch((err: unknown) => logger.warn({ err, queue: worker.name }, 'media worker close failed')),
         ),
       );
+      await composeResultWorker.close().catch((err: unknown) => logger.warn({ err }, 'compose result worker close failed'));
       await queues.agentRun.close().catch((err: unknown) => logger.warn({ err }, 'agent.run queue close failed'));
       await queues.mediaVideo.close().catch((err: unknown) => logger.warn({ err }, 'media.video queues close failed'));
+      await queues.videoCompose?.close().catch((err: unknown) => logger.warn({ err }, 'video.compose queue close failed'));
       await closeRedis().catch((err: unknown) => logger.warn({ err }, 'redis close failed'));
       await closeDb().catch((err: unknown) => logger.warn({ err }, 'mongo close failed'));
       logger.info('api stopped');
@@ -222,5 +269,5 @@ export async function bootstrap(
   // After listen: a tick must never be the reason the health check cannot answer.
   watchdog.start();
 
-  return { config, logger, server, workers, queues, watchdog, close };
+  return { config, logger, server, workers, composeResultWorker, queues, watchdog, close };
 }

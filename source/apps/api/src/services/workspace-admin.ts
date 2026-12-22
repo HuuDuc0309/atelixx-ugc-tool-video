@@ -1099,6 +1099,18 @@ export function createWorkspaceAdmin(deps: WorkspaceAdminDeps): WorkspaceAdminSe
         generation.status === 'succeeded' && generation.output
           ? ApiPaths.projectVideo(generation.projectId)
           : null,
+      // T-927 (admin only, each present only when the generation has it)
+      ...(generation.costs ? { costs: generation.costs } : {}),
+      ...(generation.warnings && generation.warnings.length > 0 ? { warnings: generation.warnings } : {}),
+      ...(generation.compose
+        ? {
+            compose: {
+              status: generation.compose.status,
+              ...(generation.compose.error ? { error: generation.compose.error } : {}),
+              ...(generation.compose.fitApplied ? { fitApplied: generation.compose.fitApplied } : {}),
+            },
+          }
+        : {}),
       createdAt: generation.createdAt.toISOString(),
       durationMs,
     });

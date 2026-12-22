@@ -5,6 +5,8 @@ import {
   CreateMediaJobReqSchema,
   CreateMediaJobResSchema,
   FinishRunReqSchema,
+  GenerateVoiceReqSchema,
+  GenerateVoiceResSchema,
   GetMediaJobResSchema,
   HandoffRunReqSchema,
   InternalEventReqSchema,
@@ -13,12 +15,16 @@ import {
   type CreateMediaJobReq,
   type CreateMediaJobRes,
   type FinishRunReq,
+  type GenerateVoiceReq,
+  type GenerateVoiceRes,
   type GetMediaJobRes,
   type HandoffRunReq,
   type InternalEventReq,
   type ProjectContextDto,
 } from '@ugc/core';
 import { createInternalHttp, type InternalHttp } from '@ugc/shared/agent';
+
+const VOICE_REQUEST_TIMEOUT_MS = 90_000;
 
 export type InternalClient = {
   /** GET /internal/projects/:id/context */
@@ -38,6 +44,8 @@ export type InternalClient = {
   createMediaJob(req: CreateMediaJobReq): Promise<CreateMediaJobRes>;
   /** GET /internal/media/jobs/:jobId. */
   getMediaJob(jobId: string): Promise<GetMediaJobRes>;
+  /** POST /internal/voice (T-927, 200) — synchronous ElevenLabs clip; used by the generate_voice MCP tool. */
+  generateVoice(req: GenerateVoiceReq): Promise<GenerateVoiceRes>;
 };
 
 export type InternalClientOptions = {
@@ -88,6 +96,14 @@ export function createInternalClient(options: InternalClientOptions): InternalCl
     async getMediaJob(jobId) {
       return http.get<GetMediaJobRes>(`/internal/media/jobs/${jobId}`, {
         responseSchema: GetMediaJobResSchema,
+      });
+    },
+    async generateVoice(req) {
+      const body = GenerateVoiceReqSchema.parse(req);
+      // ElevenLabs retries inside the api (up to 3 attempts + backoff): give it more than the default 30 s.
+      return http.post<GenerateVoiceRes>('/internal/voice', body, {
+        responseSchema: GenerateVoiceResSchema,
+        timeoutMs: VOICE_REQUEST_TIMEOUT_MS,
       });
     },
   };

@@ -180,7 +180,7 @@ beforeEach(() => {
 
 const openApps: FastifyInstance[] = [];
 
-function makeApp(state: State, config: Record<string, unknown> = {}): FastifyInstance {
+function makeApp(state: State, config: Record<string, unknown> = {}, extra: Record<string, unknown> = {}): FastifyInstance {
   const ctx = {
     config: {
       WEB_ORIGIN: 'http://localhost:3000',
@@ -200,6 +200,7 @@ function makeApp(state: State, config: Record<string, unknown> = {}): FastifyIns
     storage: state.storage,
     workspace: createWorkspace(workSpaceRoot),
     queues: { agentRun: { add: vi.fn() }, mediaVideo: { forModel: () => ({ add: vi.fn() }) } },
+    ...extra,
   } as unknown as ApiContext;
   const app = createServer(ctx);
   openApps.push(app);
@@ -383,6 +384,33 @@ describe('POST /internal/voice', () => {
 
     expect(fetchCalls).toHaveLength(0);
     expect(state.clips).toHaveLength(0); // invalid input never takes the run's slot
+  });
+
+  it('T-927: tells the voice + video join once the clip row exists — success and failure alike', async () => {
+    const ok = createState();
+    const seededOk = seed(ok);
+    const compose = { onVoiceSettled: vi.fn(async () => { expect(ok.clips).toHaveLength(1); }) };
+    const appOk = makeApp(ok, {}, { compose });
+    expect((await postVoice(appOk, { projectId: seededOk.project._id, runId: seededOk.run._id, segments: SEGMENTS })).statusCode).toBe(200);
+    expect(compose.onVoiceSettled).toHaveBeenCalledOnce();
+    expect(compose.onVoiceSettled).toHaveBeenCalledWith(seededOk.run._id);
+
+    const bad = createState();
+    const seededBad = seed(bad);
+    const composeBad = { onVoiceSettled: vi.fn(async () => { expect(bad.clips[0]).toMatchObject({ status: 'failed' }); }) };
+    fetchHandler = () => new Response('boom', { status: 500 });
+    const appBad = makeApp(bad, {}, { compose: composeBad });
+    expect((await postVoice(appBad, { projectId: seededBad.project._id, runId: seededBad.run._id, segments: SEGMENTS })).statusCode).toBe(502);
+    expect(composeBad.onVoiceSettled).toHaveBeenCalledOnce();
+  });
+
+  it('T-927: a request that never created a clip (invalid input) does not wake the join', async () => {
+    const state = createState();
+    const { project, run } = seed(state);
+    const compose = { onVoiceSettled: vi.fn(async () => undefined) };
+    const app = makeApp(state, {}, { compose });
+    expect((await postVoice(app, { projectId: project._id, runId: run._id, segments: [] })).statusCode).toBe(400);
+    expect(compose.onVoiceSettled).not.toHaveBeenCalled();
   });
 
   it('without ELEVENLABS_API_KEY: PROVIDER_ERROR "chưa cấu hình", failed clip kept for audit', async () => {

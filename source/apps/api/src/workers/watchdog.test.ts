@@ -502,3 +502,72 @@ describe('watchdog scheduling', () => {
     }
   });
 });
+
+// --- T-927: voice-over runs (compose deadline, voice wait, rescue instead of fail) -------------------
+
+describe('watchdog with the compose service (T-927)', () => {
+  const composeMock = (rescue = false) => ({
+    reconcile: vi.fn(async () => ({ composeTimedOut: 0, voiceTimedOut: 0 })),
+    rescueRun: vi.fn(async () => rescue),
+    onVideoFailed: vi.fn(async () => undefined),
+  });
+
+  it('every pass reconciles compose/voice-wait BEFORE looking at stale runs', async () => {
+    const w = world();
+    w.addRun({ generation: { status: 'running' } });
+    const compose = composeMock();
+    const order: string[] = [];
+    compose.reconcile.mockImplementation(async () => {
+      order.push('reconcile');
+      return { composeTimedOut: 1, voiceTimedOut: 0 };
+    });
+    const findStale = w.repos.runs.findStale as ReturnType<typeof vi.fn>;
+    findStale.mockImplementationOnce(async () => {
+      order.push('findStale');
+      return [];
+    });
+    const { watchdog } = setup(w, { compose });
+    await watchdog.tick();
+    expect(order).toEqual(['reconcile', 'findStale']);
+  });
+
+  it('a stale voice-over run that the compose service delivers is NOT failed (no TIMEOUT, no refund)', async () => {
+    const w = world();
+    const { runId, projectId } = w.addRun({ generation: { status: 'running' } });
+    const compose = composeMock(true);
+    const { watchdog, emit } = setup(w, { compose });
+    const result = await watchdog.tick();
+    expect(compose.rescueRun).toHaveBeenCalledWith(expect.objectContaining({ _id: runId }));
+    expect(result).toEqual({ ran: true, runsClosed: 0, generationsFailed: 0, generationsRefunded: 0 });
+    expect(w.runs.get(runId)?.status).toBe('running'); // the compose service closes it itself
+    expect(w.projects.get(projectId)?.status).toBe('running');
+    expect(w.repos.runs.finish).not.toHaveBeenCalled();
+    expect(emit).not.toHaveBeenCalled();
+    expect(w.refund).not.toHaveBeenCalled();
+  });
+
+  it('a run the compose service has nothing to deliver for is failed exactly as before', async () => {
+    const w = world();
+    const { runId } = w.addRun({ generation: { status: 'running' } });
+    const compose = composeMock(false);
+    const { watchdog } = setup(w, { compose });
+    expect(await watchdog.tick()).toMatchObject({ runsClosed: 1, generationsFailed: 1 });
+    expect(w.runs.get(runId)?.status).toBe('failed');
+  });
+
+  it('a generation the watchdog fails tells the compose service (a paid voice is recorded in costs)', async () => {
+    const w = world();
+    const { generationId } = w.addRun({ generation: { status: 'running' } });
+    const compose = composeMock(false);
+    const { watchdog } = setup(w, { compose });
+    await watchdog.tick();
+    expect(compose.onVideoFailed).toHaveBeenCalledWith(expect.objectContaining({ _id: generationId }));
+  });
+
+  it('without the compose service nothing changes (old wiring)', async () => {
+    const w = world();
+    w.addRun({ generation: { status: 'running' } });
+    const { watchdog } = setup(w);
+    expect(await watchdog.tick()).toEqual({ ran: true, runsClosed: 1, generationsFailed: 1, generationsRefunded: 1 });
+  });
+});

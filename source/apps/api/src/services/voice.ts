@@ -8,7 +8,8 @@
 //   voiceId is not the placeholder (422) → no clip for this run yet / none in flight (409) →
 //   provider configured (502) → synthesize (retry inside the adapter) → MinIO → `voice_clips` row.
 // A clip that failed after the provider was tried is stored as `failed` for audit and keeps the
-// run's single slot (unique `runId`). Nothing here touches generations/credit (T-927 joins them).
+// run's single slot (unique `runId`). Nothing here touches generations/credit: T-927's compose service
+// joins the clip with the video (`onClipSettled`).
 import { randomUUID } from 'node:crypto';
 import {
   AppError,
@@ -50,6 +51,11 @@ export type VoiceServiceDeps = {
   defaultModelId: string;
   /** Admin debug timeline (`voice_*` steps), only written for a debug project. */
   debugStep?: DebugStepWriter;
+  /**
+   * T-927: called after the run's clip row is written (succeeded OR failed) so the voice + video join can
+   * run when the video was already waiting. Must not throw (the compose service never does).
+   */
+  onClipSettled?: (runId: string) => Promise<void>;
   logger: {
     warn(fields: Record<string, unknown>, message: string): void;
     error(fields: Record<string, unknown>, message: string): void;
@@ -176,6 +182,7 @@ export function createVoiceService(deps: VoiceServiceDeps): VoiceService {
           logger.warn({ runId: run._id, err: insertErr }, 'could not store the failed voice clip');
         }
         await step(debug, project._id, run._id, 'voice_failed', { code, message, characters });
+        await deps.onClipSettled?.(run._id);
         throw new AppError(code, message, { cause });
       };
 
@@ -225,6 +232,7 @@ export function createVoiceService(deps: VoiceServiceDeps): VoiceService {
         costUsd,
         stub,
       });
+      await deps.onClipSettled?.(run._id);
       return GenerateVoiceResSchema.parse({
         audioId,
         durationSec: synthesized.durationSec,

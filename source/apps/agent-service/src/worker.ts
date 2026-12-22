@@ -48,6 +48,11 @@ export type JobContext = {
     status: GenerationStatus | null;
     error?: ErrorInfo;
   };
+  /**
+   * T-927: set by `generate_voice` once the voice is SETTLED (a clip exists, or a final error). Absent =
+   * not requested yet, or only a fixable INVALID_PARAMS so far.
+   */
+  voice?: { status: 'succeeded' | 'failed'; audioId?: string; error?: ErrorInfo };
 };
 
 export type AgentRunDeps = {
@@ -179,6 +184,7 @@ export async function processAgentRun(job: AgentRunJob, deps: AgentRunDeps): Pro
           logger: log,
           debug: debugEmitter,
           stub: debugRun && ctx.project.stub === true,
+          voice: ctx.template.voice !== undefined,
           ...(sandbox ? { sandbox } : {}),
         });
     const systemPrompt = (deps.buildSystemPrompt ?? buildSystemPrompt)(ctx);

@@ -16,7 +16,7 @@ import {
   type ErrorBody,
   type ErrorCode,
 } from '@ugc/core';
-import type { AgentRunJob } from '@ugc/core';
+import type { AgentRunJob, VideoComposeJob } from '@ugc/core';
 import type { getDb, Repositories } from '@ugc/db';
 import type { Logger, RedisClient, Storage } from '@ugc/shared';
 import cors from '@fastify/cors';
@@ -31,6 +31,7 @@ import { createAdminRoutes } from './routes/admin/index.js';
 import { createInternalRoutes } from './routes/internal/index.js';
 import { createPublicRoutes } from './routes/public/index.js';
 import { createSseRoutes } from './sse/index.js';
+import type { ComposeService } from './services/compose.js';
 import type { MediaVideoQueues } from './workers/video-queues.js';
 import type { Workspace } from './workspace/index.js';
 
@@ -48,7 +49,11 @@ export type ApiContext = {
     agentRun: Queue<AgentRunJob>;
     /** Producers for the per-model `media.video.<provider>.<model>` queues (jobId = generationId; T-921). */
     mediaVideo: MediaVideoQueues;
+    /** Producer for `video.compose` (jobId = generationId; T-927). Absent in unit tests of other routes. */
+    videoCompose?: Queue<VideoComposeJob>;
   };
+  /** T-927: voice + video join (built in bootstrap); absent = templates with a voice are not joined. */
+  compose?: ComposeService;
 };
 
 /** Route plugins receive the context and return the registration callback Fastify expects. */

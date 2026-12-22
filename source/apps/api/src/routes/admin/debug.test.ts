@@ -83,6 +83,9 @@ type State = {
     isError?: boolean;
   }[];
   publishes: { channel: string; payload: Record<string, unknown> }[];
+  /** T-927: voice clips + MinIO objects, so the debug routes can be checked for a voice-over run. */
+  clips: { _id: string; runId: string; [key: string]: unknown }[];
+  objects: Map<string, Buffer>;
   repos: Record<string, unknown>;
   storage: Record<string, unknown>;
   agentRunAdd: ReturnType<typeof vi.fn>;
@@ -97,6 +100,8 @@ function createState(): State {
     generations: [],
     debugEvents: [],
     publishes: [],
+    clips: [],
+    objects: new Map(),
     repos: {},
     storage: {},
     agentRunAdd: vi.fn().mockResolvedValue(undefined),
@@ -233,7 +238,7 @@ function createState(): State {
     },
   };
 
-  const objects = new Map<string, Buffer>();
+  const objects = state.objects;
   const storage = {
     async putObject(key: string, data: Buffer) {
       objects.set(key, data);
@@ -263,6 +268,11 @@ function createState(): State {
     events,
     debugEvents,
     generations,
+    voiceClips: {
+      async getByRunId(runId: string) {
+        return state.clips.find((clip) => clip.runId === runId) ?? null;
+      },
+    },
     credit: {
       async getBalance() {
         return state.balance;
@@ -705,5 +715,107 @@ describe('debug timeline', () => {
     });
     expect(res.statusCode).toBe(404);
     expect(state.debugEvents).toHaveLength(0);
+  });
+});
+
+// --- T-927: voice-over run on the debug screen (clip, compose, costs, warnings, original video) ---------
+
+describe('debug status + video for a voice-over run (T-927)', () => {
+  /** A succeeded debug run whose video was replaced by the composed one. */
+  function seedComposedRun(state: State, opts: { composed: boolean }) {
+    const now = new Date();
+    const project = ProjectSchema.parse({
+      _id: newId(), title: 'Video', templateSlug: 'counter-promo', templateVersion: null, status: 'completed',
+      inputValues: {}, note: '', referenceImages: [], creditAccountId: 'default', activeRunId: null,
+      debug: true, stub: false, createdAt: now, updatedAt: now, completedAt: now,
+    });
+    const run = { _id: newId(), projectId: project._id, trigger: 'create', status: 'completed', agentModel: 'm', error: null, createdAt: now, startedAt: now, finishedAt: now } as Run;
+    const rawKey = `projects/${project._id}/generations/g1/video.mp4`;
+    const composedKey = `projects/${project._id}/generations/g1/composed.mp4`;
+    state.objects.set(rawKey, Buffer.from('RAW-VIDEO-NO-VOICE'));
+    state.objects.set(composedKey, Buffer.from('COMPOSED-VIDEO-WITH-VOICE!'));
+    const raw = { key: rawKey, mime: 'video/mp4', durationSec: 8, sizeBytes: 18 };
+    const composed = { key: composedKey, mime: 'video/mp4', durationSec: 8, sizeBytes: 26 };
+    const generation: Generation = {
+      _id: 'g1', projectId: project._id, runId: run._id, templateSlug: 'counter-promo', templateVersion: null,
+      provider: 'gemini', model: 'gemini-omni-1.1-flash', agentModel: 'm', masterPrompt: 'p', referenceImageIds: [],
+      params: { durationSec: 8, aspectRatio: '9:16' }, status: 'succeeded', error: null, estimatedCost: 800,
+      actualCost: 200, output: opts.composed ? composed : raw, providerJobId: null, stub: false,
+      costs: { videoUsd: 0.2, voiceUsd: 0.0066, totalUsd: 0.2066 },
+      warnings: [{ code: 'VOICE_FAILED', message: 'x' }],
+      compose: opts.composed
+        ? { status: 'succeeded', outputKey: composedKey, fitApplied: { removedSec: 0.3, gaps: 2 } }
+        : { status: 'failed', error: { code: 'COMPOSE_FAILED', message: 'ffmpeg exited 1' } },
+      ...(opts.composed ? { rawOutput: raw } : {}),
+      createdAt: now, startedAt: now, finishedAt: now,
+    };
+    state.projects.push(project);
+    state.runs.push(run);
+    state.generations.push(generation);
+    state.clips.push({
+      _id: 'a1', projectId: project._id, runId: run._id, key: `projects/${project._id}/voice/a1.mp3`, mime: 'audio/mpeg',
+      durationSec: 6.5, characters: 30, costUsd: 0.0066, voiceId: 'v1', modelId: 'eleven_multilingual_v2',
+      segments: [{ text: 'Xin chào' }], status: 'succeeded', error: null, stub: false, createdAt: now,
+    });
+    return { project, run };
+  }
+
+  it('fills voiceUrl, voice, rawVideoUrl, costs, warnings and compose on the status', async () => {
+    const state = createState();
+    const { run } = seedComposedRun(state, { composed: true });
+    const app = makeApp(state);
+
+    const res = await app.inject({ method: 'GET', url: `/api/admin/debug/runs/${run._id}` });
+    expect(res.statusCode).toBe(200);
+    const parsed = DebugRunStatusDtoSchema.parse(res.json());
+    expect(parsed.videoUrl).toBe(`/api/admin/debug/runs/${run._id}/video`);
+    expect(parsed.voiceUrl).toBe(`/api/admin/debug/runs/${run._id}/voice`);
+    expect(parsed.voice).toMatchObject({ id: 'a1', status: 'succeeded', durationSec: 6.5, characters: 30, costUsd: 0.0066, stub: false });
+    expect(parsed.generation).toMatchObject({
+      rawVideoUrl: `/api/admin/debug/runs/${run._id}/video?raw=1`,
+      costs: { videoUsd: 0.2, voiceUsd: 0.0066, totalUsd: 0.2066 },
+      warnings: [{ code: 'VOICE_FAILED' }],
+      compose: { status: 'succeeded', fitApplied: { removedSec: 0.3, gaps: 2 } },
+    });
+  });
+
+  it('streams the composed video by default and the ORIGINAL one with ?raw=1 (Range works)', async () => {
+    const state = createState();
+    const { run } = seedComposedRun(state, { composed: true });
+    const app = makeApp(state);
+
+    const final = await app.inject({ method: 'GET', url: `/api/admin/debug/runs/${run._id}/video` });
+    expect(final.statusCode).toBe(200);
+    expect(final.body).toBe('COMPOSED-VIDEO-WITH-VOICE!');
+
+    const raw = await app.inject({ method: 'GET', url: `/api/admin/debug/runs/${run._id}/video?raw=1` });
+    expect(raw.statusCode).toBe(200);
+    expect(raw.body).toBe('RAW-VIDEO-NO-VOICE');
+
+    const ranged = await app.inject({ method: 'GET', url: `/api/admin/debug/runs/${run._id}/video?raw=1`, headers: { range: 'bytes=0-2' } });
+    expect(ranged.statusCode).toBe(206);
+    expect(ranged.body).toBe('RAW');
+  });
+
+  it('404 for ?raw=1 when no composed video replaced the original; no raw url either (compose failed)', async () => {
+    const state = createState();
+    const { run } = seedComposedRun(state, { composed: false });
+    const app = makeApp(state);
+
+    expect((await app.inject({ method: 'GET', url: `/api/admin/debug/runs/${run._id}/video?raw=1` })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', url: `/api/admin/debug/runs/${run._id}/video` })).body).toBe('RAW-VIDEO-NO-VOICE');
+    const parsed = DebugRunStatusDtoSchema.parse(
+      (await app.inject({ method: 'GET', url: `/api/admin/debug/runs/${run._id}` })).json(),
+    );
+    expect(parsed.generation?.rawVideoUrl ?? null).toBeNull();
+    expect(parsed.generation?.compose).toMatchObject({ status: 'failed', error: { code: 'COMPOSE_FAILED' } });
+  });
+
+  it('a customer (non-debug) run never exposes ?raw=1', async () => {
+    const state = createState();
+    const { project, run } = seedComposedRun(state, { composed: true });
+    project.debug = false;
+    const app = makeApp(state);
+    expect((await app.inject({ method: 'GET', url: `/api/admin/debug/runs/${run._id}/video?raw=1` })).statusCode).toBe(404);
   });
 });

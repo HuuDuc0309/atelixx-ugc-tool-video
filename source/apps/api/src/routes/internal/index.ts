@@ -37,6 +37,8 @@ export function createInternalRoutes(ctx: ApiContext): FastifyPluginAsync {
     logger: {
       warn: (fields, message) => ctx.logger.warn(fields, message),
     },
+    // T-927: the agent is gone → the voice + video join stops waiting for a voice that will not come.
+    ...(ctx.compose ? { onAgentHandoff: (runId: string) => ctx.compose!.onAgentHandedOff(runId) } : {}),
   });
   const generations = createGenerationsService({
     repos: ctx.repos,
@@ -75,6 +77,8 @@ export function createInternalRoutes(ctx: ApiContext): FastifyPluginAsync {
     provider: createVoiceProvider(ctx.config),
     usdPer1kChars: ctx.config.ELEVENLABS_USD_PER_1K_CHARS,
     defaultModelId: ctx.config.ELEVENLABS_DEFAULT_MODEL,
+    // T-927: a clip (or its failure) may be the missing half of a finished video.
+    ...(ctx.compose ? { onClipSettled: (runId: string) => ctx.compose!.onVoiceSettled(runId) } : {}),
     debugStep: createDebugStepWriter({
       repos: ctx.repos,
       publish: (channel, payload) => publish(ctx.redis, channel, payload),

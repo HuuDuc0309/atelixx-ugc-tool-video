@@ -215,7 +215,7 @@ function seedProject(
 const openApps: FastifyInstance[] = [];
 const TOKEN = 'test-token';
 
-function makeApp(state: FakeState): FastifyInstance {
+function makeApp(state: FakeState, extra: Record<string, unknown> = {}): FastifyInstance {
   const ctx = {
     config: { WEB_ORIGIN: 'http://localhost:3000', SERVICE_TOKEN: TOKEN },
     logger: {
@@ -238,6 +238,7 @@ function makeApp(state: FakeState): FastifyInstance {
     storage: {},
     workspace: createWorkspace(workSpaceRoot),
     queues: { agentRun: { add: vi.fn() }, mediaVideo: { forModel: () => ({ add: vi.fn() }) } },
+    ...extra,
   } as unknown as ApiContext;
   const app = createServer(ctx);
   openApps.push(app);
@@ -667,6 +668,29 @@ describe('POST /internal/runs/:runId/handoff (T-920)', () => {
     expect(state.messages).toHaveLength(0);
     expect(state.events).toHaveLength(0); // no run.completed / run.locked
     expect(state.publishes).toHaveLength(0);
+  });
+
+  it('T-927: wakes the voice + video join once, only for the call that really stamped the hand-off', async () => {
+    const state = createFakeState();
+    const { run } = seedProject(state);
+    state.runs[0]!.status = 'running';
+    const compose = { onAgentHandedOff: vi.fn(async () => undefined) };
+    const app = makeApp(state, { compose });
+
+    await handoff(app, run._id);
+    await handoff(app, run._id); // repeat: nothing stamped, nothing to wake
+    expect(compose.onAgentHandedOff).toHaveBeenCalledTimes(1);
+    expect(compose.onAgentHandedOff).toHaveBeenCalledWith(run._id);
+  });
+
+  it('T-927: a run already closed by the media worker does not wake the join', async () => {
+    const state = createFakeState();
+    const { run } = seedProject(state);
+    state.runs[0]!.status = 'completed';
+    const compose = { onAgentHandedOff: vi.fn(async () => undefined) };
+    const app = makeApp(state, { compose });
+    expect((await handoff(app, run._id)).statusCode).toBe(200);
+    expect(compose.onAgentHandedOff).not.toHaveBeenCalled();
   });
 
   it('is idempotent: a repeat call keeps the first timestamp', async () => {

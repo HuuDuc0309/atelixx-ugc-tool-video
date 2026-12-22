@@ -133,6 +133,11 @@ export type RunsServiceDeps = {
   /** Raw Redis publish (T-911: `debug:<runId>` timeline channel, admin only). */
   publish: (channel: string, payload: unknown) => Promise<unknown>;
   logger: { warn(fields: Record<string, unknown>, message: string): void };
+  /**
+   * T-927: the agent session ended after a media job was accepted (hand-off stamped). The voice + video
+   * join uses it to stop waiting for a `generate_voice` that will never come. Must not throw.
+   */
+  onAgentHandoff?: (runId: string) => Promise<void>;
 };
 
 export type RunsService = {
@@ -259,7 +264,10 @@ export function createRunsService(deps: RunsServiceDeps): RunsService {
     // through the generation.
     HandoffRunReqSchema.parse(body ?? {});
     const stamped = await repos.runs.markAgentFinished(runId);
-    if (stamped) return;
+    if (stamped) {
+      await deps.onAgentHandoff?.(runId);
+      return;
+    }
     // Not stamped: the run is closed already (the worker won the race), already handed off, or unknown.
     if (!(await repos.runs.get(runId))) throw new AppError('NOT_FOUND');
   }

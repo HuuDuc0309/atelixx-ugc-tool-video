@@ -39,6 +39,7 @@ import {
 } from '@ugc/providers';
 import { keys, type Storage } from '@ugc/shared';
 import { UnrecoverableError, Worker, type ConnectionOptions } from 'bullmq';
+import type { ComposeService } from '../services/compose.js';
 import type { CreditService } from '../services/credit.js';
 import type { RunFinalizer } from '../services/runs.js';
 
@@ -170,7 +171,7 @@ export type Deps = {
   readFixedReference?: (templateSlug: string, key: string) => Promise<{ mime: string; data: Buffer }>;
   /** Wire @ugc/providers.probeVideo; null means ffprobe is unavailable (fail closed). */
   probe(data: Uint8Array): Promise<VideoProbe | null>;
-  credit: CreditService;
+  credit: Pick<CreditService, 'reserve' | 'finalize' | 'refund'>;
   /** env CREDIT_PER_USD: credit per USD when the provider reports its real cost. Default 1000. */
   creditPerUsd?: number;
   publisher: EventPublisher;
@@ -183,6 +184,12 @@ export type Deps = {
   finalizeRun?: RunFinalizer;
   /** T-920: admin debug timeline writer; used only when the generation's project is a debug project. */
   debugStep?: DebugStepWriter;
+  /**
+   * T-927: voice-over join. For a template with `voice` the worker does NOT tell the customer or close the
+   * run when the video is stored: it hands the generation to the join (voice + video → compose → close).
+   * Absent, or a template without `voice` = the flow above, unchanged.
+   */
+  compose?: Pick<ComposeService, 'isVoiceTemplate' | 'onVideoSucceeded' | 'onVideoFailed'>;
   logger: {
     error(fields: Record<string, unknown>, message: string): void;
     warn(fields: Record<string, unknown>, message: string): void;
@@ -342,6 +349,8 @@ export async function runMediaVideoJob(job: MediaVideoJob, deps: Deps): Promise<
       settlementError = settlementFailure;
       deps.logger.error({ ...context, err: settlementFailure }, 'Failed generation needs settlement/event reconciliation');
     }
+    // T-927: a voice that was already paid for is recorded in `costs` (the video credit is refunded).
+    await deps.compose?.onVideoFailed(generation);
     // T-920: the generation is final → this worker closes the run (also when the refund/event failed:
     // the customer must not wait for the watchdog).
     await closeRun(deps, generation, { status: 'failed', error, assistantMessage: error.message }, note, context);
@@ -370,19 +379,30 @@ export async function runMediaVideoJob(job: MediaVideoJob, deps: Deps): Promise<
     );
   }
   let settlementError: unknown = null;
+  // T-927: a voice-over template ends elsewhere (join → compose → close), after the video credit is settled.
+  const voiceFlow = deps.compose ? await deps.compose.isVoiceTemplate(generation) : false; // never throws
   try {
     // T-911: a stub generation moves no credit at all (no reserve, no deduct, no refund).
     if (!stub) {
       await deps.credit.finalize(generation.estimatedCost, actualCost, { accountId, runId: generation.runId, generationId });
     }
-    await emit(deps, generation, { type: 'status', payload: statusPayload('video', 'done') });
-    await emit(deps, generation, {
-      type: 'artifact.created',
-      payload: { generationId, videoUrl: ApiPaths.projectVideo(generation.projectId), durationSec: output.durationSec },
-    });
+    if (!voiceFlow) {
+      await emit(deps, generation, { type: 'status', payload: statusPayload('video', 'done') });
+      await emit(deps, generation, {
+        type: 'artifact.created',
+        payload: { generationId, videoUrl: ApiPaths.projectVideo(generation.projectId), durationSec: output.durationSec },
+      });
+    }
   } catch (err) {
     settlementError = err;
     deps.logger.error({ ...context, err }, 'Succeeded generation needs settlement/event reconciliation');
+  }
+  if (voiceFlow && deps.compose) {
+    // Never throws. The customer-facing tail (status done, artifact, run.completed/locked) is sent by the
+    // compose service once the voice is mixed in, or once the raw video is chosen as the fallback.
+    await deps.compose.onVideoSucceeded(succeeded);
+    if (settlementError) throw new UnrecoverableError('Media success settlement failed');
+    return;
   }
   // T-920: the generation is final → this worker closes the run (status video done → artifact.created
   // → run.completed → run.locked). The video exists, so the run is closed `completed` even when a

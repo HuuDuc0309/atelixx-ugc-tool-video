@@ -26,6 +26,7 @@ import {
 } from '@ugc/core';
 import type { Repositories } from '@ugc/db';
 import type { EmitInput } from '@ugc/shared';
+import type { ComposeService } from '../services/compose.js';
 import type { CreditService } from '../services/credit.js';
 import type { DebugStepWriter } from './media-video.js';
 
@@ -61,6 +62,13 @@ export type WatchdogDeps = {
    * does not wait forever. Absent = no debug events.
    */
   debugStep?: DebugStepWriter;
+  /**
+   * T-927: voice-over tail. Every pass first reconciles compose jobs stuck `pending` past COMPOSE_STALE_MS and
+   * voice waits past VOICE_WAIT_AFTER_VIDEO_MS (→ raw video delivered, run completed); a stale run whose
+   * generation already has a video is delivered instead of being failed; a generation the watchdog fails
+   * records the voice that was already paid. Absent = behaviour unchanged.
+   */
+  compose?: Pick<ComposeService, 'reconcile' | 'rescueRun' | 'onVideoFailed'>;
   /** default RUN_STALE_MS (env `RUN_STALE_MS`). */
   staleMs?: number;
   /** default WATCHDOG_INTERVAL_MS (60s). */
@@ -139,6 +147,7 @@ export function createWatchdog(deps: WatchdogDeps): Watchdog {
       // Someone else (media worker) reached a terminal state first: they own the settlement.
       if (!failed) return;
       stats.generationsFailed += 1;
+      await deps.compose?.onVideoFailed(generation);
       const project = await repos.projects.get(generation.projectId);
       const accountId = project?.creditAccountId ?? DEFAULT_CREDIT_ACCOUNT_ID;
       if (generation.estimatedCost > 0) {
@@ -172,6 +181,11 @@ export function createWatchdog(deps: WatchdogDeps): Watchdog {
     run: Run,
     stats: { runsClosed: number; generationsFailed: number; generationsRefunded: number },
   ): Promise<void> {
+    // T-927: a voice-over run whose video already exists is delivered (raw video fallback), not failed.
+    if (deps.compose && (await deps.compose.rescueRun(run))) {
+      logger.info({ runId: run._id }, 'watchdog delivered a stale voice-over run instead of failing it');
+      return;
+    }
     // Only the winner of this conditional update closes the run; the agent may have just finished.
     const closed = await repos.runs.finish(run._id, { status: 'failed', error: TIMEOUT_ERROR });
     if (!closed) return;
@@ -199,6 +213,12 @@ export function createWatchdog(deps: WatchdogDeps): Watchdog {
   async function pass(): Promise<WatchdogTickResult> {
     const before = new Date(now().getTime() - staleMs);
     const stats = { ran: true as const, runsClosed: 0, generationsFailed: 0, generationsRefunded: 0 };
+
+    // T-927: settle voice-over runs stuck in the join/compose first (they complete with the raw video).
+    if (deps.compose) {
+      const reconciled = await deps.compose.reconcile();
+      if (reconciled.composeTimedOut > 0 || reconciled.voiceTimedOut > 0) logger.info({ ...reconciled }, 'watchdog settled voice-over runs');
+    }
 
     for (const run of await repos.runs.findStale(before)) {
       try {
