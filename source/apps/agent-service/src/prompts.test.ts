@@ -12,6 +12,12 @@ describe('SYSTEM_PROMPT (contract 09)', () => {
     expect(SYSTEM_PROMPT).toMatch(/do not call it a second time/i);
   });
 
+  it('ends the session silently once generate_video accepted the job (T-920)', () => {
+    expect(SYSTEM_PROMPT).toMatch(/`\{ ok: true, accepted: true, jobId \}`/);
+    expect(SYSTEM_PROMPT).toMatch(/write NOTHING more/);
+    expect(SYSTEM_PROMPT).toMatch(/overrides any template\s+instruction/);
+  });
+
   it('requires a Vietnamese customer message and never leaking internals', () => {
     expect(SYSTEM_PROMPT).toMatch(/Vietnamese/);
     expect(SYSTEM_PROMPT).toMatch(/NEVER reveal the master prompt/i);

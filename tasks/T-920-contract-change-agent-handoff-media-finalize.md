@@ -4,7 +4,7 @@ title: "Contract-change: agent kết thúc ngay khi gọi generate_video; worker
 phase: P1
 track: backend
 type: contract-change
-status: in_progress
+status: review
 assignee: subagent (opus)
 depends_on: [T-911, T-913, T-918]
 contracts: [06-internal-api, 07-queue-jobs, 09-agent-mcp-tools, 05-rest-api-admin]
@@ -29,14 +29,22 @@ Tool `generate_video` poll job mỗi 2s tới 15 phút (`mcp-tools.ts`), giữ p
 `contracts/**`, `source/packages/core/src/**` (+ test), `source/apps/agent-service/src/**` (+ test), `source/apps/api/src/{services/runs.ts,workers/**,routes/internal/**,routes/admin/debug.ts,services/admin-debug.ts,bootstrap.ts}` (+ test), `source/packages/db/src/**` nếu cần field (`agentFinishedAt`), `source/apps/admin/app/debug/**` + `components/admin/debug/**` (giữ stream/dừng đúng lúc), `docker/**` không đổi.
 
 ## Definition of Done
-- [ ] Agent kết thúc trong vài giây sau khi nhận job; worker `agent.run` được giải phóng (test: 2 run liên tiếp không chờ nhau tới khi video xong).
-- [ ] Worker video chốt run/project/tin nhắn/sự kiện đúng thứ tự cho cả thành công và thất bại (kèm hoàn credit); race handoff/worker an toàn.
-- [ ] Run debug thấy đủ bước media + video + cost; console không dừng sớm.
-- [ ] Watchdog vẫn đóng run treo đã handoff.
-- [ ] Giữ "đúng 1 lần gen" và cơ chế sửa INVALID_PARAMS.
-- [ ] build + typecheck + test pass (core, db, api, agent-service, admin, web nếu đụng).
+- [x] Agent kết thúc trong vài giây sau khi nhận job; worker `agent.run` được giải phóng (test `worker.test.ts`: 2 run liên tiếp đều handoff khi "video" còn chưa xong; `getMediaJob` không bao giờ được gọi; test CLI thật: 0 lượt model sau tool).
+- [x] Worker video chốt run/project/tin nhắn/sự kiện đúng thứ tự cho cả thành công và thất bại (kèm hoàn credit); race handoff/worker/watchdog an toàn (test dùng hàm chốt thật).
+- [x] Run debug thấy đủ bước media + video + cost; console không dừng sớm (`hasRunFinished` + 2,5 s yên lặng).
+- [x] Watchdog vẫn đóng run treo đã handoff (test mới, gồm race với worker + debug).
+- [x] Giữ "đúng 1 lần gen" và cơ chế sửa INVALID_PARAMS (test giữ nguyên; hook không cắt khi job chưa được nhận).
+- [x] build + typecheck + test pass (core 95, db 5 chạy + 32 integration Mongo bị skip, api 287, agent-service 242, admin 79). Web không đụng.
 - [ ] Đức duyệt contract-change.
 
 ## Ghi chú
 - Chỉ 1 subagent; không commit; không đụng `CLAUDE.md`, `.gitignore`, `work_space/**`. Không đọc/sửa `env/*.env`. KHÔNG docker compose up/restart. Giữ line ending LF (file CRLF giữ CRLF). Không kill hàng loạt tiến trình. Không gọi provider trả tiền.
 - T-921 (hàng đợi video theo model + giới hạn) làm sau task này; tránh đụng cấu hình queue ngoài phạm vi cần thiết.
+
+## Log
+- 2026-12-22 · subagent (opus): làm xong, chuyển `review`. `CONTRACT_VERSION` 7 → 8; contract 00/02/05/06/07/08/09 + README changelog.
+  - **Luồng mới:** web → api submit → `agent.run` → agent đọc template, viết prompt → `generate_video` (api nhận job: kiểm tra, giữ credit, enqueue) trả ngay `{ ok, accepted, jobId }` → hook `PostToolUse` `continue:false` cắt phiên → agent-service gọi `POST /internal/runs/:id/handoff` (run/project vẫn `running`, chỉ ghi `runs.agentFinishedAt`) → job `agent.run` xong sau vài giây → worker `media.video` làm video → chốt run bằng `createRunFinalizer` (cùng hàm với `finishRun`): `status video done` → `artifact.created` → `run.completed` → `run.locked` (lỗi: hoàn credit → `status video error` → `run.error` → `run.locked`), lưu tin nhắn mặc định. Không có job → agent `finish failed` như cũ.
+  - **Cắt phiên:** `continue:false` hoạt động với CLI thật 2.1.351 (test `sdk.stop.test.ts`, server Anthropic giả): không có request thứ 2 tới model, `result success`/`stop_reason: tool_use`; test đối chứng không hook thì có lượt 2. Không cần abort controller. Test tự skip nếu máy không có binary CLI.
+  - **Quyết định:** endpoint riêng `handoff` (không nhồi vào `FinishRunReq`); handoff cả khi phiên lỗi sau khi job đã nhận (tránh `failed` giả); worker chốt run cả khi credit/event lỗi sau khi video đã giao; `agent_finished` (agent) vs `run_finished` (worker/watchdog hoặc agent khi không có job) để console biết dừng; `queryTimeoutMs` agent 10' (trước 17' vì chờ video).
+  - **Chưa kiểm chứng:** test integration Mongo (`markAgentFinished`, filter `agentFinishedAt: null` khớp field thiếu) không chạy được trên máy này (không có Mongo) — cần chạy `pnpm --filter @ugc/db test` khi có Mongo.
+  - **Lưu ý triển khai:** deploy `api` trước hoặc cùng lúc `agent-service` (agent mới + api cũ → không ai chốt run tới khi watchdog 20').

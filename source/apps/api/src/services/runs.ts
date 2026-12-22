@@ -2,15 +2,23 @@
 // the run lifecycle it drives. Routes stay thin; this module owns the Mongo writes and
 // event emits so the whole sequence is testable with stub repositories.
 //
-// Finish is idempotent by construction: the queued|running → completed|failed transition is
-// a single conditional `findOneAndUpdate` (repos.runs.finish). Only the call that wins it
+// Closing a run is idempotent by construction: the queued|running → completed|failed transition
+// is a single conditional `findOneAndUpdate` (repos.runs.finish). Only the call that wins it
 // writes the assistant message and emits `run.completed`/`run.error` + `run.locked`; a
-// repeat call (agent retry, watchdog already settled it) returns 200 without writing or
+// repeat call (agent retry, watchdog already settled it) returns without writing or
 // emitting anything again.
+//
+// T-920: the closing logic lives in `createRunFinalizer`, shared by three callers:
+//   * `finishRun`   — agent-service reports a failure (no media job was accepted);
+//   * the media.video worker — closes the run when the generation reaches its FINAL state;
+//   * (the watchdog keeps its own TIMEOUT path, same conditional transition).
+// When the agent did accept a media job it calls `handoffRun` instead: the run stays `running`
+// and only `agentFinishedAt` is stamped; the worker closes it.
 import {
   AppError,
   DEFAULT_ERROR_MESSAGES,
   FinishRunReqSchema,
+  HandoffRunReqSchema,
   InternalEventReqSchema,
   ProjectContextDtoSchema,
   StartRunReqSchema,
@@ -20,6 +28,7 @@ import {
   fixedReferenceId,
   fixedReferenceMime,
   statusPayload,
+  type ErrorInfo,
   type FinishRunReq,
   type ListDebugEventsRes,
   type ProjectContextDto,
@@ -29,6 +38,87 @@ import { toDebugEvent, type Repositories } from '@ugc/db';
 import type { VideoModelListItem } from '@ugc/providers';
 import type { EmitInput } from '@ugc/shared';
 import type { Workspace } from '../workspace/index.js';
+
+/** Input of the shared run-closing function (T-920). */
+export type FinalizeRunInput = {
+  runId: string;
+  status: 'completed' | 'failed';
+  error?: ErrorInfo | null;
+  /** Saved as the assistant message when non-blank. */
+  assistantMessage?: string;
+};
+
+/** `closed: true` = this call won the transition and wrote/emitted; `false` = already closed (no-op). */
+export type FinalizeRunResult = { closed: boolean };
+
+/** Closes a run exactly once (see file header). Throws `NOT_FOUND` for an unknown run. */
+export type RunFinalizer = (input: FinalizeRunInput) => Promise<FinalizeRunResult>;
+
+export type RunFinalizerDeps = {
+  repos: Pick<Repositories, 'projects' | 'runs' | 'messages'>;
+  /** `@ugc/shared` emitEvent bound to the app's Mongo + Redis. */
+  emit: (input: EmitInput) => Promise<RunEvent>;
+  logger: { warn(fields: Record<string, unknown>, message: string): void };
+};
+
+/**
+ * The single place that closes a run: conditional run transition → assistant message → project
+ * status (`expectedStatus: 'running'`, never resurrects a project the watchdog settled) →
+ * `run.completed` | `run.error` → `run.locked`. Only the caller that wins the transition does the
+ * rest, so any race between agent finish, media worker and watchdog closes the run once.
+ */
+export function createRunFinalizer(deps: RunFinalizerDeps): RunFinalizer {
+  const { repos, emit, logger } = deps;
+
+  /** Events are notifications: a Redis hiccup must not fail a transition that already persisted. */
+  async function safeEmit(input: EmitInput): Promise<void> {
+    try {
+      await emit(input);
+    } catch (err) {
+      logger.warn(
+        { projectId: input.projectId, runId: input.runId, type: input.type, err },
+        'internal event emit failed',
+      );
+    }
+  }
+
+  return async function finalizeRun(input) {
+    const { runId, status } = input;
+    // Exactly one caller wins this conditional update; everybody else gets `null`.
+    const run = await repos.runs.finish(runId, { status, error: input.error ?? null });
+    if (!run) {
+      // Already finished (agent retry / watchdog / media worker): idempotent no-op.
+      if (!(await repos.runs.get(runId))) throw new AppError('NOT_FOUND');
+      return { closed: false };
+    }
+
+    if (input.assistantMessage !== undefined && input.assistantMessage.trim() !== '') {
+      await repos.messages.insert({
+        projectId: run.projectId,
+        role: 'assistant',
+        text: input.assistantMessage,
+        runId,
+      });
+    }
+
+    // Never resurrect a project the watchdog already settled.
+    await repos.projects.setStatus(run.projectId, status, { expectedStatus: 'running' });
+
+    if (status === 'completed') {
+      await safeEmit({ projectId: run.projectId, runId, type: 'run.completed', payload: { runId } });
+    } else {
+      const error = input.error ?? { code: 'INTERNAL', message: DEFAULT_ERROR_MESSAGES.INTERNAL };
+      await safeEmit({
+        projectId: run.projectId,
+        runId,
+        type: 'run.error',
+        payload: { runId, code: error.code, message: error.message },
+      });
+    }
+    await safeEmit({ projectId: run.projectId, runId, type: 'run.locked', payload: {} });
+    return { closed: true };
+  };
+}
 
 export type RunsServiceDeps = {
   repos: Pick<Repositories, 'projects' | 'runs' | 'messages' | 'debugEvents'>;
@@ -49,8 +139,17 @@ export type RunsService = {
   getProjectContext(projectId: string): Promise<ProjectContextDto>;
   /** queued → running (+ agentModel); emits `status agent/running`. 409 RUN_NOT_ACTIVE otherwise. */
   startRun(runId: string, body: unknown): Promise<void>;
-  /** Terminal transition + assistant message + project status + `run.completed|run.error` + `run.locked`. */
+  /**
+   * Terminal transition + assistant message + project status + `run.completed|run.error` + `run.locked`
+   * (via the shared {@link RunFinalizer}). Agent-service uses it only when NO media job was accepted.
+   */
   finishRun(runId: string, body: unknown): Promise<void>;
+  /**
+   * T-920: the agent session ended after a media job was accepted. Does NOT close the run or touch the
+   * project: it stamps `agentFinishedAt` (idempotent; no-op if the media worker already closed the
+   * run). 404 for an unknown run.
+   */
+  handoffRun(runId: string, body: unknown): Promise<void>;
   /** Persist + publish one agent event (`status` / `assistant.message` / debug-run `debug`). */
   emitInternalEvent(body: unknown): Promise<void>;
   /** Admin debug timeline of a run (T-911). */
@@ -143,41 +242,26 @@ export function createRunsService(deps: RunsServiceDeps): RunsService {
     });
   }
 
+  const finalizeRun = createRunFinalizer({ repos, emit, logger });
+
   async function finishRun(runId: string, body: unknown): Promise<void> {
     const req: FinishRunReq = FinishRunReqSchema.parse(body ?? {});
+    await finalizeRun({
+      runId,
+      status: req.status,
+      error: req.error ?? null,
+      ...(req.assistantMessage !== undefined ? { assistantMessage: req.assistantMessage } : {}),
+    });
+  }
 
-    // Exactly one caller wins this conditional update; everybody else gets `null`.
-    const run = await repos.runs.finish(runId, { status: req.status, error: req.error ?? null });
-    if (!run) {
-      // Already finished (agent retry / watchdog): idempotent no-op — no writes, no events.
-      if (!(await repos.runs.get(runId))) throw new AppError('NOT_FOUND');
-      return;
-    }
-
-    if (req.assistantMessage !== undefined && req.assistantMessage.trim() !== '') {
-      await repos.messages.insert({
-        projectId: run.projectId,
-        role: 'assistant',
-        text: req.assistantMessage,
-        runId,
-      });
-    }
-
-    // Never resurrect a project the watchdog already settled.
-    await repos.projects.setStatus(run.projectId, req.status, { expectedStatus: 'running' });
-
-    if (req.status === 'completed') {
-      await safeEmit({ projectId: run.projectId, runId, type: 'run.completed', payload: { runId } });
-    } else {
-      const error = req.error ?? { code: 'INTERNAL', message: DEFAULT_ERROR_MESSAGES.INTERNAL };
-      await safeEmit({
-        projectId: run.projectId,
-        runId,
-        type: 'run.error',
-        payload: { runId, code: error.code, message: error.message },
-      });
-    }
-    await safeEmit({ projectId: run.projectId, runId, type: 'run.locked', payload: {} });
+  async function handoffRun(runId: string, body: unknown): Promise<void> {
+    // `generationId` is informational only (validated, not used): the media worker finds its run
+    // through the generation.
+    HandoffRunReqSchema.parse(body ?? {});
+    const stamped = await repos.runs.markAgentFinished(runId);
+    if (stamped) return;
+    // Not stamped: the run is closed already (the worker won the race), already handed off, or unknown.
+    if (!(await repos.runs.get(runId))) throw new AppError('NOT_FOUND');
   }
 
   async function emitInternalEvent(body: unknown): Promise<void> {
@@ -238,5 +322,13 @@ export function createRunsService(deps: RunsServiceDeps): RunsService {
     return { events: docs.map(toDebugEvent) };
   }
 
-  return { getProjectContext, startRun, finishRun, emitInternalEvent, listDebugEvents, listProjectDebugEvents };
+  return {
+    getProjectContext,
+    startRun,
+    finishRun,
+    handoffRun,
+    emitInternalEvent,
+    listDebugEvents,
+    listProjectDebugEvents,
+  };
 }

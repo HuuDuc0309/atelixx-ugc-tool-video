@@ -669,6 +669,14 @@ export const FinishRunReqSchema = z.object({
 });
 export type FinishRunReq = z.infer<typeof FinishRunReqSchema>;
 
+// POST /internal/runs/:runId/handoff (T-920): the agent session is over and a media job was accepted;
+// the media worker now owns closing the run. The api only stamps `runs.agentFinishedAt`.
+export const HandoffRunReqSchema = z.object({
+  /** The accepted media job (= generationId); informational (logged), not validated against the run. */
+  generationId: IdSchema.optional(),
+});
+export type HandoffRunReq = z.infer<typeof HandoffRunReqSchema>;
+
 // POST /internal/events (agent may only send `status`, `assistant.message` and — for a debug
 // run — `debug`) → 204
 const internalEventBase = { projectId: IdSchema, runId: IdSchema };

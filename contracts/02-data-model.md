@@ -38,10 +38,13 @@ Index: `{ projectId: 1, createdAt: 1 }`.
   status: 'queued' | 'running' | 'completed' | 'failed';
   agentModel: string | null;                        // model thực tế đã dùng
   error: { code: ErrorCode; message: string } | null;
-  createdAt: Date; startedAt: Date | null; finishedAt: Date | null;
+  createdAt: Date; startedAt: Date | null;
+  agentFinishedAt?: Date | null;                    // v8 (T-920): phiên agent đã xong sau khi nhận job (bàn giao); run vẫn `running`. Thiếu/null ở run cũ
+  finishedAt: Date | null;
 }
 ```
 Index: `{ projectId: 1, createdAt: -1 }`, `{ status: 1 }`.
+- v8: `agentFinishedAt` chỉ ghi bằng `runs.markAgentFinished` (điều kiện `status: 'running'` + chưa ghi → idempotent, no-op khi run đã đóng). Run đóng (`completed|failed`) bởi **một** nơi thắng `runs.finish` (điều kiện `queued|running`): agent-service (`finish failed` khi không có job), worker `media.video`, hoặc watchdog.
 
 ### `generations`
 ```ts

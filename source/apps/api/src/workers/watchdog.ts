@@ -27,6 +27,7 @@ import {
 import type { Repositories } from '@ugc/db';
 import type { EmitInput } from '@ugc/shared';
 import type { CreditService } from '../services/credit.js';
+import type { DebugStepWriter } from './media-video.js';
 
 export const WATCHDOG_LOCK_KEY = 'watchdog:lock';
 
@@ -54,6 +55,12 @@ export type WatchdogDeps = {
     warn(fields: Record<string, unknown>, message: string): void;
     error(fields: Record<string, unknown>, message: string): void;
   };
+  /**
+   * T-920: admin debug timeline writer. A debug run whose media worker never closed it (handed-off run
+   * that timed out) still gets its failed `media_job_status` + final `run_finished`, so the console
+   * does not wait forever. Absent = no debug events.
+   */
+  debugStep?: DebugStepWriter;
   /** default RUN_STALE_MS (env `RUN_STALE_MS`). */
   staleMs?: number;
   /** default WATCHDOG_INTERVAL_MS (60s). */
@@ -111,6 +118,17 @@ export function createWatchdog(deps: WatchdogDeps): Watchdog {
     }
   }
 
+  /** Debug-project check + write; never throws (a debug hiccup must not break settlement). */
+  async function debugNote(projectId: string, runId: string, name: string, output: unknown): Promise<void> {
+    if (!deps.debugStep) return;
+    try {
+      const project = await repos.projects.get(projectId);
+      if (project?.debug === true) await deps.debugStep({ projectId, runId, name, output });
+    } catch (err) {
+      logger.warn({ projectId, runId, name, err }, 'watchdog debug step failed');
+    }
+  }
+
   /** Fail one generation (winner only) and give the reservation back. */
   async function settleGeneration(
     generation: Generation,
@@ -138,6 +156,9 @@ export function createWatchdog(deps: WatchdogDeps): Watchdog {
         runId: generation.runId,
         type: 'status',
         payload: statusPayload('video', 'error', TIMEOUT_ERROR.message),
+      });
+      await debugNote(generation.projectId, generation.runId, 'media_job_status', {
+        jobId: generation._id, status: 'failed', stub: generation.stub === true, error: TIMEOUT_ERROR, source: 'watchdog',
       });
     } catch (err) {
       logger.error(
@@ -170,6 +191,9 @@ export function createWatchdog(deps: WatchdogDeps): Watchdog {
       payload: { runId: run._id, code: TIMEOUT_ERROR.code, message: TIMEOUT_ERROR.message },
     });
     await safeEmit({ projectId: run.projectId, runId: run._id, type: 'run.locked', payload: {} });
+    await debugNote(run.projectId, run._id, 'run_finished', {
+      status: 'failed', error: TIMEOUT_ERROR, source: 'watchdog',
+    });
   }
 
   async function pass(): Promise<WatchdogTickResult> {

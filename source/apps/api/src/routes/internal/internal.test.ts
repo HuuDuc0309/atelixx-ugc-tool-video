@@ -127,6 +127,12 @@ function createFakeState(): FakeState {
       run.finishedAt = new Date();
       return run;
     },
+    async markAgentFinished(id: string) {
+      const run = state.runs.find((r) => r._id === id);
+      if (!run || run.status !== 'running' || run.agentFinishedAt) return null;
+      run.agentFinishedAt = new Date();
+      return run;
+    },
   };
 
   const messages = {
@@ -256,6 +262,7 @@ describe('service token guard', () => {
       { method: 'GET', url: `/internal/projects/${project._id}/context` },
       { method: 'POST', url: `/internal/runs/${run._id}/start`, payload: { agentModel: 'm' } },
       { method: 'POST', url: `/internal/runs/${run._id}/finish`, payload: { status: 'completed' } },
+      { method: 'POST', url: `/internal/runs/${run._id}/handoff`, payload: {} },
       {
         method: 'POST',
         url: '/internal/events',
@@ -637,6 +644,95 @@ describe('POST /internal/runs/:runId/finish', () => {
       payload: { status: 'completed' },
     });
     expect(missing.statusCode).toBe(404);
+  });
+});
+
+describe('POST /internal/runs/:runId/handoff (T-920)', () => {
+  const handoff = (app: FastifyInstance, runId: string, payload: unknown = {}) =>
+    app.inject({ method: 'POST', url: `/internal/runs/${runId}/handoff`, headers: auth, payload: payload as object });
+
+  it('stamps agentFinishedAt and leaves run + project running, with no message and no events', async () => {
+    const state = createFakeState();
+    const { run } = seedProject(state);
+    state.runs[0]!.status = 'running';
+    const app = makeApp(state);
+
+    const res = await handoff(app, run._id, { generationId: newId() });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ ok: true });
+
+    expect(state.runs[0]!.agentFinishedAt).toBeInstanceOf(Date);
+    expect(state.runs[0]).toMatchObject({ status: 'running', finishedAt: null, error: null });
+    expect(state.projects[0]!.status).toBe('running');
+    expect(state.messages).toHaveLength(0);
+    expect(state.events).toHaveLength(0); // no run.completed / run.locked
+    expect(state.publishes).toHaveLength(0);
+  });
+
+  it('is idempotent: a repeat call keeps the first timestamp', async () => {
+    const state = createFakeState();
+    const { run } = seedProject(state);
+    state.runs[0]!.status = 'running';
+    const app = makeApp(state);
+
+    await handoff(app, run._id);
+    const first = state.runs[0]!.agentFinishedAt;
+    const again = await handoff(app, run._id);
+    expect(again.statusCode).toBe(200);
+    expect(state.runs[0]!.agentFinishedAt).toBe(first);
+  });
+
+  it('race: the media worker closed the run first → handoff is a no-op and the closed run is untouched', async () => {
+    const state = createFakeState();
+    const { run } = seedProject(state);
+    state.runs[0]!.status = 'running';
+    const app = makeApp(state);
+
+    // The worker's finalizer (same code the api uses) wins the transition...
+    await app.inject({
+      method: 'POST',
+      url: `/internal/runs/${run._id}/finish`,
+      headers: auth,
+      payload: { status: 'completed', assistantMessage: 'Video của bạn đã sẵn sàng.' },
+    });
+    const events = state.events.length;
+    // ...then the agent's handoff arrives late.
+    const res = await handoff(app, run._id);
+    expect(res.statusCode).toBe(200);
+    expect(state.runs[0]).toMatchObject({ status: 'completed' });
+    expect(state.runs[0]!.agentFinishedAt ?? null).toBeNull();
+    expect(state.events).toHaveLength(events);
+  });
+
+  it('a handed-off run is still closed once by the next finish (and only once)', async () => {
+    const state = createFakeState();
+    const { run } = seedProject(state);
+    state.runs[0]!.status = 'running';
+    const app = makeApp(state);
+
+    await handoff(app, run._id);
+    for (let i = 0; i < 2; i += 1) {
+      await app.inject({
+        method: 'POST',
+        url: `/internal/runs/${run._id}/finish`,
+        headers: auth,
+        payload: { status: 'completed', assistantMessage: 'Xong.' },
+      });
+    }
+    expect(state.runs[0]).toMatchObject({ status: 'completed' });
+    expect(state.events.map((e) => e.type)).toEqual(['run.completed', 'run.locked']);
+    expect(state.messages).toHaveLength(1);
+  });
+
+  it('400 for a malformed generationId, 404 for an unknown run', async () => {
+    const state = createFakeState();
+    const { run } = seedProject(state);
+    state.runs[0]!.status = 'running';
+    const app = makeApp(state);
+
+    expect((await handoff(app, run._id, { generationId: 'nope' })).statusCode).toBe(400);
+    expect(state.runs[0]!.agentFinishedAt ?? null).toBeNull();
+    expect((await handoff(app, newId())).statusCode).toBe(404);
   });
 });
 

@@ -6,6 +6,7 @@ import {
   CreateMediaJobResSchema,
   FinishRunReqSchema,
   GetMediaJobResSchema,
+  HandoffRunReqSchema,
   InternalEventReqSchema,
   ProjectContextDtoSchema,
   StartRunReqSchema,
@@ -13,6 +14,7 @@ import {
   type CreateMediaJobRes,
   type FinishRunReq,
   type GetMediaJobRes,
+  type HandoffRunReq,
   type InternalEventReq,
   type ProjectContextDto,
 } from '@ugc/core';
@@ -25,6 +27,11 @@ export type InternalClient = {
   startRun(runId: string, agentModel: string): Promise<void>;
   /** POST /internal/runs/:runId/finish — always called in the worker's finally. */
   finishRun(runId: string, body: FinishRunReq): Promise<void>;
+  /**
+   * POST /internal/runs/:runId/handoff (T-920) — the agent session ended after a media job was
+   * accepted; the api stamps `agentFinishedAt` and leaves the run `running` (the media worker closes it).
+   */
+  handoffRun(runId: string, body?: HandoffRunReq): Promise<void>;
   /** POST /internal/events — status / assistant.message only. */
   emitEvent(event: InternalEventReq): Promise<void>;
   /** POST /internal/media/jobs (202). Used by the generate_video MCP tool (T-021). */
@@ -63,6 +70,10 @@ export function createInternalClient(options: InternalClientOptions): InternalCl
     async finishRun(runId, body) {
       const parsed = FinishRunReqSchema.parse(body);
       await http.post(`/internal/runs/${runId}/finish`, parsed);
+    },
+    async handoffRun(runId, body = {}) {
+      const parsed = HandoffRunReqSchema.parse(body);
+      await http.post(`/internal/runs/${runId}/handoff`, parsed);
     },
     async emitEvent(event) {
       const parsed = InternalEventReqSchema.parse(event);

@@ -43,8 +43,15 @@ export const ToolErrorSchema = z.object({
 });
 export type ToolError = z.infer<typeof ToolErrorSchema>;
 
-/** generate_video result, returned as JSON text; the tool never throws. */
+/**
+ * generate_video result, returned as JSON text; the tool never throws.
+ * T-920: the tool returns right after the api accepted the job (`accepted`) and does NOT wait for the
+ * video — the agent session is stopped by a hook and the media worker closes the run. The
+ * `{ ok, videoUrl, durationSec }` branch is the pre-T-920 "waited for the video" result, kept so old
+ * fakes/tests still parse; the real tool no longer produces it.
+ */
 export const GenerateVideoToolOutputSchema = z.union([
+  z.object({ ok: z.literal(true), accepted: z.literal(true), jobId: z.string() }),
   z.object({ ok: z.literal(true), videoUrl: z.string(), durationSec: z.number().nullable() }),
   z.object({ error: ToolErrorSchema }),
 ]);

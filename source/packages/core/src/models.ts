@@ -96,6 +96,12 @@ export const RunSchema = z.object({
   error: ErrorInfoSchema.nullable(),
   createdAt: DateSchema,
   startedAt: DateSchema.nullable(),
+  /**
+   * T-920: when the agent session ended after a media job was accepted (handoff). The run stays
+   * `running` until the media worker closes it. Absent/null on runs created before T-920 and on
+   * runs whose agent has not handed off.
+   */
+  agentFinishedAt: DateSchema.nullable().optional(),
   finishedAt: DateSchema.nullable(),
 });
 export type Run = z.infer<typeof RunSchema>;

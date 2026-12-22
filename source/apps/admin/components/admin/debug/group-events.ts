@@ -201,6 +201,16 @@ export function groupEvents(events: readonly ConsoleEvent[]): ConsoleModel {
   return { blocks, session, usage, finished, truncated };
 }
 
+/**
+ * T-920: has the run reached its LAST debug step? `run_finished` is written by whoever closes the run —
+ * agent-service when no video job was accepted, otherwise the api's media worker (or the watchdog)
+ * after the video is final. The agent's own end-of-session step is `agent_finished`, which only means
+ * "waiting for the video", so the console must keep its stream open past it.
+ */
+export function hasRunFinished(events: readonly Pick<ConsoleEvent, 'kind' | 'name'>[]): boolean {
+  return events.some((event) => event.kind === 'step' && event.name === 'run_finished');
+}
+
 /** Filters of the console toolbar. */
 export type ConsoleFilters = { thinking: boolean; toolResults: boolean; steps: boolean };
 

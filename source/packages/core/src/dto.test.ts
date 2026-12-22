@@ -7,6 +7,7 @@ import {
   DeleteTemplateResSchema,
   DebugEventDtoSchema,
   FinishRunReqSchema,
+  HandoffRunReqSchema,
   GetMediaJobResSchema,
   InternalEventReqSchema,
   ListProjectsQuerySchema,
@@ -212,6 +213,12 @@ describe('internal request schemas', () => {
       }).success,
     ).toBe(true);
     expect(FinishRunReqSchema.safeParse({ status: 'running' }).success).toBe(false);
+  });
+
+  it('HandoffRunReq: optional generationId must be a uuid (T-920)', () => {
+    expect(HandoffRunReqSchema.safeParse({}).success).toBe(true);
+    expect(HandoffRunReqSchema.safeParse({ generationId: UUID_A }).success).toBe(true);
+    expect(HandoffRunReqSchema.safeParse({ generationId: 'nope' }).success).toBe(false);
   });
 
   it('InternalEventReq only allows status / assistant.message', () => {

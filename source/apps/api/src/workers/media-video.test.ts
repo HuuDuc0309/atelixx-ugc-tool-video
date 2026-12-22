@@ -4,11 +4,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_ERROR_MESSAGES, type Generation, type Project, type RunEvent, type RunEventDoc } from '@ugc/core';
+import {
+  DEFAULT_ERROR_MESSAGES,
+  RUN_COMPLETED_MESSAGE,
+  type Generation,
+  type Project,
+  type Run,
+  type RunEvent,
+  type RunEventDoc,
+} from '@ugc/core';
 import { FakeVideoProvider, TeinVideoProvider, type FakeMode } from '@ugc/providers';
 import { UnrecoverableError } from 'bullmq';
 import { createWorkspace } from '../workspace/index.js';
-import { runMediaVideoJob, type Deps } from './media-video.js';
+import { createRunFinalizer, type FinalizeRunInput } from '../services/runs.js';
+import { createDebugStepWriter, runMediaVideoJob, type Deps, type DebugStepInput } from './media-video.js';
 
 function fixture(mode: FakeMode = 'success', failTimes?: number) {
   const generation: Generation = {
@@ -481,5 +490,271 @@ describe('runMediaVideoJob (offline)', () => {
     const f = fixture();
     await expect(runMediaVideoJob({ generationId: 'bad' }, f.deps)).rejects.toThrow();
     expect(f.deps.repos.generations.claim).not.toHaveBeenCalled();
+  });
+});
+
+// --- T-920: the media worker closes the run when the generation is final ---------------------
+
+/**
+ * Wires the REAL run finalizer (same code the api and the bootstrap use) over in-memory run/project
+ * repos, so the tests assert the whole tail of a run: generation → run → project → message → events.
+ */
+function withRunClosing(f: ReturnType<typeof fixture>, runStatus: Run['status'] = 'running') {
+  const run: Run = {
+    _id: f.generation.runId, projectId: f.generation.projectId, trigger: 'create', status: runStatus,
+    agentModel: 'm', error: null, createdAt: new Date(), startedAt: new Date(), agentFinishedAt: null, finishedAt: null,
+  };
+  const messages: { projectId: string; role: string; text: string; runId?: string | null }[] = [];
+  const finalizeCalls: FinalizeRunInput[] = [];
+  const finalize = createRunFinalizer({
+    repos: {
+      runs: {
+        get: async () => run,
+        finish: async (_id: string, result: { status: 'completed' | 'failed'; error?: Run['error'] }) => {
+          if (run.status !== 'queued' && run.status !== 'running') return null;
+          run.status = result.status;
+          run.error = result.status === 'failed' ? (result.error ?? null) : null;
+          run.finishedAt = new Date();
+          f.order.push(`run:${result.status}`);
+          return run;
+        },
+      },
+      projects: {
+        setStatus: async (_id: string, status: Project['status'], o: { expectedStatus?: string } = {}) => {
+          if (o.expectedStatus && f.project.status !== o.expectedStatus) return false;
+          f.project.status = status;
+          f.order.push(`project:${status}`);
+          return true;
+        },
+      },
+      messages: {
+        insert: async (m: { projectId: string; role: string; text: string; runId?: string | null }) => {
+          messages.push(m);
+          f.order.push('message');
+          return m;
+        },
+      },
+    } as never,
+    emit: async (input) => {
+      f.order.push(`emit:${input.type}`);
+      return { type: input.type, payload: input.payload } as never;
+    },
+    logger: { warn: vi.fn() },
+  });
+  f.deps.finalizeRun = async (input) => {
+    finalizeCalls.push(input);
+    return finalize(input);
+  };
+  const debugSteps: DebugStepInput[] = [];
+  f.deps.debugStep = vi.fn(async (step) => { debugSteps.push(step); });
+  return { run, messages, finalizeCalls, debugSteps };
+}
+
+describe('runMediaVideoJob closes the run (T-920)', () => {
+  it('success: status video done → artifact.created → run.completed → run.locked, then message + project', async () => {
+    const f = fixture();
+    const closing = withRunClosing(f);
+    await runMediaVideoJob(f.job, f.deps);
+
+    expect(closing.finalizeCalls).toEqual([
+      { runId: f.generation.runId, status: 'completed', error: null, assistantMessage: RUN_COMPLETED_MESSAGE },
+    ]);
+    expect(closing.run).toMatchObject({ status: 'completed', error: null });
+    expect(f.project.status).toBe('completed');
+    expect(closing.messages).toEqual([
+      { projectId: f.project._id, role: 'assistant', text: 'Video của bạn đã sẵn sàng.', runId: f.generation.runId },
+    ]);
+    expect(f.order).toEqual([
+      'stored', 'succeeded', 'finalize',
+      'insert:status', 'publish:status', 'insert:artifact.created', 'publish:artifact.created',
+      'run:completed', 'message', 'project:completed', 'emit:run.completed', 'emit:run.locked',
+    ]);
+  });
+
+  it('failure: refunds, emits status error, then closes the run failed with the standard message', async () => {
+    const f = fixture('fatal');
+    const closing = withRunClosing(f);
+    await expect(runMediaVideoJob(f.job, f.deps)).rejects.toBeInstanceOf(UnrecoverableError);
+
+    const error = { code: 'PROVIDER_ERROR', message: DEFAULT_ERROR_MESSAGES.PROVIDER_ERROR };
+    expect(closing.finalizeCalls).toEqual([
+      { runId: f.generation.runId, status: 'failed', error, assistantMessage: DEFAULT_ERROR_MESSAGES.PROVIDER_ERROR },
+    ]);
+    expect(closing.run).toMatchObject({ status: 'failed', error });
+    expect(f.project.status).toBe('failed');
+    expect(f.deps.credit.refund).toHaveBeenCalledOnce();
+    // refund + status error happen BEFORE the run is closed; run.error then run.locked
+    const order = f.order.filter((o) => o !== 'stored');
+    expect(order.indexOf('insert:status')).toBeLessThan(order.indexOf('run:failed'));
+    expect(order.slice(order.indexOf('run:failed'))).toEqual(['run:failed', 'message', 'project:failed', 'emit:run.error', 'emit:run.locked']);
+    expect(closing.messages[0]).toMatchObject({ text: DEFAULT_ERROR_MESSAGES.PROVIDER_ERROR });
+  });
+
+  it('a stub (debug) generation also closes its run, with no credit movement', async () => {
+    const f = fixture();
+    f.generation.stub = true; f.generation.estimatedCost = 0; f.ledger.length = 0;
+    f.deps.getStubVideoProvider = vi.fn(() => new FakeVideoProvider({ mode: 'success', env: {}, delayMs: 0 }));
+    const closing = withRunClosing(f);
+    await runMediaVideoJob(f.job, f.deps);
+    expect(closing.run.status).toBe('completed');
+    expect(f.deps.credit.finalize).not.toHaveBeenCalled();
+  });
+
+  it('a retryable failure with an attempt left does NOT close the run (the job will run again)', async () => {
+    const f = fixture('retryable', 1);
+    const closing = withRunClosing(f);
+    await expect(runMediaVideoJob(f.job, f.deps)).rejects.toMatchObject({ retryable: true });
+    expect(closing.finalizeCalls).toHaveLength(0);
+    expect(closing.run.status).toBe('running');
+    await runMediaVideoJob(f.job, { ...f.deps, attemptsMade: 1 });
+    expect(closing.finalizeCalls).toHaveLength(1);
+    expect(closing.run.status).toBe('completed');
+  });
+
+  it('race: the watchdog already closed the run → the worker finishes its generation but emits nothing more', async () => {
+    const f = fixture();
+    const closing = withRunClosing(f, 'failed'); // watchdog won
+    await runMediaVideoJob(f.job, f.deps);
+    expect(f.generation.status).toBe('succeeded');
+    expect(closing.finalizeCalls).toHaveLength(1);
+    expect(f.order.filter((o) => o.startsWith('emit:'))).toEqual([]); // no run.completed / run.locked again
+    expect(closing.messages).toHaveLength(0);
+    expect(closing.run.status).toBe('failed');
+  });
+
+  it('race: the watchdog won the generation (markFailed/markSucceeded null) → worker does not touch the run', async () => {
+    const ok = fixture();
+    const okClosing = withRunClosing(ok);
+    vi.mocked(ok.deps.repos.generations.markSucceeded).mockResolvedValue(null);
+    await runMediaVideoJob(ok.job, ok.deps);
+    expect(okClosing.finalizeCalls).toHaveLength(0);
+
+    const bad = fixture('fatal');
+    const badClosing = withRunClosing(bad);
+    vi.mocked(bad.deps.repos.generations.markFailed).mockResolvedValue(null);
+    await runMediaVideoJob(bad.job, bad.deps);
+    expect(badClosing.finalizeCalls).toHaveLength(0);
+    expect(bad.deps.credit.refund).not.toHaveBeenCalled();
+  });
+
+  it('race: a duplicate delivery closes the run once', async () => {
+    const f = fixture();
+    const closing = withRunClosing(f);
+    await Promise.all([runMediaVideoJob(f.job, f.deps), runMediaVideoJob(f.job, f.deps)]);
+    expect(closing.finalizeCalls).toHaveLength(1);
+    expect(f.order.filter((o) => o === 'emit:run.completed')).toHaveLength(1);
+  });
+
+  it('credit/event failure after a delivered video still closes the run completed, then reports the settlement error', async () => {
+    const f = fixture();
+    const closing = withRunClosing(f);
+    vi.mocked(f.deps.credit.finalize).mockRejectedValue(new Error('db down'));
+    await expect(runMediaVideoJob(f.job, f.deps)).rejects.toBeInstanceOf(UnrecoverableError);
+    expect(closing.run.status).toBe('completed');
+    expect(f.deps.logger.error).toHaveBeenCalled();
+  });
+
+  it('refund failure on a failed generation still closes the run failed', async () => {
+    const f = fixture('fatal');
+    const closing = withRunClosing(f);
+    vi.mocked(f.deps.credit.refund).mockRejectedValue(new Error('db down'));
+    await expect(runMediaVideoJob(f.job, f.deps)).rejects.toThrow('Media failure settlement failed');
+    expect(closing.run.status).toBe('failed');
+  });
+
+  it('a finalizer that throws is logged and never fails or retries the finished job', async () => {
+    const f = fixture();
+    f.deps.finalizeRun = vi.fn(async () => { throw new Error('mongo down'); });
+    await expect(runMediaVideoJob(f.job, f.deps)).resolves.toBeUndefined();
+    expect(f.generation.status).toBe('succeeded');
+    expect(f.deps.logger.error).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('could not be closed'));
+  });
+
+  it('without finalizeRun wired the worker leaves the run alone (legacy wiring)', async () => {
+    const f = fixture();
+    await runMediaVideoJob(f.job, f.deps);
+    expect(f.order.filter((o) => o.startsWith('emit:'))).toEqual([]);
+  });
+});
+
+describe('runMediaVideoJob writes the admin debug timeline (T-920)', () => {
+  it('debug project, success: media_job_status running → succeeded, then run_finished (last)', async () => {
+    const f = fixture();
+    f.project.debug = true;
+    const closing = withRunClosing(f);
+    await runMediaVideoJob(f.job, f.deps);
+
+    expect(closing.debugSteps.map((s) => s.name)).toEqual(['media_job_status', 'media_job_status', 'run_finished']);
+    expect(closing.debugSteps.every((s) => s.runId === f.generation.runId && s.projectId === f.project._id)).toBe(true);
+    expect(closing.debugSteps[0]!.output).toMatchObject({ jobId: f.generation._id, status: 'running', stub: false });
+    expect(closing.debugSteps[1]!.output).toMatchObject({
+      status: 'succeeded', durationSec: 2, actualCost: 200, providerCost: null,
+    });
+    expect(closing.debugSteps[2]!.output).toMatchObject({
+      status: 'completed', error: null, source: 'media_worker', closedByWorker: true,
+      generation: { id: f.generation._id, status: 'succeeded' },
+    });
+  });
+
+  it('debug project, failure: failed status with the error, run_finished carries the final error', async () => {
+    const f = fixture('fatal');
+    f.project.debug = true;
+    const closing = withRunClosing(f);
+    await expect(runMediaVideoJob(f.job, f.deps)).rejects.toBeInstanceOf(UnrecoverableError);
+
+    expect(closing.debugSteps.map((s) => (s.output as { status: string }).status)).toEqual(['running', 'failed', 'failed']);
+    expect(closing.debugSteps[1]!.output).toMatchObject({ error: { code: 'PROVIDER_ERROR' } });
+    expect(closing.debugSteps[2]).toMatchObject({
+      name: 'run_finished',
+      output: { status: 'failed', error: { code: 'PROVIDER_ERROR' }, generation: { status: 'failed' } },
+    });
+  });
+
+  it('debug project, retry: running → queued(retry) → running → succeeded, one run_finished', async () => {
+    const f = fixture('retryable', 1);
+    f.project.debug = true;
+    const closing = withRunClosing(f);
+    await expect(runMediaVideoJob(f.job, f.deps)).rejects.toMatchObject({ retryable: true });
+    await runMediaVideoJob(f.job, { ...f.deps, attemptsMade: 1 });
+    expect(closing.debugSteps.map((s) => (s.output as { status: string }).status)).toEqual(
+      ['running', 'queued', 'running', 'succeeded', 'completed'],
+    );
+    expect(closing.debugSteps.filter((s) => s.name === 'run_finished')).toHaveLength(1);
+  });
+
+  it('the run_finished step says closedByWorker=false when the watchdog already closed the run', async () => {
+    const f = fixture();
+    f.project.debug = true;
+    const closing = withRunClosing(f, 'failed');
+    await runMediaVideoJob(f.job, f.deps);
+    expect(closing.debugSteps.at(-1)).toMatchObject({ name: 'run_finished', output: { closedByWorker: false } });
+  });
+
+  it('a customer project (debug: false) gets no debug steps at all', async () => {
+    const f = fixture();
+    const closing = withRunClosing(f);
+    await runMediaVideoJob(f.job, f.deps);
+    expect(closing.debugSteps).toHaveLength(0);
+    expect(f.deps.debugStep).not.toHaveBeenCalled();
+  });
+});
+
+describe('createDebugStepWriter (T-920)', () => {
+  it('stores a `step` row and publishes it on debug:<runId>, and never throws', async () => {
+    const insert = vi.fn(async (input) => ({
+      ...input, _id: 'ev1', seq: 7, createdAt: new Date('2026-12-22T00:00:00Z'), at: new Date(input.at),
+    }));
+    const publish = vi.fn(async () => 1);
+    const warn = vi.fn();
+    const write = createDebugStepWriter({ repos: { debugEvents: { insert } } as never, publish, logger: { warn } });
+    await write({ projectId: 'p', runId: 'r', name: 'media_job_status', output: { status: 'running' } });
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({
+      projectId: 'p', runId: 'r', kind: 'step', name: 'media_job_status', input: null, output: '{"status":"running"}',
+    }));
+    expect(publish).toHaveBeenCalledWith('debug:r', expect.objectContaining({ seq: 7, kind: 'step', name: 'media_job_status' }));
+
+    insert.mockRejectedValueOnce(new Error('mongo down'));
+    await expect(write({ projectId: 'p', runId: 'r', name: 'x', output: null })).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalledOnce();
   });
 });

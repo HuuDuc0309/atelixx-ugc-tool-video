@@ -1,13 +1,13 @@
 // BullMQ worker for `agent.run` (contracts/07-queue-jobs.md) + the one-run lifecycle
-// (contracts/09-agent-mcp-tools.md). finishRun is ALWAYS called in `finally` so a project
-// never gets stuck `running`.
+// (contracts/09-agent-mcp-tools.md). The run is ALWAYS settled in `finally` so a project never gets
+// stuck `running`:
+//   * a media job was accepted (T-920) → `handoffRun`: the session is over, the api's media.video
+//     worker finishes the run (project, message, events) when the video is final;
+//   * no job was accepted → `finishRun(failed)` as before.
 import {
   AgentRunJobSchema,
   DEFAULT_ERROR_MESSAGES,
   DEBUG_FIELD_MAX_CHARS,
-  GenerationStatusSchema,
-  MEDIA_JOB_TIMEOUT_MS,
-  MEDIA_POLL_INTERVAL_MS,
   QUEUE_AGENT_RUN,
   debugJson,
   isAppError,
@@ -37,13 +37,13 @@ import { buildUserPrompt } from './user-prompt.js';
 
 /**
  * Per-run handle shared with the MCP tools. The `generate_video` tool (T-021) records the
- * media job it created here; the worker reads it to decide completed/failed.
+ * media job the api accepted here; the worker reads it to decide handoff vs failed (T-920).
  */
 export type JobContext = {
   projectId: string;
   runId: string;
   generation: {
-    /** generationId returned by POST /internal/media/jobs, or null if never created. */
+    /** generationId returned by POST /internal/media/jobs once the api accepted the job, else null. */
     mediaJobId: string | null;
     status: GenerationStatus | null;
     error?: ErrorInfo;
@@ -100,31 +100,11 @@ async function safeEmit(
   }
 }
 
-/** Authoritative generation status: confirm with api when a media job exists, else use jobCtx. */
-async function resolveGeneration(
-  deps: AgentRunDeps,
-  jobCtx: JobContext,
-  log: Logger,
-): Promise<{ status: GenerationStatus | null; error?: ErrorInfo }> {
-  const { mediaJobId, status, error } = jobCtx.generation;
-  if (mediaJobId) {
-    try {
-      const job = await deps.client.getMediaJob(mediaJobId);
-      return {
-        status: GenerationStatusSchema.parse(job.status),
-        ...(job.error ? { error: { code: job.error.code, message: job.error.message } } : {}),
-      };
-    } catch (err) {
-      log.warn({ err, mediaJobId }, 'getMediaJob failed, falling back to jobCtx generation');
-    }
-  }
-  return { status, ...(error ? { error } : {}) };
-}
-
 /**
  * Run one `agent.run` job end-to-end.
  * Lifecycle: context → start (api emits status agent/running) → emit status prompt/running →
- * runAgent → finish (ALWAYS, in finally).
+ * runAgent (stops right after `generate_video` accepts the job) → handoff (job accepted) or
+ * finish failed (no job) — ALWAYS, in finally.
  */
 export async function processAgentRun(job: AgentRunJob, deps: AgentRunDeps): Promise<void> {
   const { runId, projectId } = AgentRunJobSchema.parse(job);
@@ -149,6 +129,8 @@ export async function processAgentRun(job: AgentRunJob, deps: AgentRunDeps): Pro
     generation: { mediaJobId: null, status: null },
   };
   let assistantMessage = '';
+  let stoppedAfterTool = false;
+  let runError: ErrorInfo | null = null;
   let finishBody: FinishRunReq = {
     status: 'failed',
     error: { code: 'INTERNAL', message: DEFAULT_ERROR_MESSAGES.INTERNAL },
@@ -195,8 +177,6 @@ export async function processAgentRun(job: AgentRunJob, deps: AgentRunDeps): Pro
           client: deps.client,
           jobCtx,
           logger: log,
-          pollIntervalMs: MEDIA_POLL_INTERVAL_MS,
-          jobTimeoutMs: MEDIA_JOB_TIMEOUT_MS,
           debug: debugEmitter,
           stub: debugRun && ctx.project.stub === true,
           ...(sandbox ? { sandbox } : {}),
@@ -217,48 +197,71 @@ export async function processAgentRun(job: AgentRunJob, deps: AgentRunDeps): Pro
       ...(deps.signal ? { signal: deps.signal } : {}),
     });
     assistantMessage = result.assistantMessage;
+    stoppedAfterTool = result.stoppedAfterTool === true;
 
-    const generation = await resolveGeneration(deps, jobCtx, log);
-    if (generation.status === 'succeeded') {
-      finishBody = { status: 'completed', ...(assistantMessage ? { assistantMessage } : {}) };
-    } else {
-      finishBody = {
-        status: 'failed',
-        error: generation.error ?? { code: 'INTERNAL', message: 'Chưa tạo được video, vui lòng thử lại.' },
-        ...(assistantMessage ? { assistantMessage } : {}),
-      };
-    }
-  } catch (err) {
-    log.error({ err }, 'agent run failed');
+    // No job accepted: the run failed. (A job accepted → settled in `finally` as a handoff.)
     finishBody = {
       status: 'failed',
-      error: toErrorInfo(err),
+      error: jobCtx.generation.error ?? { code: 'INTERNAL', message: 'Chưa tạo được video, vui lòng thử lại.' },
+      ...(assistantMessage ? { assistantMessage } : {}),
+    };
+  } catch (err) {
+    log.error({ err }, 'agent run failed');
+    runError = toErrorInfo(err);
+    finishBody = {
+      status: 'failed',
+      error: runError,
       ...(assistantMessage ? { assistantMessage } : {}),
     };
     await debugEmitter.emit({
       kind: 'error',
       name: 'run',
       input: null,
-      output: debugJsonSafe({ error: finishBody.error }),
+      output: debugJsonSafe({ error: runError }),
     });
   } finally {
     sandbox?.dispose();
-    await debugEmitter.emit({
-      kind: 'step',
-      name: 'run_finished',
-      input: null,
-      output: debugJsonSafe({
-        status: finishBody.status,
-        error: finishBody.error ?? null,
-        generation: jobCtx.generation,
-      }),
-    });
-    try {
-      await deps.client.finishRun(runId, finishBody);
-    } catch (err) {
-      // Run stays `running`; the api watchdog (contract 07) will reconcile it.
-      log.error({ err }, 'finishRun failed');
-      throw err;
+    // T-920: a job the api accepted is final-word of the media worker, whatever happened to the
+    // session afterwards (even a crash after the tool returned): failing the run here would race the
+    // worker and could mark a run `failed` whose video then succeeds.
+    const generationId = jobCtx.generation.mediaJobId;
+    if (generationId !== null) {
+      await debugEmitter.emit({
+        kind: 'step',
+        name: 'agent_finished',
+        input: null,
+        output: debugJsonSafe({
+          status: 'handoff',
+          generationId,
+          stoppedAfterTool,
+          // an error after the job was accepted does not fail the run (the media worker decides)
+          error: runError,
+        }),
+      });
+      try {
+        await deps.client.handoffRun(runId, { generationId });
+      } catch (err) {
+        // Informational: the media worker closes the run regardless; the watchdog covers the rest.
+        log.error({ err, generationId }, 'handoffRun failed');
+      }
+    } else {
+      await debugEmitter.emit({
+        kind: 'step',
+        name: 'run_finished',
+        input: null,
+        output: debugJsonSafe({
+          status: finishBody.status,
+          error: finishBody.error ?? null,
+          generation: jobCtx.generation,
+        }),
+      });
+      try {
+        await deps.client.finishRun(runId, finishBody);
+      } catch (err) {
+        // Run stays `running`; the api watchdog (contract 07) will reconcile it.
+        log.error({ err }, 'finishRun failed');
+        throw err;
+      }
     }
   }
 }

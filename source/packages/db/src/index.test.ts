@@ -263,6 +263,23 @@ describe.skipIf(!client)('@ugc/db with MongoDB', () => {
       expect(await repos.runs.finish(run._id, { status: 'completed' })).toBeNull();
       expect((await repos.runs.latestForProject(run.projectId))?._id).toBe(run._id);
     });
+
+    it('markAgentFinished stamps a running run once and never touches a closed run (T-920 handoff)', async () => {
+      const run = await repos.runs.create({ projectId: randomUUID() });
+      expect(await repos.runs.markAgentFinished(run._id)).toBeNull(); // still queued
+      await repos.runs.start(run._id, 'm');
+      const results = await Promise.all(Array.from({ length: N }, () => repos.runs.markAgentFinished(run._id)));
+      expect(results.filter((r) => r !== null)).toHaveLength(1);
+      const stamped = await repos.runs.get(run._id);
+      expect(stamped?.status).toBe('running');
+      expect(stamped?.agentFinishedAt).toBeInstanceOf(Date);
+
+      const other = await repos.runs.create({ projectId: randomUUID() });
+      await repos.runs.start(other._id, 'm');
+      await repos.runs.finish(other._id, { status: 'completed' });
+      expect(await repos.runs.markAgentFinished(other._id)).toBeNull(); // the worker won the race
+      expect((await repos.runs.get(other._id))?.agentFinishedAt ?? null).toBeNull();
+    });
   });
 
   describe('counters + events', () => {

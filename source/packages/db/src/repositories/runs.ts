@@ -23,6 +23,7 @@ export function createRunsRepo(c: DbCollections) {
         error: null,
         createdAt: new Date(),
         startedAt: null,
+        agentFinishedAt: null,
         finishedAt: null,
       } satisfies Run);
       await col.insertOne(doc);
@@ -71,6 +72,21 @@ export function createRunsRepo(c: DbCollections) {
             finishedAt: new Date(),
           },
         },
+        { returnDocument: 'after' },
+      );
+    },
+
+    /**
+     * T-920 handoff: stamp `agentFinishedAt` on a still-running run whose agent session ended after a
+     * media job was accepted. The run stays `running` (the media worker closes it). Returns the
+     * updated run, or `null` when it was already closed (the worker won the race) or already
+     * stamped — callers treat both as an idempotent no-op.
+     */
+    markAgentFinished(id: string): Promise<Run | null> {
+      return col.findOneAndUpdate(
+        // `agentFinishedAt: null` also matches runs created before T-920 (field absent).
+        { _id: id, status: 'running', agentFinishedAt: null },
+        { $set: { agentFinishedAt: new Date() } },
         { returnDocument: 'after' },
       );
     },

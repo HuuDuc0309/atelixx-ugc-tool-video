@@ -45,6 +45,19 @@ describe('createInternalClient', () => {
     });
   });
 
+  it('handoffRun posts the accepted generationId to /handoff and rejects a malformed id (T-920)', async () => {
+    const fetch = mockFetch(200, { ok: true });
+    const client = createInternalClient(opts(fetch));
+    await client.handoffRun(runId, { generationId: projectId });
+    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`http://api:4000/internal/runs/${runId}/handoff`);
+    expect(JSON.parse(init.body as string)).toEqual({ generationId: projectId });
+    await client.handoffRun(runId);
+    expect(JSON.parse((fetch.mock.calls[1] as unknown as [string, RequestInit])[1].body as string)).toEqual({});
+    await expect(client.handoffRun(runId, { generationId: 'nope' })).rejects.toThrow();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it('emitEvent validates the status payload', async () => {
     const fetch = mockFetch(204, undefined);
     await createInternalClient(opts(fetch)).emitEvent({

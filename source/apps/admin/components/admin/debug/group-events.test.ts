@@ -1,6 +1,6 @@
 import type { DebugEventDto } from '@ugc/core';
 import { describe, expect, it } from 'vitest';
-import { applyFilters, DEFAULT_FILTERS, groupEvents, transcriptText } from './group-events';
+import { applyFilters, DEFAULT_FILTERS, groupEvents, hasRunFinished, transcriptText } from './group-events';
 
 let seq = 0;
 function ev(partial: Partial<DebugEventDto> & Pick<DebugEventDto, 'kind'>): DebugEventDto {
@@ -102,5 +102,30 @@ describe('groupEvents', () => {
     const text = transcriptText(events, { ...DEFAULT_FILTERS, thinking: false });
     expect(text).toContain('ASSISTANT');
     expect(text).not.toContain('secret thoughts');
+  });
+});
+
+describe('hasRunFinished (T-920)', () => {
+  it('is false after the agent handed off (agent_finished = still waiting for the video) and true on run_finished', () => {
+    const handedOff = [
+      ev({ kind: 'step', name: 'media_job_created' }),
+      ev({ kind: 'usage', name: 'result' }),
+      ev({ kind: 'step', name: 'agent_finished', output: '{"status":"handoff"}' }),
+    ];
+    expect(hasRunFinished(handedOff)).toBe(false);
+    expect(hasRunFinished([...handedOff, ev({ kind: 'step', name: 'media_job_status' })])).toBe(false);
+    expect(hasRunFinished([...handedOff, ev({ kind: 'step', name: 'run_finished', output: '{"status":"completed"}' })])).toBe(true);
+  });
+
+  it('ignores a non-step event that happens to be named run_finished', () => {
+    expect(hasRunFinished([ev({ kind: 'error', name: 'run_finished' })])).toBe(false);
+  });
+
+  it('still feeds the footer from the worker run_finished, whichever order the agent events land in', () => {
+    const model = groupEvents([
+      ev({ kind: 'step', name: 'run_finished', output: '{"status":"completed","source":"media_worker"}' }),
+      ev({ kind: 'step', name: 'agent_finished', output: '{"status":"handoff"}' }),
+    ]);
+    expect(model.finished?.status).toBe('completed');
   });
 });

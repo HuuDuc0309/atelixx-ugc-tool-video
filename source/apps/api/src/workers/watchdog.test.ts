@@ -9,6 +9,7 @@ import {
   type RunEvent,
 } from '@ugc/core';
 import type { EmitInput } from '@ugc/shared';
+import type { DebugStepInput } from './media-video.js';
 import {
   WATCHDOG_LOCK_KEY,
   createWatchdog,
@@ -35,6 +36,9 @@ function world() {
     createdAgo?: number;
     projectStatus?: Project['status'];
     generation?: { status: Generation['status']; cost?: number; createdAgo?: number } | null;
+    /** T-920: the agent session ended after the media job was accepted (`agentFinishedAt` stamped). */
+    handedOff?: boolean;
+    debug?: boolean;
   }) {
     const runId = randomUUID();
     const projectId = randomUUID();
@@ -43,12 +47,13 @@ function world() {
       _id: runId, projectId, trigger: 'create', status, agentModel: null, error: null,
       createdAt: ago(opts.createdAgo ?? STALE + 5 * 60_000),
       startedAt: opts.startedAgo === null || status === 'queued' ? null : ago(opts.startedAgo ?? STALE + 60_000),
+      agentFinishedAt: opts.handedOff ? ago(STALE + 30_000) : null,
       finishedAt: null,
     });
     projects.set(projectId, {
       _id: projectId, title: 't', templateSlug: 's', templateVersion: '1',
       status: opts.projectStatus ?? 'running', inputValues: {}, note: '', referenceImages: [],
-      creditAccountId: 'acc-1', activeRunId: runId, debug: false, stub: false,
+      creditAccountId: 'acc-1', activeRunId: runId, debug: opts.debug === true, stub: false,
       createdAt: ago(STALE * 2), updatedAt: ago(STALE * 2), completedAt: null,
     });
     let generationId: string | null = null;
@@ -190,6 +195,77 @@ describe('watchdog tick', () => {
       runId,
       code: 'TIMEOUT',
       message: DEFAULT_ERROR_MESSAGES.TIMEOUT,
+    });
+  });
+
+  describe('handed-off runs (T-920: the agent is done, the media job never finished)', () => {
+    it('closes a stale handed-off run like any other: run/project failed TIMEOUT, generation failed + refunded, run.error → run.locked', async () => {
+      const w = world();
+      const { runId, projectId, generationId } = w.addRun({ handedOff: true, generation: { status: 'running', cost: 800 } });
+      expect(w.runs.get(runId)?.agentFinishedAt).toBeInstanceOf(Date);
+      const { watchdog } = setup(w);
+
+      expect(await watchdog.tick()).toEqual({ ran: true, runsClosed: 1, generationsFailed: 1, generationsRefunded: 1 });
+      expect(w.runs.get(runId)).toMatchObject({ status: 'failed', error: { code: 'TIMEOUT' } });
+      expect(w.projects.get(projectId)?.status).toBe('failed');
+      expect(w.generations.get(generationId!)?.status).toBe('failed');
+      expect(w.balances.get('acc-1')).toBe(1000);
+      expect(w.events.map((e) => e.type).slice(-3)).toEqual(['status', 'run.error', 'run.locked']);
+    });
+
+    it('also covers a handed-off run whose job never left the queue (generation still queued)', async () => {
+      const w = world();
+      const { runId, generationId } = w.addRun({ handedOff: true, generation: { status: 'queued', cost: 500 } });
+      const { watchdog } = setup(w);
+      await watchdog.tick();
+      expect(w.runs.get(runId)?.status).toBe('failed');
+      expect(w.generations.get(generationId!)?.status).toBe('failed');
+      expect(w.balances.get('acc-1')).toBe(1000);
+    });
+
+    it('leaves a handed-off run alone while it is still within RUN_STALE_MS (a long video is not a timeout)', async () => {
+      const w = world();
+      const { runId } = w.addRun({ handedOff: true, startedAgo: 5 * 60_000, generation: { status: 'running', createdAgo: 4 * 60_000 } });
+      const { watchdog } = setup(w);
+      expect(await watchdog.tick()).toMatchObject({ runsClosed: 0, generationsFailed: 0 });
+      expect(w.runs.get(runId)?.status).toBe('running');
+    });
+
+    it('race: the media worker closed the run (completed) before the watchdog got to it → nothing is touched', async () => {
+      const w = world();
+      const { runId, projectId, generationId } = w.addRun({ handedOff: true, generation: { status: 'succeeded' } });
+      const { watchdog, emit } = setup(w);
+      // findStale returned the run as stale, but the worker's finalizer wins the conditional close first.
+      vi.mocked(w.repos.runs.findStale).mockImplementationOnce(async () => {
+        const stale = { ...w.runs.get(runId)! };
+        Object.assign(w.runs.get(runId)!, { status: 'completed', finishedAt: NOW });
+        w.projects.get(projectId)!.status = 'completed';
+        return [stale];
+      });
+      expect(await watchdog.tick()).toMatchObject({ runsClosed: 0 });
+      expect(w.runs.get(runId)).toMatchObject({ status: 'completed', error: null });
+      expect(w.projects.get(projectId)?.status).toBe('completed');
+      expect(w.generations.get(generationId!)?.status).toBe('succeeded');
+      expect(emit).not.toHaveBeenCalled();
+    });
+
+    it('debug project: writes media_job_status failed + run_finished (source watchdog) so the console can stop; customer project writes none', async () => {
+      const w = world();
+      const dbg = w.addRun({ handedOff: true, debug: true, generation: { status: 'running' } });
+      const customer = w.addRun({ handedOff: true, generation: { status: 'running' } });
+      const debugStep = vi.fn(async (_step: DebugStepInput) => {});
+      const { watchdog } = setup(w, { debugStep });
+
+      await watchdog.tick();
+
+      const steps = debugStep.mock.calls.map(([step]) => step as DebugStepInput & { output: Record<string, unknown> });
+      expect(steps.map((s) => [s.runId, s.name])).toEqual([
+        [dbg.runId, 'media_job_status'],
+        [dbg.runId, 'run_finished'],
+      ]);
+      expect(steps[0]!.output).toMatchObject({ status: 'failed', source: 'watchdog', error: { code: 'TIMEOUT' } });
+      expect(steps[1]!.output).toMatchObject({ status: 'failed', source: 'watchdog' });
+      expect(w.runs.get(customer.runId)?.status).toBe('failed');
     });
   });
 

@@ -14,6 +14,7 @@ import type { Logger } from '@ugc/shared/agent';
 import { query, type McpServerConfig, type Options } from '@anthropic-ai/claude-agent-sdk';
 import type { SdkRuntimeConfig } from './config.js';
 import { createPreToolUseHook, createToolPolicy, denySkillShellHook } from './tool-policy.js';
+import { createStopAfterToolHook } from './stop-after-tool.js';
 
 /** Base built-in tools the model may see. Limiting this hides ~18 default tools (Task, Cron…). */
 export const BASE_TOOLS = ['Skill', 'Read', 'Glob', 'Grep'] as const;
@@ -33,6 +34,12 @@ export type AgentMcp = {
   mcpServers: Record<string, McpServerConfig>;
   /** Fully-qualified MCP tool names, e.g. `mcp__app__generate_video`. */
   allowedTools: string[];
+  /**
+   * T-920: end the session right after `tool` returns while `isAccepted()` is true (the video job was
+   * accepted; nothing is left for the model to do). Wired as a `PostToolUse` hook (`continue: false`)
+   * — see stop-after-tool.ts. Absent = the model runs until it stops by itself.
+   */
+  stopAfter?: { tool: string; isAccepted: () => boolean };
 };
 
 export type RunAgentParams = {
@@ -63,6 +70,8 @@ export type RunAgentResult = {
   assistantMessage: string;
   /** Model/combo actually used (= ctx.agentModel). */
   agentModel: string;
+  /** T-920: the session was ended by the stop-after-tool hook (not by the model finishing). */
+  stoppedAfterTool?: boolean;
 };
 
 export type RunAgent = (params: RunAgentParams) => Promise<RunAgentResult>;
@@ -267,6 +276,8 @@ type AttemptOutcome = {
   mcpToolUsed: boolean;
   errors: string[];
   aborted: boolean;
+  /** T-920: the stop-after-tool hook ended the session. */
+  stopped: boolean;
 };
 
 /**
@@ -297,7 +308,11 @@ export const runAgent: RunAgent = async (params) => {
     const outcome = await runOnce({ params, queryImpl, env, skills, systemPrompt });
     if (outcome.ok) {
       params.debug?.step('result', { attempts: attempt, model: ctx.agentModel });
-      return { assistantMessage: outcome.finalText.trim(), agentModel: ctx.agentModel };
+      return {
+        assistantMessage: outcome.finalText.trim(),
+        agentModel: ctx.agentModel,
+        ...(outcome.stopped ? { stoppedAfterTool: true } : {}),
+      };
     }
     params.debug?.error('query', { attempt, errors: outcome.errors });
     lastErrors = outcome.errors;
@@ -342,6 +357,14 @@ async function runOnce(args: {
   const toolGate = createPreToolUseHook(policy, (tool, reason) => {
     logger.warn({ tool, reason }, 'tool call denied by policy');
   });
+  // T-920: end the session as soon as the video job is accepted (`continue: false` after the tool).
+  let stopped = false;
+  const stopAfterTool = mcp.stopAfter
+    ? createStopAfterToolHook(mcp.stopAfter.tool, mcp.stopAfter.isAccepted, () => {
+        stopped = true;
+        logger.info({ tool: mcp.stopAfter?.tool }, 'agent session stopped after the video job was accepted');
+      })
+    : undefined;
 
   const options: Options = {
     cwd: config.workSpaceDir,
@@ -360,6 +383,8 @@ async function runOnce(args: {
     hooks: {
       PreToolUse: [{ hooks: [toolGate], onFailure: 'block' }],
       PreSkillShellCommand: [{ hooks: [denySkillShellHook], onFailure: 'block' }],
+      // A failing stop hook must not stop the session: `continue` (default) just logs and goes on.
+      ...(stopAfterTool ? { PostToolUse: [{ hooks: [stopAfterTool], onFailure: 'continue' as const }] } : {}),
     },
     abortController: abort,
     stderr: (data: string) => {
@@ -476,5 +501,5 @@ async function runOnce(args: {
     if (params.signal) params.signal.removeEventListener('abort', onExternalAbort);
   }
 
-  return { ok, finalText, mcpToolUsed, errors, aborted };
+  return { ok, finalText, mcpToolUsed, errors, aborted, stopped };
 }

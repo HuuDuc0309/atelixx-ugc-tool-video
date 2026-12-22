@@ -2,7 +2,6 @@
 // Only `@ugc/shared/agent` is imported here — no @ugc/db / minio / ioredis (contracts/12).
 import os from 'node:os';
 import path from 'node:path';
-import { MEDIA_JOB_TIMEOUT_MS } from '@ugc/core';
 import { AgentEnvSchema, loadConfig, type AgentEnv } from '@ugc/shared/agent';
 import { z } from 'zod';
 
@@ -54,6 +53,9 @@ export function normalizeRouterBaseUrl(url: string): string {
   return url.replace(/\/+$/, '').replace(/\/v1$/, '');
 }
 
+/** Hard wall-clock cap of one agent query (T-920: no longer includes the video render). */
+export const AGENT_QUERY_TIMEOUT_MS = 600_000;
+
 export function createSdkRuntimeConfig(
   config: AgentServiceConfig,
   env: NodeJS.ProcessEnv = process.env,
@@ -63,8 +65,9 @@ export function createSdkRuntimeConfig(
     routerApiKey: config.ROUTER_API_KEY,
     workSpaceDir: config.WORK_SPACE_DIR,
     claudeConfigDir: config.CLAUDE_CONFIG_DIR,
-    // generate_video may poll up to MEDIA_JOB_TIMEOUT_MS; give the query a 2-minute margin on top.
-    queryTimeoutMs: MEDIA_JOB_TIMEOUT_MS + 120_000,
+    // T-920: the session ends right after generate_video accepts the job (no video wait any more), so
+    // the hard cap only has to cover LLM turns + skill scripts: 10 minutes.
+    queryTimeoutMs: AGENT_QUERY_TIMEOUT_MS,
     maxAttempts: 3,
     scripts: defaultScriptsConfig(env),
   };

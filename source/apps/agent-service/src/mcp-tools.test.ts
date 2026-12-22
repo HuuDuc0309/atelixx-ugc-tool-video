@@ -52,6 +52,7 @@ function makeClient(overrides: Partial<InternalClient> = {}): {
     getContext: vi.fn(async () => ({}) as ProjectContextDto),
     startRun: vi.fn(async () => {}),
     finishRun: vi.fn(async () => {}),
+    handoffRun: vi.fn(async () => {}),
     emitEvent: vi.fn(async (e: InternalEventReq) => {
       events.push(e);
     }),
@@ -59,12 +60,10 @@ function makeClient(overrides: Partial<InternalClient> = {}): {
       created.push(req);
       return { jobId: 'gen1', estimatedCost: 800 };
     }),
-    getMediaJob: vi.fn(async (): Promise<GetMediaJobRes> => ({
-      jobId: 'gen1',
-      status: 'succeeded',
-      result: { videoUrl: '/api/projects/p1/video', durationSec: 8 },
-      error: null,
-    })),
+    // T-920: generate_video never polls; a call here is a bug the tests below catch.
+    getMediaJob: vi.fn(async (): Promise<GetMediaJobRes> => {
+      throw new Error('generate_video must not poll the media job');
+    }),
     ...overrides,
   };
   return { client, events, created };
@@ -90,6 +89,16 @@ describe('createAppMcp wiring', () => {
       'mcp__app__generate_video',
     ]);
     expect(APP_ALLOWED_TOOLS).toEqual(mcp.allowedTools);
+  });
+
+  it('asks the SDK wrapper to stop the session after generate_video, only once a job was accepted (T-920)', () => {
+    const { client } = makeClient();
+    const jobCtx = makeJobCtx();
+    const mcp = createAppMcp({ client, jobCtx, logger });
+    expect(mcp.stopAfter?.tool).toBe('mcp__app__generate_video');
+    expect(mcp.stopAfter?.isAccepted()).toBe(false);
+    jobCtx.generation.mediaJobId = 'gen1';
+    expect(mcp.stopAfter?.isAccepted()).toBe(true);
   });
 });
 
@@ -117,14 +126,16 @@ describe('get_project_context', () => {
 });
 
 describe('generate_video', () => {
-  it('emits prompt/done, creates one job and returns the video on success', async () => {
+  it('emits prompt/done, creates one job and returns accepted right away, without polling (T-920)', async () => {
     const jobCtx = makeJobCtx();
-    const { client, events, created } = makeClient();
+    const getMediaJob = vi.fn();
+    const { client, events, created } = makeClient({ getMediaJob: getMediaJob as unknown as InternalClient['getMediaJob'] });
     const tools = createAppTools({ client, jobCtx, logger });
 
     const out = await callGenerateVideo(tools);
 
-    expect(out).toEqual({ ok: true, videoUrl: '/api/projects/p1/video', durationSec: 8 });
+    expect(out).toEqual({ ok: true, accepted: true, jobId: 'gen1' });
+    expect(getMediaJob).not.toHaveBeenCalled();
     expect(events).toEqual([
       { projectId, runId, type: 'status', payload: { step: 'prompt', state: 'done', message: expect.any(String) } },
     ]);
@@ -135,30 +146,7 @@ describe('generate_video', () => {
       kind: 'video',
       params: { prompt: validInput.prompt, referenceImageIds: validInput.referenceImageIds },
     });
-    expect(jobCtx.generation).toEqual({ mediaJobId: 'gen1', status: 'succeeded' });
-  });
-
-  it('polls until the job finishes (queued → running → succeeded)', async () => {
-    const jobCtx = makeJobCtx();
-    const statuses: GetMediaJobRes['status'][] = ['queued', 'running', 'succeeded'];
-    let i = 0;
-    const { client } = makeClient({
-      getMediaJob: vi.fn(async (): Promise<GetMediaJobRes> => {
-        const status = statuses[Math.min(i++, statuses.length - 1)]!;
-        return {
-          jobId: 'gen1',
-          status,
-          result: status === 'succeeded' ? { videoUrl: '/v', durationSec: 8 } : null,
-          error: null,
-        };
-      }),
-    });
-    const sleep = vi.fn(async () => {});
-    const tools = createAppTools({ client, jobCtx, logger, pollIntervalMs: 5, sleep });
-
-    const out = await callGenerateVideo(tools);
-    expect(out.ok).toBe(true);
-    expect(sleep).toHaveBeenCalledTimes(2);
+    expect(jobCtx.generation).toEqual({ mediaJobId: 'gen1', status: 'queued' });
   });
 
   it('returns the api error on 402 INSUFFICIENT_CREDIT without polling', async () => {
@@ -195,51 +183,6 @@ describe('generate_video', () => {
     expect(out.error.retryAfterSec).toBe(30);
   });
 
-  it('returns the provider error when the job fails', async () => {
-    const jobCtx = makeJobCtx();
-    const { client } = makeClient({
-      getMediaJob: vi.fn(async (): Promise<GetMediaJobRes> => ({
-        jobId: 'gen1',
-        status: 'failed',
-        result: null,
-        error: { code: 'PROVIDER_ERROR', message: 'Tạo video không thành công, vui lòng thử lại sau.' },
-      })),
-    });
-    const tools = createAppTools({ client, jobCtx, logger });
-
-    const out = (await callGenerateVideo(tools)) as { error: { code: string } };
-    expect(out.error.code).toBe('PROVIDER_ERROR');
-    expect(jobCtx.generation).toMatchObject({ mediaJobId: 'gen1', status: 'failed' });
-  });
-
-  it('returns TIMEOUT when the job never finishes within the budget', async () => {
-    const jobCtx = makeJobCtx();
-    let clock = 0;
-    const { client } = makeClient({
-      getMediaJob: vi.fn(async (): Promise<GetMediaJobRes> => ({
-        jobId: 'gen1',
-        status: 'running',
-        result: null,
-        error: null,
-      })),
-    });
-    const tools = createAppTools({
-      client,
-      jobCtx,
-      logger,
-      pollIntervalMs: 5,
-      jobTimeoutMs: 20,
-      now: () => clock,
-      sleep: async (ms) => {
-        clock += ms;
-      },
-    });
-
-    const out = (await callGenerateVideo(tools)) as { error: { code: string } };
-    expect(out.error.code).toBe('TIMEOUT');
-    expect(jobCtx.generation.error?.code).toBe('TIMEOUT');
-  });
-
   it('lets the agent shorten a prompt the api rejected as too long, then succeed (T-917)', async () => {
     const jobCtx = makeJobCtx();
     let calls = 0;
@@ -261,7 +204,7 @@ describe('generate_video', () => {
     expect(jobCtx.generation.mediaJobId).toBeNull();
 
     const second = await callGenerateVideo(tools, { ...validInput, prompt: 'shorter prompt' });
-    expect(second.ok).toBe(true);
+    expect(second).toEqual({ ok: true, accepted: true, jobId: 'gen1' });
     expect(created).toHaveLength(1);
     expect(created[0]!.params.prompt).toBe('shorter prompt');
     expect(jobCtx.generation.error).toBeUndefined();
@@ -311,31 +254,11 @@ describe('generate_video', () => {
   });
 });
 
-describe('generate_video debug steps (T-913)', () => {
-  it('logs the job once per status change (not per poll) and leaves tool_call/tool_result to the SDK stream', async () => {
-    const statuses: GetMediaJobRes['status'][] = ['queued', 'queued', 'running', 'running', 'succeeded'];
-    let i = 0;
-    const { client, events } = makeClient({
-      getMediaJob: vi.fn(async (): Promise<GetMediaJobRes> => {
-        const status = statuses[Math.min(i++, statuses.length - 1)]!;
-        return {
-          jobId: 'gen1',
-          status,
-          result: status === 'succeeded' ? { videoUrl: '/v', durationSec: 8 } : null,
-          error: null,
-        };
-      }),
-    });
+describe('generate_video debug steps (T-913, T-920)', () => {
+  it('logs job created + queued (the media worker logs running/succeeded/failed) and leaves tool_call/tool_result to the SDK stream', async () => {
+    const { client, events } = makeClient();
     const debug = createDebugEmitter(client, { projectId, runId, debug: true }, logger);
-    const tools = createAppTools({
-      client,
-      jobCtx: makeJobCtx(),
-      logger,
-      pollIntervalMs: 1,
-      sleep: async () => {},
-      debug,
-      stub: true,
-    });
+    const tools = createAppTools({ client, jobCtx: makeJobCtx(), logger, debug, stub: true });
 
     expect((await callGenerateVideo(tools)).ok).toBe(true);
     await debug.flush();
@@ -344,14 +267,9 @@ describe('generate_video debug steps (T-913)', () => {
       .filter((e) => e.type === 'debug')
       .map((e) => e.payload as { kind: string; name: string | null; output: string | null });
     expect(debugPayloads.every((p) => p.kind === 'step')).toBe(true);
-    expect(debugPayloads.map((p) => p.name)).toEqual([
-      'media_job_created',
-      'media_job_status',
-      'media_job_status',
-      'media_job_status',
-    ]);
-    expect(debugPayloads.slice(1).map((p) => JSON.parse(p.output!).status)).toEqual(['queued', 'running', 'succeeded']);
-    expect(JSON.parse(debugPayloads[0]!.output!)).toMatchObject({ stub: true, estimatedCost: 800 });
+    expect(debugPayloads.map((p) => p.name)).toEqual(['media_job_created', 'media_job_status']);
+    expect(JSON.parse(debugPayloads[0]!.output!)).toMatchObject({ jobId: 'gen1', stub: true, estimatedCost: 800 });
+    expect(JSON.parse(debugPayloads[1]!.output!)).toMatchObject({ jobId: 'gen1', status: 'queued', stub: true });
   });
 });
 

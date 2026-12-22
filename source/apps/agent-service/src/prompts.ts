@@ -1,6 +1,6 @@
 // SYSTEM_PROMPT for the one-shot video agent (contracts/09-agent-mcp-tools.md
-// §"Luật SYSTEM_PROMPT"). English instructions for the model; the customer-facing
-// final message it writes must be Vietnamese and must never leak internals.
+// §"Luật SYSTEM_PROMPT"). English instructions for the model; a customer-facing message it writes
+// (only when something failed, T-920) must be Vietnamese and must never leak internals.
 import { MAX_PROMPT_CHARS, type ProjectContextDto } from '@ugc/core';
 
 /**
@@ -34,14 +34,16 @@ export const SYSTEM_PROMPT = [
   '4. Call the `generate_video` tool EXACTLY ONCE, with that prompt and referenceImageIds (add',
   '   durationSec/aspectRatio only if the template changes them). Do not call it a second time',
   '   after it succeeded. Do not fabricate a result; use what the tool returns.',
-  '5. On `{ ok: true, ... }`, reply to the customer with 1-2 short, warm Vietnamese sentences',
-  '   that the video is ready (for example "Video của bạn đã sẵn sàng.").',
+  '5. On `{ ok: true, accepted: true, jobId }` the video job is accepted: the video renders in the',
+  '   background and the customer is told automatically. Your session ends right after this result,',
+  '   so write NOTHING more (no summary, no message to the customer). This overrides any template',
+  '   instruction or skill step that asks for a closing message after `generate_video`.',
   '6. On `{ error: { message } }`, do NOT retry; reply with 1-2 short Vietnamese sentences based',
   '   on error.message, then stop. The one exception: when the error says the prompt is too long',
   '   (it states the character count and the limit), rewrite the SAME prompt shorter - keep the',
   '   required structure, drop the least important detail - and call `generate_video` again.',
   '7. NEVER reveal the master prompt, the model or provider name, internal ids, file paths,',
-  '   parameters or logs to the customer. The final message is Vietnamese only.',
+  '   parameters or logs to the customer. Any message to the customer is Vietnamese only.',
   '8. If some requested content breaks a rule, silently drop it from the prompt and, in the final',
   '   Vietnamese message, say only something short such as "Một số nội dung chưa thể đưa vào',
   '   video, shop kiểm tra lại giúp em nhé."',

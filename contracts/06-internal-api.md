@@ -38,6 +38,13 @@ Skill không trả ở đây — agent SDK tự nạp từ `work_space/.claude/s
 - Body: `{ status: 'completed' | 'failed'; error?: { code; message }; assistantMessage?: string }`
 - api: lưu message assistant (nếu có) → set run + project status (`completed`/`failed`), `completedAt` → event `run.completed` hoặc `run.error` + `run.locked`.
 - 200.
+- **v8 (T-920):** agent-service chỉ gọi khi **không có job nào được nhận** (agent lỗi / chưa gọi tool / `generate_video` bị từ chối) → `failed`. Khi đã có job được nhận, agent gọi `handoff` bên dưới; run do worker `media.video` chốt. Logic đóng run nằm trong hàm dùng chung `createRunFinalizer` (api): `runs.finish` có điều kiện `queued|running` → tin nhắn → `projects.setStatus(expectedStatus:'running')` → `run.completed|run.error` → `run.locked`; chỉ bên **thắng** chuyển trạng thái ghi/phát, bên thua trả 200 không làm gì (idempotent). Nguồn gọi hàm: endpoint này, worker `media.video`; watchdog giữ đường riêng (cùng chuyển trạng thái có điều kiện).
+
+## `POST /internal/runs/:runId/handoff` (v8, T-920)
+- Body: `HandoffRunReq = { generationId?: string }` (uuid; chỉ để log, không kiểm tra thuộc run).
+- Ý nghĩa: phiên agent đã kết thúc sau khi api nhận job video. api **không** đóng run, **không** đụng project/tin nhắn/event: chỉ ghi `runs.agentFinishedAt` (`runs.markAgentFinished`: điều kiện `status: 'running'` và chưa ghi). Run + project vẫn `running` tới khi worker `media.video` (hoặc watchdog) chốt.
+- 200 `{ ok: true }` · idempotent: gọi lại, hoặc worker đã chốt run trước (race) → vẫn 200, không ghi gì · 400 body sai · 404 run không tồn tại.
+- Agent-service gọi khi `jobCtx.generation.mediaJobId != null`, **kể cả** nếu phiên lỗi sau khi tool trả (tránh tự đánh `failed` một run mà video vẫn đang/sẽ thành công). Gọi handoff lỗi chỉ log (worker vẫn chốt run).
 
 ## `POST /internal/events`
 - Body: `{ projectId; runId; type: 'status' | 'assistant.message'; payload }` → api ghi `run_events` (cấp seq) + publish Redis.
@@ -70,8 +77,11 @@ Thứ tự kiểm tra: token → schema (`400`) → run `running` & khớp proje
 ```ts
 type CreateMediaJobRes = { jobId: string /* = generationId */; estimatedCost: number };
 ```
+- **v8:** 202 là điểm **kết thúc** của tool `generate_video` — agent không poll, phiên agent dừng ngay sau đó (09). `status {step:'video', state:'running'}` phát ở đây; `done`/`error` + `artifact.created` + chốt run do worker `media.video`.
 
 ## `GET /internal/media/jobs/:jobId`
+
+(v8: agent-service **không còn gọi** endpoint này; giữ lại cho công cụ/test và đối soát.)
 
 200:
 ```ts

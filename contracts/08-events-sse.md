@@ -46,7 +46,9 @@ type RunEventPayloads = {
 | `run.started` | api (submit) |
 | `status` agent/prompt, `assistant.message` | agent-service qua `POST /internal/events` |
 | `status` video, `artifact.created` | api (internal media + media worker) |
-| `run.completed` / `run.error` + `run.locked` | api (`/internal/runs/:id/finish`, watchdog) |
+| `run.completed` / `run.error` + `run.locked` | api: **worker `media.video`** khi generation kết thúc cuối cùng (v8), `/internal/runs/:id/finish` (agent báo lỗi, không có job), watchdog — cùng một hàm chốt run, chỉ bên thắng chuyển trạng thái mới phát |
+
+Thứ tự khi video xong (v8, T-920): `status video done` → `artifact.created` → `run.completed` → `run.locked`; khi lỗi: `status video error` → `run.error` → `run.locked`. Web không phụ thuộc tin nhắn assistant: tin nhắn mặc định nằm trong `messages` (snapshot), không có event `assistant.message`.
 
 ## Ghi & phát
 

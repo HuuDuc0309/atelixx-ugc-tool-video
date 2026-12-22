@@ -76,6 +76,13 @@ describe('MCP tools', () => {
     ).toBe(true);
     expect(GenerateVideoToolOutputSchema.safeParse({ ok: false }).success).toBe(false);
   });
+
+  it('generate_video output: accepted (T-920) parses as the accepted branch, not the legacy one', () => {
+    const parsed = GenerateVideoToolOutputSchema.parse({ ok: true, accepted: true, jobId: 'job-1' });
+    expect(parsed).toEqual({ ok: true, accepted: true, jobId: 'job-1' });
+    expect(GenerateVideoToolOutputSchema.safeParse({ ok: true, accepted: true }).success).toBe(false);
+    expect(GenerateVideoToolOutputSchema.safeParse({ ok: true, accepted: false, jobId: 'j' }).success).toBe(false);
+  });
 });
 
 describe('script sandbox tools (T-918)', () => {

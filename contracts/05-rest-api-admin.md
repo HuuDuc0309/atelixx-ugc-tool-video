@@ -119,6 +119,7 @@ Xử lý (cả hai dạng): tạo project `debug: true` (note có tiền tố `[
 
 ### `GET /api/admin/debug/runs/:runId/stream` — SSE
 - Replay timeline đã lưu rồi stream realtime (`debug:<runId>`). Mỗi frame: `event: debug`, `id: <seq>`. (v6: buffer ghi tối đa 16 MB trước khi cắt kết nối chậm — replay một run có thể ~2 MB.)
+- **v8 (T-920):** server **không tự đóng** stream (chỉ client đóng/ngắt kết nối). Run debug giờ kéo dài tới khi video xong dù agent đã dừng sau vài giây, nên timeline có 2 nguồn ghi: agent-service (tới `agent_finished`) rồi worker `media.video`/watchdog (`media_job_status`…, `run_finished` cuối — xem 09 §Debug events). Màn `/debug` giữ stream mở tới khi `runStatus` terminal **và** có step `run_finished` (+2,5 s yên lặng); panel trạng thái/video vẫn poll `GET /debug/runs/:runId` như cũ. Không đổi route/DTO (`DebugRunStatusDto`, `DebugEventDto` giữ nguyên).
 
 ## Credit (M1 tối giản)
 

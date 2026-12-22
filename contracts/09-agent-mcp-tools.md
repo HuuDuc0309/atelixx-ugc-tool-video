@@ -6,7 +6,10 @@
 2. `POST /internal/runs/:runId/start { agentModel: ctx.agentModel }`.
 3. Gọi Claude Agent SDK `query()` (options bên dưới) với user prompt build từ `ctx`.
 4. Stream message: text của assistant gom lại làm `assistantMessage` (bản cuối). Không đẩy từng token.
-5. `finally`: `POST /internal/runs/:runId/finish` — `completed` nếu đã có generation `succeeded`, ngược lại `failed` + error.
+5. **v8 (T-920):** `generate_video` trả ngay khi api nhận job → hook `PostToolUse` cắt phiên (không lượt model nào nữa). `finally`:
+   - đã có job được nhận (`jobCtx.generation.mediaJobId != null`, kể cả phiên lỗi sau đó) → `POST /internal/runs/:runId/handoff { generationId }`; run + project vẫn `running`, **worker `media.video` chốt run** (project, tin nhắn mặc định, `run.completed|run.error` + `run.locked`);
+   - chưa có job (agent lỗi / không gọi tool / tool bị từ chối) → `POST /internal/runs/:runId/finish` `failed` + error (+ `assistantMessage` agent đã viết, vd lời báo lỗi) như cũ.
+   Phiên agent (và job `agent.run`) kết thúc sau vài giây; không còn giữ tới khi video xong.
 
 ## SDK options (bắt buộc)
 
@@ -27,6 +30,7 @@ query({
     hooks: {                                        // v7 T-918: cổng chặn mọi tool call (deny-by-default)
       PreToolUse: [{ hooks: [toolGate], onFailure: 'block' }],
       PreSkillShellCommand: [{ hooks: [denySkillShell], onFailure: 'block' }],
+      PostToolUse: [{ hooks: [stopAfterVideo], onFailure: 'continue' }],   // v8 T-920: chỉ khi MCP wiring có `stopAfter`
     },
     model: ctx.agentModel,
     maxTurns: ctx.agentConfig.maxTurns,
@@ -42,6 +46,7 @@ query({
 - Không dùng `resume` (mỗi project 1 lượt).
 - **Không có Bash/Write/Edit** (T-918): agent chạy script skill + ghi file nháp qua 2 MCP tool `run_script`/`write_scratch` (mục "Script sandbox"), không qua shell. Lý do không dùng `Bash` + `canUseTool`: Bash đi qua shell (parse chuỗi dễ bị lách), thừa hưởng toàn bộ env của CLI (router key, service token), có tham số thoát (`dangerouslyDisableSandbox`, `run_in_background`); và với `permissionMode: 'dontAsk'` + `allowedTools` thì `canUseTool` không được gọi — SDK khuyến nghị dùng hook `PreToolUse` để chặn mọi tool call.
 - **Cổng PreToolUse (T-918, `src/tool-policy.ts`)**: chỉ cho tool nằm trong `[...tools, ...allowedTools]`; tool `mcp__*` phải đến từ server in-process (`mcp_server.source === 'sdk'` nếu CLI báo); `Read`/`Glob`/`Grep` chỉ được chạm đường dẫn (sau `realpath`, chặn `..`, `~`, symlink thoát) trong `WORK_SPACE_DIR`, scratch của run, và `<CLAUDE_CONFIG_DIR>/projects` (nơi CLI lưu tool result lớn). `onFailure: 'block'`: hook lỗi = chặn. Skill không được chạy lệnh shell nhúng (`PreSkillShellCommand` luôn deny).
+- **Cắt phiên sau `generate_video` (v8, T-920, `src/stop-after-tool.ts`)**: `AgentMcp.stopAfter = { tool: 'mcp__app__generate_video', isAccepted: () => jobCtx.generation.mediaJobId !== null }`. Hook `PostToolUse` (chỉ cho tool đó) trả `{ continue: false, stopReason }` khi `isAccepted()`; lần gọi bị từ chối (`INVALID_PARAMS`…) → `{}` để agent sửa và gọi lại. Cách chọn: `continue:false` là cơ chế chính thức của SDK (`SyncHookJSONOutput.continue/stopReason`), **đã kiểm chứng bằng CLI thật** (`sdk.stop.test.ts`: CLI thật + server Anthropic giả): sau tool result CLI không gọi model lần nữa (0 request có `tool_result`), phát `result` `subtype: success`, `stop_reason: tool_use`, `num_turns` 1; test đối chứng (không gắn hook) → có lượt thứ 2. Không cần abort controller; nếu sau này SDK đổi hành vi thì fallback là `abortController.abort()` trong hook + coi `AbortError` sau tool accepted là bình thường. `onFailure: 'continue'` (hook lỗi không được chặn tool/phiên). `RunAgentResult.stoppedAfterTool` báo phiên bị cắt bởi hook. Timeout cứng cả phiên `AGENT_QUERY_TIMEOUT_MS` = 10' (không còn gồm thời gian chờ video).
 - Tên option phải đối chiếu lại với version SDK cài thực tế (T-020 ghi vào `source/apps/agent-service/SDK_NOTES.md`). Nếu SDK đổi tên → sửa wrapper, **không** đổi hành vi.
 
 ## Debug events (v5 T-911, mở rộng v6 T-913)
@@ -57,12 +62,14 @@ Khi `ctx.project.debug === true` (lượt chạy thử admin), agent-service ph�
 | `tool_call` | SDK stream (`tool_use` của `Read`/`Glob`/`Grep`/`Skill`/MCP, gồm `mcp__app__run_script` / `mcp__app__write_scratch` từ T-918) | tên tool | args JSON đầy đủ | — |
 | `tool_result` | SDK stream (user block `tool_result`) | tên tool (tra theo `tool_use_id`) | — | nội dung đã flatten thành text (block `text` nối bằng `\n`, ảnh → `[image]`) |
 | `file` | SDK stream (`Read`/`Glob`/`Grep`/`Skill`) | path / skill | — | `{"tool": ...}` (trùng thông tin `tool_call`, UI v6 bỏ qua) |
-| `step` | worker / MCP tools | `run_started`, `query`, `media_job_created`, `media_job_status`, `run_finished`, `debug_truncated`… | — | JSON chi tiết |
+| `step` | worker / MCP tools | `run_started`, `query`, `media_job_created`, `media_job_status`, `agent_finished` (v8), `run_finished`, `debug_truncated`… | — | JSON chi tiết |
 | `usage` (v6) | SDK `result` (cả thành công lẫn lỗi) | `result` | — | JSON `DebugUsageInfo`: `subtype, isError, numTurns, durationMs, durationApiMs, totalCostUsd, stopReason, tokens{input,output,cacheRead,cacheCreation}, modelUsage{model→{inputTokens,outputTokens,cacheReadInputTokens,cacheCreationInputTokens,costUSD}}` |
 | `error` | SDK result lỗi / query ném lỗi / run lỗi | nơi lỗi | — | JSON/text lỗi |
 
 - **Ghép cặp (v6):** payload thêm `toolUseId` (id `tool_use` của SDK). `tool_call` và `tool_result` cùng `toolUseId` → UI gộp thành 1 khối. Payload thêm `isError` (mặc định `false`): `tool_result` lỗi = `is_error` của SDK **hoặc** (tool MCP `mcp__*`) output là JSON có `error` mà không có `ok:true` (tool `app` không bao giờ throw). Event v5 không có 2 field này → đọc là `null`/`false`; UI ghép FIFO theo `name`.
-- **Nguồn duy nhất cho tool_call/tool_result (v6):** SDK stream. Handler MCP **không** phát lại `tool_call`/`tool_result` (tránh trùng, không có id); chỉ phát `step`: `media_job_created {jobId, estimatedCost, stub}`, `media_job_status {jobId, status, stub, error?, durationSec?}` (**mỗi lần đổi trạng thái**, không phải mỗi lần poll), `get_project_context_failed`.
+- **Nguồn duy nhất cho tool_call/tool_result (v6):** SDK stream. Handler MCP **không** phát lại `tool_call`/`tool_result` (tránh trùng, không có id); chỉ phát `step`: `media_job_created {jobId, estimatedCost, stub}` + `media_job_status {jobId, status:'queued', stub}` ngay khi api nhận job, `get_project_context_failed`.
+- **Phân chia nguồn event sau v8 (T-920):** agent-service phát tới lúc phiên kết thúc: `run_started` … `media_job_created`, `media_job_status queued`, `usage`, rồi **`agent_finished {status:'handoff', generationId, stoppedAfterTool, error}`** (khi đã nhận job) **hoặc** `run_finished {status:'failed', error, generation}` (không có job → agent tự đóng run). Phần còn lại do **worker `media.video` (api)** ghi cùng collection `debug_events`/channel `debug:<runId>`: `media_job_status {jobId, status:'running'|'queued'(retry:true)|'succeeded'|'failed', stub, attempt?, durationSec?, actualCost?, providerCost?, error?}` mỗi lần đổi trạng thái và **`run_finished {status:'completed'|'failed', error, generation:{id,status}, source:'media_worker', closedByWorker}`** là event **cuối cùng** của run (watchdog ghi `source:'watchdog'` khi đóng run treo). Seq chung theo run, nên thứ tự là thứ tự ghi; worker có thể xen trước `agent_finished` khi video xong rất nhanh (stub).
+- **Console admin biết dừng (v8):** không đóng stream khi agent xong (`agent_finished` chỉ là "chờ video"). Đóng khi `runStatus` terminal **và** đã thấy step `run_finished`, sau 2,5 s yên lặng (để event cuối của agent kịp tới).
 - **Thứ tự:** agent-service gửi event **tuần tự** (hàng đợi trong emitter, mỗi event chờ event trước xong) nên `seq` khớp thứ tự thật.
 - **Trần kích thước (v6):** `DEBUG_FIELD_MAX_CHARS = 65 536` ký tự / field (`input`, `output`); `DEBUG_RUN_MAX_CHARS = 2 000 000` tổng ký tự / run; `DEBUG_RUN_MAX_EVENTS = 1 500` event / run. Field vượt trần bị cắt và **kết thúc bằng `…[truncated]`** (`DEBUG_TRUNCATED_MARK`, độ dài sau cắt ≤ trần). Hết ngân sách run: event thường bị bỏ, **một** step `debug_truncated` báo "log dừng có chủ đích"; `usage`, `error`, `session`, `run_started`, `run_finished` vẫn được gửi (field cắt còn ≤ 2 000 ký tự, tối đa +50 event sau trần). Api validate từng field (zod `max(DEBUG_FIELD_MAX_CHARS)`); trần tổng do agent-service giữ. `GET .../events` trả tối đa `DEBUG_RUN_MAX_EVENTS + 100` event.
 - **Thinking:** mặc định **không đổi option SDK** — thinking chỉ hiện khi model/router tự phát block `thinking`. Muốn ép hiện (chỉ lượt debug): đặt env agent-service `AGENT_DEBUG_THINKING=on` (adaptive, `display: 'summarized'`) hoặc `=<số token>` (enabled + budget); tắt mặc định vì model/router không hỗ trợ có thể từ chối tham số. Run thật của khách **không bao giờ** nhận option này và không phát event debug.
@@ -109,9 +116,9 @@ Quy tắc:
 - Hành vi:
   1. `POST /internal/events` `status {step:'prompt', state:'done'}`.
   2. `POST /internal/media/jobs` → lỗi HTTP → trả ngay `{ error }`.
-  3. Poll `GET /internal/media/jobs/:jobId` mỗi `MEDIA_POLL_INTERVAL_MS`, tối đa `MEDIA_JOB_TIMEOUT_MS`.
-  4. `succeeded` → trả `{ ok: true, videoUrl, durationSec }`; `failed` → `{ error }`; quá thời gian → `{ error: { code: 'TIMEOUT' } }`.
-- Output luôn là JSON text; tool **không throw**.
+  3. (v8: bỏ bước poll `GET /internal/media/jobs/:jobId`; xem bước 4.)
+  4. (v8) Trả `{ ok: true, accepted: true, jobId }` ngay khi api nhận job (đã kiểm tra, giữ credit, enqueue); `jobCtx.generation = { mediaJobId: jobId, status: 'queued' }`. **Không poll**, không chờ video.
+- Output luôn là JSON text; tool **không throw**. `GenerateVideoToolOutput` = `{ ok:true, accepted:true, jobId }` | `{ ok:true, videoUrl, durationSec }` (nhánh cũ pre-v8, **giữ lại** cho fake/test cũ — tool thật không còn trả) | `{ error }`. Video hoàn tất/thất bại → worker `media.video` xử lý và chốt run, agent không biết kết quả.
 - Gọi lần 2 trong cùng run → api trả `409 GENERATION_EXISTS` → tool trả lỗi.
 - **Ngoại lệ v7:** nếu `POST /internal/media/jobs` trả `INVALID_PARAMS` (vd prompt vượt giới hạn model — message nêu số ký tự hiện tại và giới hạn; id ảnh sai) thì chưa tạo job/chưa trừ credit → tool cho agent sửa và gọi lại, tối đa `MAX_INVALID_PARAMS_ATTEMPTS = 3` lần gọi trong 1 run; lỗi khác (402, 429, provider…) vẫn không gọi lại. `status prompt/done` chỉ phát ở lần đầu.
 
@@ -138,7 +145,7 @@ Quy tắc:
 3. Viết **đúng 1** master prompt theo ngôn ngữ/cấu trúc template yêu cầu; không vượt giới hạn "Giới hạn" trong user prompt (trần `MAX_PROMPT_CHARS`). Prompt là **một chuỗi**: phần "Negative prompt:" (nếu template yêu cầu) nối vào cùng chuỗi, không có tham số phủ định riêng.
 4. Chọn ảnh tham chiếu phù hợp từ danh sách ảnh khách **và ảnh cố định `fixed:<key>`** (theo role), dùng đúng id, mỗi id một lần, đúng thứ tự "Image N" trong prompt.
 5. Gọi `generate_video` **đúng 1 lần**. Không bịa kết quả.
-6. Kết thúc bằng 1–2 câu tiếng Việt cho khách (vd "Video của bạn đã sẵn sàng."). Không lộ prompt, tên model, đường dẫn file.
-7. Nếu tool trả lỗi: thông báo ngắn gọn bằng tiếng Việt theo `error.message` rồi dừng. Ngoại lệ: lỗi "prompt quá dài" → rút gọn prompt dưới giới hạn và gọi lại.
+6. (v8) Khi tool trả `{ ok: true, accepted: true, jobId }`: **không viết thêm gì** (phiên bị cắt ngay sau đó; tin nhắn cho khách do worker video lưu). Quy tắc này **ghi đè** mọi chỉ dẫn template/skill kiểu "sau generate_video hãy trả lời khách 1–2 câu". Không lộ prompt, tên model, đường dẫn file.
+7. Nếu tool trả lỗi: thông báo ngắn gọn bằng tiếng Việt theo `error.message` rồi dừng (run `failed`, agent gọi `finish`). Ngoại lệ: lỗi "prompt quá dài" → rút gọn prompt dưới giới hạn và gọi lại.
 8. Trước khi viết prompt, gọi `POST /internal/events status {step:'prompt', state:'running'}` — **do code wrapper làm** khi bắt đầu query, không phải model.
 9. (v7, T-918) Skill có thể bảo chạy `python3 scripts/<tên>.py ...` hoặc lưu file nháp: agent **không có shell** — dùng `run_script` (script `"<skill>/scripts/<tên>.py"`, args là mảng argv không quote) và `write_scratch` (tên file trần, vd `script_v1.md`). Lệnh/đường dẫn/ghi file khác bị từ chối. Quy tắc 4–6 (generate_video, báo lỗi, không retry) chỉ áp dụng cho `generate_video`; không bao giờ lộ output script/tên file/đường dẫn cho khách.

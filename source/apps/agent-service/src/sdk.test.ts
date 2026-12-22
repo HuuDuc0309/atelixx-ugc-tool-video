@@ -140,6 +140,46 @@ describe('runAgent', () => {
     });
   });
 
+  it('registers a PostToolUse stop hook only when the MCP wiring asks for it, and reports the stop (T-920)', async () => {
+    const plain = makeQuery([{ type: 'result', subtype: 'success', result: 'ok' }]);
+    await runAgent({ ...base, queryImpl: plain.impl });
+    expect((plain.calls[0] as { options: Record<string, any> }).options.hooks.PostToolUse).toBeUndefined();
+
+    let accepted = false;
+    const { impl, calls } = makeQuery([{ type: 'result', subtype: 'success', result: '' }]);
+    const res = await runAgent({
+      ...base,
+      mcp: { mcpServers: {}, allowedTools: ['mcp__app__generate_video'], stopAfter: { tool: 'mcp__app__generate_video', isAccepted: () => accepted } },
+      queryImpl: impl,
+    });
+    expect(res.stoppedAfterTool).toBeUndefined(); // nothing fired the hook
+    const matcher = (calls[0] as { options: Record<string, any> }).options.hooks.PostToolUse[0];
+    expect(matcher.onFailure).toBe('continue'); // a broken stop hook must never block the tool/session
+    const ctxArg = { signal: new AbortController().signal };
+    const fire = () => matcher.hooks[0]({ hook_event_name: 'PostToolUse', tool_name: 'mcp__app__generate_video', tool_input: {}, tool_response: {}, tool_use_id: 't' }, 't', ctxArg);
+    expect(await fire()).toEqual({}); // not accepted yet → keep going
+    accepted = true;
+    expect(await fire()).toMatchObject({ continue: false, stopReason: expect.any(String) });
+  });
+
+  it('reports stoppedAfterTool when the stop hook fired during the query', async () => {
+    let accepted = false;
+    const impl: AgentQuery = (params) =>
+      (async function* () {
+        const hook = (params.options as Record<string, any>).hooks.PostToolUse[0].hooks[0];
+        yield { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'a', name: 'mcp__app__generate_video', input: {} }] } };
+        accepted = true;
+        await hook({ hook_event_name: 'PostToolUse', tool_name: 'mcp__app__generate_video', tool_input: {}, tool_response: {}, tool_use_id: 'a' }, 'a', { signal: new AbortController().signal });
+        yield { type: 'result', subtype: 'success', result: '' };
+      })();
+    const res = await runAgent({
+      ...base,
+      mcp: { mcpServers: {}, allowedTools: [], stopAfter: { tool: 'mcp__app__generate_video', isAccepted: () => accepted } },
+      queryImpl: impl,
+    });
+    expect(res).toEqual({ assistantMessage: '', agentModel: 'chang-chanh', stoppedAfterTool: true });
+  });
+
   it('passes the CLI an environment without service credentials (T-918)', async () => {
     const saved = { ...process.env };
     Object.assign(process.env, {

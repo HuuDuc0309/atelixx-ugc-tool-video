@@ -15,6 +15,7 @@ import { Chip } from '@/components/ui/chip';
 import { StatusView } from '@/components/ui/status-view';
 import { AgentConsole } from '@/components/admin/debug/agent-console';
 import { emptyDebugInput, type DebugInput } from '@/components/admin/debug/debug-input';
+import { hasRunFinished } from '@/components/admin/debug/group-events';
 import { RunDialog } from '@/components/admin/debug/run-dialog';
 import { TemplatePicker, TemplatePickerSkeleton } from '@/components/admin/debug/template-picker';
 
@@ -26,6 +27,8 @@ type ActiveRun = {
 };
 
 const RUN_POLL_MS = 2500;
+/** Quiet time after the final `run_finished` before the live stream is closed (T-920). */
+const STREAM_GRACE_MS = 2500;
 const TERMINAL: ReadonlySet<DebugRunStatusDto['runStatus']> = new Set(['completed', 'failed']);
 
 function inputSummary(template: Template, input: DebugInput): string {
@@ -160,10 +163,15 @@ export function DebugConsole() {
     };
   }, [run]);
 
-  // Once the run is over and the agent reported run_finished, the live stream is not needed.
+  // T-920: the agent session ends right after the video job is accepted, long before the video is
+  // done, so the stream must NOT close on the agent finishing. It stays open until the run is
+  // terminal AND the final `run_finished` step arrived (written by the media worker / watchdog, or by
+  // the agent when no job was accepted). A short quiet period lets the agent's last events
+  // (usage, agent_finished) land when the video finished faster than the agent wrapped up.
   useEffect(() => {
-    if (!status || !TERMINAL.has(status.runStatus)) return;
-    if (events.some((e) => e.kind === 'step' && e.name === 'run_finished')) closeStream();
+    if (!status || !TERMINAL.has(status.runStatus) || !hasRunFinished(events)) return;
+    const timer = setTimeout(closeStream, STREAM_GRACE_MS);
+    return () => clearTimeout(timer);
   }, [status, events, closeStream]);
 
   function resetConsole() {

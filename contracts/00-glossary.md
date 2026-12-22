@@ -43,8 +43,9 @@ export const StatusState      = ['running', 'done', 'error'] as const;
 | `MAX_IMAGE_BYTES` | 10 MB | mỗi ảnh upload |
 | `ALLOWED_IMAGE_MIME` | `image/jpeg`, `image/png`, `image/webp` | |
 | `MAX_NOTE_CHARS` | 1000 | ghi chú khách gõ thêm |
-| `MEDIA_POLL_INTERVAL_MS` | 2000 | tool poll job |
-| `MEDIA_JOB_TIMEOUT_MS` | 900000 (15') | tool ngừng chờ |
+| `MEDIA_POLL_INTERVAL_MS` | 2000 | (v8) agent không poll nữa; giữ làm hằng cho công cụ/script chờ job |
+| `MEDIA_JOB_TIMEOUT_MS` | 900000 (15') | (v8) như trên; không còn trần của phiên agent |
+| `RUN_COMPLETED_MESSAGE` | `Video của bạn đã sẵn sàng.` | v8: tin nhắn assistant mặc định worker `media.video` lưu khi chốt run thành công |
 | `SSE_HEARTBEAT_MS` | 15000 | |
 | `AGENT_MAX_TURNS` | 20 | |
 

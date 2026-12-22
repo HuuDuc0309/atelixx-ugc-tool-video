@@ -1,7 +1,9 @@
 // In-process MCP server `app` for one agent run (contracts/09-agent-mcp-tools.md §"MCP tools").
 // Two tools only:
 //   get_project_context — re-read the run context (optional for the model).
-//   generate_video      — create ONE media job and poll it to completion; never throws.
+//   generate_video      — create ONE media job and return as soon as the api accepted it (T-920);
+//                         the agent session is then stopped (sdk.ts PostToolUse hook) and the api's
+//                         media worker closes the run. Never throws.
 // Both return JSON text; errors come back as `{ error: { code, message } }` so the agent can
 // relay a Vietnamese message instead of the run crashing.
 import {
@@ -10,8 +12,6 @@ import {
   GenerateVideoToolOutputSchema,
   GetProjectContextInputShape,
   MCP_SERVER_NAME,
-  MEDIA_JOB_TIMEOUT_MS,
-  MEDIA_POLL_INTERVAL_MS,
   RunScriptInputShape,
   TOOL_GENERATE_VIDEO,
   TOOL_GET_PROJECT_CONTEXT,
@@ -52,8 +52,11 @@ export const SCRIPT_ALLOWED_TOOLS = [RUN_SCRIPT_TOOL, WRITE_SCRATCH_TOOL] as con
 /** generate_video calls allowed in one run while the api keeps answering INVALID_PARAMS (T-917). */
 export const MAX_INVALID_PARAMS_ATTEMPTS = 3;
 
-/** Per-call wall clock for the server; covers the full poll loop plus a margin (SDK_NOTES). */
-const SERVER_TOOL_TIMEOUT_MS = MEDIA_JOB_TIMEOUT_MS + 120_000;
+/**
+ * Per-call wall clock for the server (SDK_NOTES). T-920: no tool waits for a video any more (the
+ * slowest is `generate_video` = one internal HTTP call, 30 s timeout), so a short ceiling is plenty.
+ */
+const SERVER_TOOL_TIMEOUT_MS = 120_000;
 
 export type CreateAppMcpServerParams = {
   client: InternalClient;
@@ -65,19 +68,9 @@ export type CreateAppMcpServerParams = {
   sandbox?: ScriptSandbox;
   /** T-911: stub video for this run (from ctx.project.stub; only a debug project can set it). */
   stub?: boolean;
-  /** Poll cadence (default MEDIA_POLL_INTERVAL_MS). Test seam. */
-  pollIntervalMs?: number;
-  /** Max time to wait for a media job (default MEDIA_JOB_TIMEOUT_MS). Test seam. */
-  jobTimeoutMs?: number;
-  /** Injected sleep for tests. */
-  sleep?: (ms: number) => Promise<void>;
-  /** Injected clock for tests (used for the timeout budget). */
-  now?: () => number;
 };
 
 export type AppMcpServer = ReturnType<typeof createSdkMcpServer>;
-
-const defaultSleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** SDK tool result carrying JSON text (never throws). */
 function textResult(value: unknown): { content: [{ type: 'text'; text: string }] } {
@@ -102,8 +95,8 @@ function toToolError(err: unknown): ToolError {
 
 /**
  * Build the two `app` tool definitions bound to one run (exported for tests). `jobCtx` is a
- * closure — the model never supplies projectId/runId. `generate_video` records the media job
- * on `jobCtx.generation` so the worker can resolve the final run status.
+ * closure — the model never supplies projectId/runId. `generate_video` records the accepted media
+ * job on `jobCtx.generation` so the worker can hand the run off (and the stop hook can fire).
  */
 export function createAppTools(params: CreateAppMcpServerParams): {
   getProjectContext: SdkMcpToolDefinition<typeof GetProjectContextInputShape>;
@@ -114,10 +107,6 @@ export function createAppTools(params: CreateAppMcpServerParams): {
   const { client, jobCtx, logger } = params;
   /** T-911: this debug run asked for a stub video (fake provider, no credit). */
   const stub = params.stub === true;
-  const pollIntervalMs = params.pollIntervalMs ?? MEDIA_POLL_INTERVAL_MS;
-  const jobTimeoutMs = params.jobTimeoutMs ?? MEDIA_JOB_TIMEOUT_MS;
-  const sleep = params.sleep ?? defaultSleep;
-  const now = params.now ?? Date.now;
   const log = logger.child({ projectId: jobCtx.projectId, runId: jobCtx.runId });
 
   /**
@@ -150,7 +139,7 @@ export function createAppTools(params: CreateAppMcpServerParams): {
 
   const generateVideo = tool(
     TOOL_GENERATE_VIDEO,
-    'Create the video for this project from ONE English master prompt and the chosen reference image ids. Call this exactly once. Returns { ok, videoUrl, durationSec } or { error }.',
+    'Create the video for this project from ONE English master prompt and the chosen reference image ids. Call this exactly once. Returns { ok: true, accepted: true, jobId } as soon as the video job is accepted (the video renders afterwards; the session ends right after this result, so write nothing more) or { error }.',
     GenerateVideoToolInputShape,
     async (input: GenerateVideoToolInput) => {
       // T-913: tool_use / tool_result come from the SDK stream (paired by tool_use id); this
@@ -210,6 +199,7 @@ export function createAppTools(params: CreateAppMcpServerParams): {
       jobCtx.generation.mediaJobId = jobId;
       delete jobCtx.generation.error;
       params.debug?.step('media_job_created', { jobId, estimatedCost: res.estimatedCost, stub });
+      params.debug?.step('media_job_status', { jobId, status: 'queued', stub });
     } catch (err) {
       const error = toToolError(err);
       jobCtx.generation.error = { code: error.code, message: error.message };
@@ -221,56 +211,10 @@ export function createAppTools(params: CreateAppMcpServerParams): {
       return { error };
     }
 
-    // 3. Poll until terminal or the timeout budget runs out.
-    const deadline = now() + jobTimeoutMs;
-    let lastReportedStatus: string | null = null;
-    for (;;) {
-      let job;
-      try {
-        job = await client.getMediaJob(jobId);
-      } catch (err) {
-        const error = toToolError(err);
-        jobCtx.generation.error = { code: error.code, message: error.message };
-        log.warn({ err, jobId }, 'getMediaJob failed');
-        return { error };
-      }
-
-      jobCtx.generation.status = job.status;
-      // One step per status change (not per poll): a 15 min job would otherwise log ~450 steps.
-      if (job.status !== lastReportedStatus) {
-        lastReportedStatus = job.status;
-        params.debug?.step('media_job_status', {
-          jobId,
-          status: job.status,
-          stub,
-          ...(job.status === 'failed' && job.error ? { error: job.error } : {}),
-          ...(job.status === 'succeeded' ? { durationSec: job.result?.durationSec ?? null } : {}),
-        });
-      }
-      if (job.status === 'succeeded') {
-        const videoUrl = job.result?.videoUrl ?? '';
-        return { ok: true, videoUrl, durationSec: job.result?.durationSec ?? null };
-      }
-      if (job.status === 'failed') {
-        const error: ToolError = job.error
-          ? {
-              code: job.error.code,
-              message: job.error.message || DEFAULT_ERROR_MESSAGES[job.error.code],
-              ...(job.error.retryAfterSec !== undefined ? { retryAfterSec: job.error.retryAfterSec } : {}),
-            }
-          : { code: 'PROVIDER_ERROR', message: DEFAULT_ERROR_MESSAGES.PROVIDER_ERROR };
-        jobCtx.generation.error = { code: error.code, message: error.message };
-        return { error };
-      }
-
-      if (now() + pollIntervalMs > deadline) {
-        const error: ToolError = { code: 'TIMEOUT', message: DEFAULT_ERROR_MESSAGES.TIMEOUT };
-        jobCtx.generation.error = { code: error.code, message: error.message };
-        log.warn({ jobId }, 'media job timed out');
-        return { error };
-      }
-      await sleep(pollIntervalMs);
-    }
+    // 3. The api accepted the job (validated, credit reserved, enqueued). Do NOT wait for the video:
+    //    the media worker renders it and closes the run; the PostToolUse hook ends this session.
+    jobCtx.generation.status = 'queued';
+    return { ok: true, accepted: true, jobId };
   }
 
   const runScript = params.sandbox ? createRunScriptTool(params.sandbox) : undefined;
@@ -342,5 +286,7 @@ export function createAppMcp(params: CreateAppMcpServerParams): AgentMcp {
   return {
     mcpServers: { [MCP_SERVER_NAME]: createAppMcpServer(params) },
     allowedTools: [...APP_ALLOWED_TOOLS, ...(params.sandbox ? SCRIPT_ALLOWED_TOOLS : [])],
+    // T-920: the session ends as soon as `generate_video` has accepted the job (set by the tool only).
+    stopAfter: { tool: GENERATE_VIDEO_TOOL, isAccepted: () => params.jobCtx.generation.mediaJobId !== null },
   };
 }

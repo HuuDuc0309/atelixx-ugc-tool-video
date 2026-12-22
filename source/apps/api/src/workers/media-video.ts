@@ -11,7 +11,10 @@ import {
   ProjectSchema,
   parseFixedReferenceId,
   QUEUE_MEDIA_VIDEO,
+  RUN_COMPLETED_MESSAGE,
   RunEventSchema,
+  debugEventsChannel,
+  debugJson,
   statusPayload,
   type ErrorInfo,
   type Generation,
@@ -19,7 +22,7 @@ import {
   type ProviderCost,
   type RunEvent,
 } from '@ugc/core';
-import { toRunEvent, type GenerationsRepo, type Repositories } from '@ugc/db';
+import { toDebugEvent, toRunEvent, type GenerationsRepo, type Repositories } from '@ugc/db';
 import {
   FakeVideoProvider,
   getVideoProvider,
@@ -36,10 +39,47 @@ import {
 import { keys, type ApiEnv, type Storage } from '@ugc/shared';
 import { UnrecoverableError, Worker, type ConnectionOptions } from 'bullmq';
 import type { CreditService } from '../services/credit.js';
+import type { RunFinalizer } from '../services/runs.js';
 
 export interface EventPublisher {
   /** Publish an already persisted envelope; do not insert it again. */
   publish(runId: string, event: RunEvent): Promise<void>;
+}
+
+/** One admin-debug timeline `step` written by the media worker (T-920). */
+export type DebugStepInput = { projectId: string; runId: string; name: string; output: unknown };
+
+/** Writes a debug step (never throws). Only called for a debug project's generation. */
+export type DebugStepWriter = (step: DebugStepInput) => Promise<void>;
+
+/**
+ * T-920: the media worker owns the tail of a run, so it writes its part of the admin debug timeline
+ * (`media_job_status`, final `run_finished`) itself — same collection, same per-run seq and same
+ * Redis channel (`debug:<runId>`) as agent-service's `/internal/events` debug path.
+ */
+export function createDebugStepWriter(deps: {
+  repos: Pick<Repositories, 'debugEvents'>;
+  publish: (channel: string, payload: unknown) => Promise<unknown>;
+  logger: { warn(fields: Record<string, unknown>, message: string): void };
+}): DebugStepWriter {
+  return async ({ projectId, runId, name, output }) => {
+    try {
+      const doc = await deps.repos.debugEvents.insert({
+        projectId,
+        runId,
+        kind: 'step',
+        name,
+        input: null,
+        output: debugJson(output),
+        toolUseId: null,
+        isError: false,
+        at: new Date().toISOString(),
+      });
+      await deps.publish(debugEventsChannel(runId), toDebugEvent(doc));
+    } catch (err) {
+      deps.logger.warn({ projectId, runId, name, err }, 'media debug step failed (continuing)');
+    }
+  };
 }
 
 /** Cached stub provider per provider id (process-wide; tests inject their own). */
@@ -117,6 +157,15 @@ export type Deps = {
   /** env CREDIT_PER_USD: credit per USD when the provider reports its real cost. Default 1000. */
   creditPerUsd?: number;
   publisher: EventPublisher;
+  /**
+   * T-920: closes the run (run + project + assistant message + `run.completed|run.error` +
+   * `run.locked`) when the generation reaches its FINAL state, because `generate_video` no longer
+   * waits for the video. Idempotent (the run may already be closed by the watchdog/agent). Absent =
+   * the worker leaves the run alone (unit tests that only exercise the generation).
+   */
+  finalizeRun?: RunFinalizer;
+  /** T-920: admin debug timeline writer; used only when the generation's project is a debug project. */
+  debugStep?: DebugStepWriter;
   logger: {
     error(fields: Record<string, unknown>, message: string): void;
     warn(fields: Record<string, unknown>, message: string): void;
@@ -147,11 +196,19 @@ export async function runMediaVideoJob(job: MediaVideoJob, deps: Deps): Promise<
   // payload alone), so a stale/forged queue message cannot turn a paid run into a free one.
   // (a document written before T-911 has no `stub` field → not a stub)
   const stub = generation.stub === true;
+  // T-920: the debug timeline is only written for an admin debug project (known once it is loaded).
+  let debugProject = false;
+  const note = async (name: string, output: unknown): Promise<void> => {
+    if (!debugProject || !deps.debugStep) return;
+    await deps.debugStep({ projectId: generation.projectId, runId: generation.runId, name, output });
+  };
 
   try {
     if (attemptsMade >= attempts) throw new ProviderError('Attempt budget exhausted', 'PROVIDER_ERROR', false);
     const project = ProjectSchema.parse(await deps.repos.projects.get(generation.projectId));
     accountId = project.creditAccountId;
+    debugProject = project.debug === true;
+    await note('media_job_status', { jobId: generationId, status: 'running', stub, attempt: attemptsMade + 1 });
     const input = GenerateVideoToolInputSchema.parse({
       prompt: generation.masterPrompt,
       referenceImageIds: generation.referenceImageIds,
@@ -233,21 +290,31 @@ export async function runMediaVideoJob(job: MediaVideoJob, deps: Deps): Promise<
     deps.logger.warn({ ...context, err, attemptsMade }, 'Media generation attempt failed');
     if (isProviderError(err) && err.retryable && attemptsMade + 1 < attempts) {
       // A watchdog may have won while the provider was running; never resurrect it.
-      if (await deps.repos.generations.requeue(generation)) throw err;
+      if (await deps.repos.generations.requeue(generation)) {
+        await note('media_job_status', {
+          jobId: generationId, status: 'queued', stub, retry: true, error: { code: err.code, message: err.message },
+        });
+        throw err;
+      }
       return;
     }
     const code = isProviderError(err) ? err.code : 'INTERNAL';
     const error: ErrorInfo = { code, message: DEFAULT_ERROR_MESSAGES[code] };
     const failed = await deps.repos.generations.markFailed(generationId, error);
     if (!failed) return;
+    await note('media_job_status', { jobId: generationId, status: 'failed', stub, error });
+    let settlementError: unknown = null;
     try {
       if (!stub) await deps.credit.refund(generation.estimatedCost, { accountId, runId: generation.runId, generationId });
       await emit(deps, generation, { type: 'status', payload: statusPayload('video', 'error', error.message) });
-    } catch (settlementError) {
-      deps.logger.error({ ...context, err: settlementError }, 'Failed generation needs settlement/event reconciliation');
-      throw new UnrecoverableError('Media failure settlement failed');
+    } catch (settlementFailure) {
+      settlementError = settlementFailure;
+      deps.logger.error({ ...context, err: settlementFailure }, 'Failed generation needs settlement/event reconciliation');
     }
-    throw new UnrecoverableError(error.message);
+    // T-920: the generation is final → this worker closes the run (also when the refund/event failed:
+    // the customer must not wait for the watchdog).
+    await closeRun(deps, generation, { status: 'failed', error, assistantMessage: error.message }, note, context);
+    throw new UnrecoverableError(settlementError ? 'Media failure settlement failed' : error.message);
   }
 
   // Deliberately outside the provider catch: persistence/credit/event failures MUST NOT
@@ -259,6 +326,9 @@ export async function runMediaVideoJob(job: MediaVideoJob, deps: Deps): Promise<
     providerCost,
   });
   if (!succeeded) return;
+  await note('media_job_status', {
+    jobId: generationId, status: 'succeeded', stub, durationSec: output.durationSec, actualCost, providerCost,
+  });
   if (actualCost > generation.estimatedCost) {
     // The video is delivered regardless. credit.deduct never charges beyond the reservation
     // (balance must not go negative), so the overrun is absorbed; actualCost/providerCost are
@@ -268,6 +338,7 @@ export async function runMediaVideoJob(job: MediaVideoJob, deps: Deps): Promise<
       'Generation cost exceeds reservation; charging the reserved amount only',
     );
   }
+  let settlementError: unknown = null;
   try {
     // T-911: a stub generation moves no credit at all (no reserve, no deduct, no refund).
     if (!stub) {
@@ -279,9 +350,48 @@ export async function runMediaVideoJob(job: MediaVideoJob, deps: Deps): Promise<
       payload: { generationId, videoUrl: ApiPaths.projectVideo(generation.projectId), durationSec: output.durationSec },
     });
   } catch (err) {
+    settlementError = err;
     deps.logger.error({ ...context, err }, 'Succeeded generation needs settlement/event reconciliation');
-    throw new UnrecoverableError('Media success settlement failed');
   }
+  // T-920: the generation is final → this worker closes the run (status video done → artifact.created
+  // → run.completed → run.locked). The video exists, so the run is closed `completed` even when a
+  // credit/event step above failed (that is logged for reconciliation).
+  await closeRun(deps, generation, { status: 'completed', assistantMessage: RUN_COMPLETED_MESSAGE }, note, context);
+  if (settlementError) throw new UnrecoverableError('Media success settlement failed');
+}
+
+/**
+ * T-920: close the run through the shared finalizer, then write the last debug step (`run_finished`,
+ * the step the admin console waits for). Never throws: a failure here is logged and the watchdog
+ * reconciles a run that stays `running`.
+ */
+async function closeRun(
+  deps: Deps,
+  generation: Generation,
+  outcome: { status: 'completed' | 'failed'; error?: ErrorInfo; assistantMessage: string },
+  note: (name: string, output: unknown) => Promise<void>,
+  context: Record<string, unknown>,
+): Promise<void> {
+  if (!deps.finalizeRun) return;
+  let closedByWorker: boolean | null = null;
+  try {
+    ({ closed: closedByWorker } = await deps.finalizeRun({
+      runId: generation.runId,
+      status: outcome.status,
+      error: outcome.error ?? null,
+      assistantMessage: outcome.assistantMessage,
+    }));
+  } catch (err) {
+    deps.logger.error({ ...context, err }, 'Generation is final but the run could not be closed; watchdog will reconcile');
+  }
+  await note('run_finished', {
+    status: outcome.status,
+    error: outcome.error ?? null,
+    generation: { id: generation._id, status: outcome.status === 'completed' ? 'succeeded' : 'failed' },
+    source: 'media_worker',
+    // false = the run was already closed (watchdog/agent) so nothing was emitted; null = closing failed.
+    closedByWorker,
+  });
 }
 
 type MediaEvent = Pick<RunEvent<'status'>, 'type' | 'payload'> | Pick<RunEvent<'artifact.created'>, 'type' | 'payload'>;

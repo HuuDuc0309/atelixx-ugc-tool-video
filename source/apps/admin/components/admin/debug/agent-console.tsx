@@ -258,6 +258,18 @@ function StepBlock({ block }: { block: Extract<ConsoleBlock, { type: 'step' }> }
           <Chip tone={data.status === 'completed' ? 'success' : 'danger'} className="ml-2">
             {data.status === 'completed' ? 'Hoàn tất' : String(data.status ?? '—')}
           </Chip>
+          {data.source === 'watchdog' && <span className="text-muted"> · quá thời gian chờ (watchdog)</span>}
+        </>
+      );
+      break;
+    case 'agent_finished':
+      label = (
+        <>
+          Agent xong
+          <Chip tone={data.error ? 'danger' : 'primary'} className="ml-2">
+            {data.error ? 'Lỗi sau khi nhận job' : 'Chờ video'}
+          </Chip>
+          <span className="text-muted"> · job đã bàn giao cho worker video</span>
         </>
       );
       break;

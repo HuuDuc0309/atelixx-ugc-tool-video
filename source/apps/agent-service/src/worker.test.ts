@@ -1,6 +1,6 @@
 import type {
   FinishRunReq,
-  GenerationStatus,
+  HandoffRunReq,
   InternalEventReq,
   ProjectContextDto,
 } from '@ugc/core';
@@ -56,6 +56,7 @@ const config: SdkRuntimeConfig = {
 type Calls = {
   start: string[];
   finish: FinishRunReq[];
+  handoff: { runId: string; body: HandoffRunReq | undefined }[];
   events: InternalEventReq[];
   mediaJob: string[];
 };
@@ -63,10 +64,10 @@ type Calls = {
 /** Fake InternalClient that records the lifecycle calls. */
 function fakeClient(options: {
   startError?: AppError;
-  mediaStatus?: GenerationStatus;
   finishError?: Error;
+  handoffError?: Error;
 } = {}): { client: InternalClient; calls: Calls } {
-  const calls: Calls = { start: [], finish: [], events: [], mediaJob: [] };
+  const calls: Calls = { start: [], finish: [], handoff: [], events: [], mediaJob: [] };
   const client: InternalClient = {
     getContext: async () => ctx,
     startRun: async (id, model) => {
@@ -77,31 +78,36 @@ function fakeClient(options: {
       calls.finish.push(body);
       if (options.finishError) throw options.finishError;
     },
+    handoffRun: async (id, body) => {
+      calls.handoff.push({ runId: id, body });
+      if (options.handoffError) throw options.handoffError;
+    },
     emitEvent: async (event) => {
       calls.events.push(event);
     },
     createMediaJob: async () => ({ jobId: 'gen1', estimatedCost: 0 }),
+    // T-920: the agent never waits for the video any more.
     getMediaJob: async (id) => {
       calls.mediaJob.push(id);
-      return {
-        jobId: id,
-        status: options.mediaStatus ?? 'succeeded',
-        result: { videoUrl: '/api/projects/p1/video', durationSec: 8 },
-        error: null,
-      };
+      throw new Error('agent-service must not poll media jobs');
     },
   };
   return { client, calls };
 }
 
+/** What the `generate_video` tool leaves on the job context once the api accepted the job. */
+const accept = (jobCtx: JobContext, jobId = 'gen1'): void => {
+  jobCtx.generation = { mediaJobId: jobId, status: 'queued' };
+};
+
 describe('processAgentRun', () => {
-  it('emits agent start then prompt/running, and finishes completed on a succeeded generation', async () => {
-    const { client, calls } = fakeClient({ mediaStatus: 'succeeded' });
+  it('emits agent start then prompt/running, and HANDS OFF (no finish, no polling) once the job is accepted', async () => {
+    const { client, calls } = fakeClient();
     let seenJobCtx: JobContext | undefined;
     const runAgent = vi.fn(async () => {
-      // simulate the generate_video tool recording the media job on jobCtx
-      seenJobCtx!.generation = { mediaJobId: 'gen1', status: null };
-      return { assistantMessage: 'Video của bạn đã sẵn sàng.', agentModel: 'chang-chanh' };
+      // simulate the generate_video tool recording the accepted media job on jobCtx
+      accept(seenJobCtx!);
+      return { assistantMessage: '', agentModel: 'chang-chanh', stoppedAfterTool: true };
     });
 
     await processAgentRun(job, {
@@ -119,11 +125,12 @@ describe('processAgentRun', () => {
     expect(calls.events).toEqual([
       { projectId, runId, type: 'status', payload: { step: 'prompt', state: 'running', message: expect.any(String) } },
     ]);
-    expect(calls.mediaJob).toEqual(['gen1']);
-    expect(calls.finish).toEqual([{ status: 'completed', assistantMessage: 'Video của bạn đã sẵn sàng.' }]);
+    expect(calls.mediaJob).toEqual([]);
+    expect(calls.finish).toEqual([]); // the media worker closes the run
+    expect(calls.handoff).toEqual([{ runId, body: { generationId: 'gen1' } }]);
   });
 
-  it('finishes failed when no generation succeeded', async () => {
+  it('finishes failed when no media job was accepted (agent ended without calling the tool)', async () => {
     const { client, calls } = fakeClient();
     await processAgentRun(job, {
       client,
@@ -131,25 +138,94 @@ describe('processAgentRun', () => {
       logger,
       runAgent: async () => ({ assistantMessage: 'Chưa tạo được video.', agentModel: 'chang-chanh' }),
     });
+    expect(calls.handoff).toEqual([]);
     expect(calls.finish).toHaveLength(1);
     expect(calls.finish[0]?.status).toBe('failed');
     expect(calls.finish[0]?.error?.code).toBe('INTERNAL');
     expect(calls.finish[0]?.assistantMessage).toBe('Chưa tạo được video.');
   });
 
-  it('finishes failed when the generation failed', async () => {
-    const { client, calls } = fakeClient({ mediaStatus: 'failed' });
+  it('finishes failed with the api error when generate_video was refused (402/429/provider) and no job exists', async () => {
+    const { client, calls } = fakeClient();
     await processAgentRun(job, {
       client,
       config,
       logger,
-      runAgent: async () => ({ assistantMessage: '', agentModel: 'chang-chanh' }),
+      runAgent: async () => ({ assistantMessage: 'Hết credit.', agentModel: 'chang-chanh' }),
       createMcp: (jobCtx) => {
-        jobCtx.generation = { mediaJobId: 'gen1', status: null };
+        jobCtx.generation = { mediaJobId: null, status: null, error: { code: 'INSUFFICIENT_CREDIT', message: 'Hết credit' } };
         return { mcpServers: {}, allowedTools: [] };
       },
     });
-    expect(calls.finish[0]?.status).toBe('failed');
+    expect(calls.handoff).toEqual([]);
+    expect(calls.finish).toEqual([
+      { status: 'failed', error: { code: 'INSUFFICIENT_CREDIT', message: 'Hết credit' }, assistantMessage: 'Hết credit.' },
+    ]);
+  });
+
+  it('still hands off when the session blows up AFTER the job was accepted (the worker decides the outcome)', async () => {
+    const { client, calls } = fakeClient();
+    await processAgentRun(job, {
+      client,
+      config,
+      logger,
+      createMcp: (jobCtx) => {
+        accept(jobCtx);
+        return { mcpServers: {}, allowedTools: [] };
+      },
+      runAgent: async () => {
+        throw new Error('cli crashed after the tool returned');
+      },
+    });
+    expect(calls.finish).toEqual([]);
+    expect(calls.handoff).toEqual([{ runId, body: { generationId: 'gen1' } }]);
+  });
+
+  it('a failing handoff call is logged, not thrown (the media worker closes the run anyway)', async () => {
+    const { client, calls } = fakeClient({ handoffError: new Error('api down') });
+    await expect(
+      processAgentRun(job, {
+        client,
+        config,
+        logger,
+        createMcp: (jobCtx) => {
+          accept(jobCtx);
+          return { mcpServers: {}, allowedTools: [] };
+        },
+        runAgent: async () => ({ assistantMessage: '', agentModel: 'chang-chanh', stoppedAfterTool: true }),
+      }),
+    ).resolves.toBeUndefined();
+    expect(calls.handoff).toHaveLength(1);
+    expect(calls.finish).toEqual([]);
+  });
+
+  it('frees the agent.run worker right after the handoff: the next run does not wait for the first video (T-920)', async () => {
+    // BullMQ with concurrency 1 starts job 2 only when processAgentRun(job 1) resolves.
+    const { client, calls } = fakeClient();
+    let videoDone!: () => void;
+    const videoRendering = new Promise<void>((resolve) => {
+      videoDone = resolve;
+    });
+    const deps = (jobId: string) => ({
+      client,
+      config,
+      logger,
+      createMcp: (jobCtx: JobContext) => {
+        accept(jobCtx, jobId);
+        return { mcpServers: {}, allowedTools: [] };
+      },
+      runAgent: async () => ({ assistantMessage: '', agentModel: 'chang-chanh', stoppedAfterTool: true }),
+    });
+    const secondJob = { ...job, runId: '33333333-3333-4333-8333-333333333333' };
+
+    await processAgentRun(job, deps('gen-1')); // would hang here if it still polled until `videoDone`
+    await processAgentRun(secondJob, deps('gen-2'));
+
+    // both runs are handed off while the "video" is still rendering
+    expect(calls.handoff.map((h) => h.body?.generationId)).toEqual(['gen-1', 'gen-2']);
+    expect(calls.start).toHaveLength(2);
+    videoDone();
+    await videoRendering;
   });
 
   it('ALWAYS finishes in finally, even when runAgent throws', async () => {
@@ -192,7 +268,7 @@ describe('processAgentRun', () => {
   });
 
   it('emits the admin debug timeline for a debug run (prompt/step/error), nothing for a normal run', async () => {
-    const { client, calls } = fakeClient({ mediaStatus: 'succeeded' });
+    const { client, calls } = fakeClient();
     const debugClient: InternalClient = {
       ...client,
       getContext: async () => ({
@@ -251,11 +327,45 @@ describe('processAgentRun', () => {
       .map((e) => e.payload as { kind: string; toolUseId: string | null })
       .filter((p) => p.kind === 'tool_call' || p.kind === 'tool_result');
     expect(pair.map((p) => p.toolUseId)).toEqual(['toolu_1', 'toolu_1']);
-    // The final step records the finished run so the screen can stop its spinner.
+    // No job was accepted → the agent closes the run itself, so it writes the final step.
     expect(debugEvents.at(-1)).toMatchObject({
       type: 'debug',
       payload: { kind: 'step', name: 'run_finished' },
     });
+  });
+
+  it('a debug run that handed off writes agent_finished, NOT run_finished (the media worker writes that, T-920)', async () => {
+    const { client, calls } = fakeClient();
+    const debugClient: InternalClient = {
+      ...client,
+      getContext: async () => ({ ...ctx, project: { ...ctx.project, debug: true, stub: true } }),
+    };
+    const debugEvents: InternalEventReq[] = [];
+    debugClient.emitEvent = async (e) => {
+      if (e.type === 'debug') debugEvents.push(e);
+    };
+
+    await processAgentRun(job, {
+      client: debugClient,
+      config,
+      logger,
+      createMcp: (jobCtx) => {
+        accept(jobCtx);
+        return { mcpServers: {}, allowedTools: [] };
+      },
+      runAgent: async () => ({ assistantMessage: '', agentModel: 'chang-chanh', stoppedAfterTool: true }),
+    });
+
+    const steps = debugEvents.map((e) => (e.payload as { name: string | null }).name);
+    expect(steps).toContain('agent_finished');
+    expect(steps).not.toContain('run_finished');
+    const finished = debugEvents.find((e) => (e.payload as { name: string | null }).name === 'agent_finished')!;
+    expect(JSON.parse((finished.payload as { output: string }).output)).toMatchObject({
+      status: 'handoff',
+      generationId: 'gen1',
+      stoppedAfterTool: true,
+    });
+    expect(calls.handoff).toHaveLength(1);
   });
 
   it('propagates a finishRun failure (so the job is visible, not silently lost)', async () => {
@@ -287,7 +397,7 @@ describe('per-run script sandbox (T-918)', () => {
   };
 
   it('creates the sandbox per run, hands it to the MCP factory and the SDK guard, and disposes it after', async () => {
-    const { client, calls } = fakeClient({ mediaStatus: 'succeeded' });
+    const { client, calls } = fakeClient();
     const sandbox = fakeSandbox();
     const created: string[] = [];
     let mcpSandbox: ScriptSandbox | undefined;
@@ -333,7 +443,7 @@ describe('per-run script sandbox (T-918)', () => {
   });
 
   it('still runs (without script tools) when the sandbox cannot be created', async () => {
-    const { client, calls } = fakeClient({ mediaStatus: 'succeeded' });
+    const { client, calls } = fakeClient();
     let guard: unknown = 'unset';
     let mcpSandbox: ScriptSandbox | undefined = fakeSandbox();
     await processAgentRun(job, {

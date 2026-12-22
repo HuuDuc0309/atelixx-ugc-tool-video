@@ -2,7 +2,7 @@
 // Values are defaults; apps may override some via env (see contracts/11) — env may only
 // tighten limits, core schemas use these defaults as the hard upper bound.
 
-export const CONTRACT_VERSION = 7;
+export const CONTRACT_VERSION = 8;
 
 // --- Limits (00-glossary) ---
 /**
@@ -30,8 +30,19 @@ export const MAX_NOTE_CHARS = 1000;
 export const MAX_PREVIEW_BYTES = 50 * 1024 * 1024;
 export const ALLOWED_PREVIEW_MIME = ['video/mp4', 'video/webm'] as const;
 export type PreviewMime = (typeof ALLOWED_PREVIEW_MIME)[number];
+/**
+ * Poll cadence / budget for waiting on a media job. T-920: `generate_video` no longer polls (it
+ * returns as soon as the job is accepted), so agent-service does not use these any more; they stay
+ * for tools/scripts that wait on a job.
+ */
 export const MEDIA_POLL_INTERVAL_MS = 2000;
 export const MEDIA_JOB_TIMEOUT_MS = 900_000;
+/**
+ * Default assistant message stored when the media worker closes a run (T-920). The agent session is
+ * already over by then, so the worker writes the customer-facing text itself. On failure the
+ * standard error message (`DEFAULT_ERROR_MESSAGES[code]`) is used instead.
+ */
+export const RUN_COMPLETED_MESSAGE = 'Video của bạn đã sẵn sàng.';
 /** Max characters kept per debug-event input/output field (contracts/09, T-911; 4 KB → 64 KB in T-913). */
 export const DEBUG_FIELD_MAX_CHARS = 65_536;
 /** Max total characters (input + output) of one debug run's timeline (T-913). Over it → marker, rest dropped. */

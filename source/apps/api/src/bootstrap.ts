@@ -24,8 +24,9 @@ import { Queue, Worker, type ConnectionOptions } from 'bullmq';
 import type { FastifyInstance } from 'fastify';
 import { loadApiConfigOrExit, type ApiConfig } from './config.js';
 import { createCreditService } from './services/credit.js';
+import { createRunFinalizer } from './services/runs.js';
 import { createServer, type ApiContext } from './server.js';
-import { createMediaVideoRepos, createMediaVideoWorker } from './workers/media-video.js';
+import { createDebugStepWriter, createMediaVideoRepos, createMediaVideoWorker } from './workers/media-video.js';
 import { createWatchdog, createWatchdogRepos, type Watchdog } from './workers/watchdog.js';
 import { createWorkspace } from './workspace/index.js';
 
@@ -84,6 +85,18 @@ export async function bootstrap(
     mediaVideo: new Queue<MediaVideoJob>(QUEUE_MEDIA_VIDEO, { connection }),
   };
   const workspace = createWorkspace(config.WORK_SPACE_DIR);
+  // T-920: the media worker closes the run when the generation is final (the agent session ends right
+  // after `generate_video` accepts the job), and writes its part of the admin debug timeline.
+  const finalizeRun = createRunFinalizer({
+    repos,
+    emit: (input) => emitEvent({ repos, redis }, input),
+    logger: { warn: (fields, message) => logger.warn(fields, message) },
+  });
+  const debugStep = createDebugStepWriter({
+    repos,
+    publish: (channel, payload) => publish(redis, channel, payload),
+    logger: { warn: (fields, message) => logger.warn(fields, message) },
+  });
   const worker = createMediaVideoWorker(
     {
       repos: createMediaVideoRepos(repos),
@@ -94,6 +107,8 @@ export async function bootstrap(
       probe: probeVideo,
       credit: createCreditService(repos.credit),
       creditPerUsd: config.CREDIT_PER_USD,
+      finalizeRun,
+      debugStep,
       publisher: {
         // The worker persists the envelope itself; only the Redis fanout happens here.
         publish: async (_runId, event): Promise<void> => {
@@ -121,6 +136,7 @@ export async function bootstrap(
     credit: createCreditService(repos.credit),
     redis,
     emit: (input) => emitEvent({ repos, redis }, input),
+    debugStep,
     logger: {
       info: (fields, message) => logger.info(fields, message),
       warn: (fields, message) => logger.warn(fields, message),
