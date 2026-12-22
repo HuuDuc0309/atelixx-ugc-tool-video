@@ -3,6 +3,7 @@
   "name": "UGC · Mẹ và bé kể chuyện",
   "description": "Mẹ nói chuyện với camera về một ngày của bé, xen cảnh bé uống sữa, đi học, đi chơi.",
   "cover": "cover.jpg",
+  "preview": "preview.mp4",
   "enabled": true,
   "order": 0,
   "inputSchema": {
@@ -99,10 +100,10 @@
     "provider": "higgsfield",
     "model": "alibaba/happy-wan/reference-to-video",
     "params": {
-      "durationSec": 15,
+      "durationSec": 12,
       "aspectRatio": "9:16"
     },
-    "resolution": "1080p"
+    "resolution": "480p"
   },
   "agent": {
     "model": null

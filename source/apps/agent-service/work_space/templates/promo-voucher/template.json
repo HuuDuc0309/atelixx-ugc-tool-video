@@ -63,13 +63,13 @@
     }
   ],
   "video": {
-    "provider": "higgsfield",
-    "model": "alibaba/happy-wan/reference-to-video",
+    "provider": "tein",
+    "model": "magi-2",
     "params": {
-      "durationSec": 15,
+      "durationSec": 12,
       "aspectRatio": "9:16"
     },
-    "resolution": "480p"
+    "resolution": "720p"
   },
   "agent": {
     "model": null
