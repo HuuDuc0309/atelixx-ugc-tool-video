@@ -129,8 +129,8 @@ Worker `media.video` sau khi sinh video xong:
 
 | Provider/model | Prompt | Input docs | Output docs | Giá provider | Trạng thái app |
 |---|---|---|---|---|---|
-| `higgsfield:alibaba/wan-3.0/reference-to-video` | bắt buộc; min/max `null` | ảnh count/format/size `null`; video ≤5, 1–30s, tổng ≤30s; audio ≤5 WAV/MP3, tổng ≤30s | 2–30s; 480p/720p/1080p; 16:9,4:3,1:1,3:4,9:16,adaptive; fps/output count `null`; audio có | `null` — docs không công bố | adapter chạy; app 1–6 ảnh, 720p, 9:16/16:9, audio off |
-| `higgsfield:alibaba/happy-wan/reference-to-video` | 1–25.000 ký tự | ảnh 1–50; video 1–10 tổng ≤45s; audio 1–10; MIME/size/resolution `null`; ít nhất một media array | 2–45s; 480p/720p/1080p; auto,21:9,16:9,4:3,1:1,3:4,9:16; audio có; fps/output count `null` | `(input video sec + output sec) × rate`: $0.05/$0.10/$0.20 theo 480p/720p/1080p | adapter chạy; app gửi ảnh, 1080p, 9:16/16:9, audio off |
+| `higgsfield:alibaba/wan-3.0/reference-to-video` | bắt buộc; min/max `null` | ảnh count/format/size `null`; video ≤5, 1–30s, tổng ≤30s; audio ≤5 WAV/MP3, tổng ≤30s | 2–30s; 480p/720p/1080p; 16:9,4:3,1:1,3:4,9:16,adaptive; fps/output count `null`; audio có | `null` — docs không công bố | adapter chạy; app 1–6 ảnh, 720p, 9:16/16:9, audio on |
+| `higgsfield:alibaba/happy-wan/reference-to-video` | 1–25.000 ký tự | ảnh 1–50; video 1–10 tổng ≤45s; audio 1–10; MIME/size/resolution `null`; ít nhất một media array | 2–45s; 480p/720p/1080p; auto,21:9,16:9,4:3,1:1,3:4,9:16; audio có; fps/output count `null` | `(input video sec + output sec) × rate`: $0.05/$0.10/$0.20 theo 480p/720p/1080p | adapter chạy; app gửi ảnh, 1080p, 9:16/16:9, audio on |
 | `tein:magi-2` | 1–15.000 ký tự | ảnh ≤10 (≤9 ở 720p), JPEG/PNG/WebP; video ≤5 MP4/MOV, 2–30s, tổng ≤30s; audio ≤5 WAV/MP3; adapter Abbott chỉ gửi ảnh | 4–30s (720p: 4–15s); 720p/1080p/1080p-uhd; audio native; 21:9/16:9/4:3/1:1/3:4/9:16 | $0.048/$0.089/$0.13128 mỗi giây theo 720p/1080p/UHD; ảnh/audio reference và audio output không tính thêm | adapter chạy; `configured` theo `TEIN_API_KEY` |
 
 Nguồn canonical:

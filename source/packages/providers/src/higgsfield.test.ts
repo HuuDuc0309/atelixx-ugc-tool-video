@@ -184,7 +184,7 @@ describe('HiggsfieldVideoProvider request flow', () => {
       duration: 8,
       resolution,
       aspect_ratio: '9:16',
-      generate_audio: false,
+      generate_audio: true,
       ...(mode ? { mode } : {}),
       image_urls: ['https://s3.example/public/1.jpg', 'https://s3.example/public/2.jpg'],
     });

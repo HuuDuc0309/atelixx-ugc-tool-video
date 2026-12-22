@@ -109,7 +109,7 @@ export const WAN_MODEL_INFO: VideoModelInfo = {
     fps: null,
     audio: true,
     maxOutputs: null,
-    notes: ['FPS và số output không được tài liệu công bố. App gửi 720p (mặc định) hoặc resolution của template, tắt audio.'],
+    notes: ['FPS và số output không được tài liệu công bố. App gửi 720p (mặc định) hoặc resolution của template, bật audio (generate_audio=true).'],
   },
   pricing: {
     provider: {
@@ -161,7 +161,7 @@ export const HAPPY_WAN_MODEL_INFO: VideoModelInfo = {
     fps: null,
     audio: true,
     maxOutputs: null,
-    notes: ['FPS và số output không được tài liệu công bố. App gửi 1080p (mặc định) hoặc resolution của template, tắt audio.'],
+    notes: ['FPS và số output không được tài liệu công bố. App gửi 1080p (mặc định) hoặc resolution của template, bật audio (generate_audio=true).'],
   },
   pricing: {
     provider: {

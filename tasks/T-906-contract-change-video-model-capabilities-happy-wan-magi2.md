@@ -91,3 +91,4 @@ Schema phải biểu diễn được `unknown/not documented` bằng `null`/opti
 ## Log
 - 2026-12-18 · PM tạo task từ yêu cầu tích hợp catalog đầy đủ + Happy Wan + MAGI-2.
 - 2026-12-18 · media-dev2: CONTRACT_VERSION 2; core schema mở rộng; catalog Wan3/Happy Wan/MAGI-2; adapter Higgsfield dùng chung theo descriptor; Sandbase catalog-only; Admin API/UI. Status `blocked` do MAGI-2 `model_unavailable`.
+- 2026-12-22 · PM: bật audio cho Higgsfield (Wan 3 + Happy Wan): `generate_audio: true` thay cho `false` (yêu cầu của anh sau khi video Happy Wan câm). Đồng bộ catalog note + contract 10. Giá không đổi trong cấu hình; cần theo dõi chi phí Higgsfield thực tế.
