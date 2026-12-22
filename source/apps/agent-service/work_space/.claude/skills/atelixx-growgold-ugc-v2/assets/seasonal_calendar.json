@@ -1,0 +1,386 @@
+{
+  "_note": "Vietnam mẹ & bé retail calendar. window = [MM-DD start, MM-DD end] (wraps over New Year when start > end). lunar_by_year = exact solar dates per year for lunar events; window_days = [days before, days after] that date. An event is ACTIVE inside its window (use it as a current hook), UPCOMING if it starts within 21 days (ok as 'sắp …'), otherwise OUT (only as a past reference: 'hồi …', 'đợt … vừa rồi'). scripts/season.py reads this file. 'short' is a 2–4 syllable opener the generator joins with a proof tail ('Sắp Ngày Nhà giáo, mã này các mom hỏi liên tục!').",
+  "past_markers": [
+    "hồi",
+    "vừa rồi",
+    "đợt trước",
+    "năm ngoái",
+    "trước đây",
+    "từ hồi",
+    "hôm",
+    "lúc",
+    "đã qua",
+    "nhìn lại",
+    "từ"
+  ],
+  "events": [
+    {
+      "id": "tet_am",
+      "name": "Tết Nguyên đán",
+      "lunar_by_year": {
+        "2026": "02-17",
+        "2027": "02-06",
+        "2028": "01-26",
+        "2029": "02-13",
+        "2030": "02-03"
+      },
+      "window_days": [
+        30,
+        7
+      ],
+      "words": [
+        "tết",
+        "sắm tết",
+        "về quê ăn tết",
+        "lì xì",
+        "chúc tết",
+        "giao thừa"
+      ],
+      "context_lines": [
+        "Sắm Tết sớm, sữa cho con cũng phải đủ nè.",
+        "Về quê ăn Tết, mang sữa theo cho con tiện lắm."
+      ],
+      "short": "Sắm Tết rồi"
+    },
+    {
+      "id": "trung_thu",
+      "name": "Trung thu",
+      "lunar_by_year": {
+        "2026": "09-25",
+        "2027": "09-15",
+        "2028": "10-03",
+        "2029": "09-22",
+        "2030": "09-12"
+      },
+      "window_days": [
+        21,
+        0
+      ],
+      "words": [
+        "trung thu",
+        "rước đèn",
+        "bánh trung thu",
+        "phá cỗ"
+      ],
+      "context_lines": [
+        "Trung thu này con rước đèn, nhớ mang sữa theo nha.",
+        "Mùa trung thu ở trường con vui chơi cả buổi."
+      ],
+      "short": "Mùa Trung thu"
+    },
+    {
+      "id": "khai_giang",
+      "name": "Khai giảng / đầu năm học",
+      "window": [
+        "08-10",
+        "09-10"
+      ],
+      "words": [
+        "khai giảng",
+        "đầu năm học",
+        "ngày đầu đi học",
+        "tựu trường",
+        "năm học mới",
+        "vào lớp mới"
+      ],
+      "context_lines": [
+        "Sắp khai giảng, mẹ lo đồ cho con đi học nè.",
+        "Năm học mới, mẹ chuẩn bị sữa cho con mang tới lớp."
+      ],
+      "short": "Vào năm học mới"
+    },
+    {
+      "id": "he",
+      "name": "Nghỉ hè",
+      "window": [
+        "06-01",
+        "08-10"
+      ],
+      "words": [
+        "nghỉ hè",
+        "mùa hè",
+        "đi biển",
+        "du lịch hè",
+        "trại hè"
+      ],
+      "context_lines": [
+        "Hè này cả nhà đi biển, sữa phải mang theo.",
+        "Nghỉ hè con ở nhà chơi cả ngày, cữ sữa phải đều."
+      ],
+      "short": "Nghỉ hè rồi"
+    },
+    {
+      "id": "thieu_nhi",
+      "name": "Quốc tế Thiếu nhi 1/6",
+      "window": [
+        "05-20",
+        "06-01"
+      ],
+      "words": [
+        "thiếu nhi",
+        "quốc tế thiếu nhi",
+        "mùng một tháng sáu"
+      ],
+      "context_lines": [
+        "Sắp Quốc tế Thiếu nhi, mẹ sắm quà cho con nè."
+      ],
+      "short": "Sắp Quốc tế Thiếu nhi"
+    },
+    {
+      "id": "tong_ket_nam_hoc",
+      "name": "Tổng kết năm học",
+      "window": [
+        "05-01",
+        "05-31"
+      ],
+      "words": [
+        "tổng kết năm học",
+        "bế giảng",
+        "lên lớp",
+        "cuối năm học"
+      ],
+      "context_lines": [
+        "Cuối năm học con được lên lớp, mẹ vui lắm."
+      ],
+      "short": "Cuối năm học"
+    },
+    {
+      "id": "phu_nu_8_3",
+      "name": "Quốc tế Phụ nữ 8/3",
+      "window": [
+        "02-25",
+        "03-08"
+      ],
+      "words": [
+        "mùng tám tháng ba",
+        "quốc tế phụ nữ"
+      ],
+      "context_lines": [
+        "Mùng tám tháng ba, con tặng mẹ bông hoa nhỏ xíu."
+      ],
+      "short": "Mùng tám tháng ba"
+    },
+    {
+      "id": "phu_nu_20_10",
+      "name": "Phụ nữ Việt Nam 20/10",
+      "window": [
+        "10-10",
+        "10-20"
+      ],
+      "words": [
+        "ngày phụ nữ việt nam",
+        "hai mươi tháng mười"
+      ],
+      "context_lines": [
+        "Hai mươi tháng mười, con vẽ thiệp tặng mẹ nè."
+      ],
+      "short": "Hai mươi tháng mười"
+    },
+    {
+      "id": "halloween",
+      "name": "Halloween ở trường",
+      "window": [
+        "10-15",
+        "10-31"
+      ],
+      "words": [
+        "halloween",
+        "hóa trang"
+      ],
+      "context_lines": [
+        "Halloween ở trường, con hóa trang vui lắm."
+      ],
+      "short": "Mùa Halloween"
+    },
+    {
+      "id": "nha_giao",
+      "name": "Ngày Nhà giáo 20/11",
+      "window": [
+        "11-05",
+        "11-20"
+      ],
+      "words": [
+        "ngày nhà giáo",
+        "hai mươi tháng mười một",
+        "tri ân thầy cô",
+        "tặng cô"
+      ],
+      "context_lines": [
+        "Sắp Ngày Nhà giáo, con tập văn nghệ tặng cô mỗi chiều.",
+        "Tuần này con tập hát tặng cô, về là đòi sữa liền."
+      ],
+      "short": "Sắp Ngày Nhà giáo"
+    },
+    {
+      "id": "black_friday",
+      "name": "Black Friday",
+      "window": [
+        "11-20",
+        "11-30"
+      ],
+      "words": [
+        "black friday"
+      ],
+      "context_lines": [
+        "Black Friday tới rồi, các mom gom sữa sớm nè."
+      ],
+      "short": "Black Friday"
+    },
+    {
+      "id": "noel",
+      "name": "Noel ở trường",
+      "window": [
+        "12-01",
+        "12-25"
+      ],
+      "words": [
+        "noel",
+        "giáng sinh",
+        "ông già noel"
+      ],
+      "context_lines": [
+        "Sắp Noel, trường con tập văn nghệ rộn ràng lắm.",
+        "Noel này đưa con đi chơi, nhớ mang sữa theo."
+      ],
+      "short": "Mùa Noel"
+    },
+    {
+      "id": "cuoi_ky_1",
+      "name": "Cuối học kỳ 1",
+      "window": [
+        "12-01",
+        "01-15"
+      ],
+      "words": [
+        "cuối kỳ",
+        "học kỳ một",
+        "nhận xét cuối kỳ"
+      ],
+      "context_lines": [
+        "Cuối kỳ cô gửi nhận xét, mẹ càng muốn chăm con kỹ.",
+        "Cuối kỳ cô khen con, mẹ càng muốn chăm kỹ hơn."
+      ],
+      "short": "Cuối kỳ rồi"
+    },
+    {
+      "id": "tet_duong",
+      "name": "Tết Dương lịch",
+      "window": [
+        "12-20",
+        "01-01"
+      ],
+      "words": [
+        "tết dương lịch",
+        "năm mới dương lịch"
+      ],
+      "context_lines": [
+        "Tết dương lịch nhà đi chơi, sữa cho con phải sẵn."
+      ],
+      "short": "Sắp Tết dương lịch"
+    },
+    {
+      "id": "tat_nien",
+      "name": "Cuối năm, tất niên",
+      "window": [
+        "11-25",
+        "01-31"
+      ],
+      "words": [
+        "tất niên",
+        "tiệc cuối năm"
+      ],
+      "context_lines": [
+        "Cuối năm tiệc tùng dồn dập, mẹ chuẩn bị sữa sẵn cho con."
+      ],
+      "short": "Mùa tất niên"
+    },
+    {
+      "id": "ret",
+      "name": "Trời lạnh (miền Bắc)",
+      "window": [
+        "12-01",
+        "02-28"
+      ],
+      "words": [
+        "rét",
+        "trời lạnh",
+        "gió mùa",
+        "rét đậm"
+      ],
+      "context_lines": [
+        "Trời trở lạnh, con ở nhà nhiều hơn, cữ sữa phải đều."
+      ],
+      "short": "Trời trở lạnh"
+    },
+    {
+      "id": "giao_mua_thu",
+      "name": "Giao mùa thu–đông",
+      "window": [
+        "09-15",
+        "11-30"
+      ],
+      "words": [
+        "giao mùa",
+        "trở trời"
+      ],
+      "context_lines": [
+        "Giao mùa trở trời, mẹ nào cũng chăm con kỹ hơn."
+      ],
+      "short": "Giao mùa"
+    },
+    {
+      "id": "giao_mua_xuan",
+      "name": "Giao mùa xuân–hè",
+      "window": [
+        "03-01",
+        "04-15"
+      ],
+      "words": [
+        "giao mùa",
+        "trở trời"
+      ],
+      "context_lines": [
+        "Giao mùa trở trời, mẹ nào cũng chăm con kỹ hơn."
+      ],
+      "short": "Giao mùa"
+    },
+    {
+      "id": "q4_cuoi_nam",
+      "name": "Mùa cuối năm (Q4)",
+      "window": [
+        "10-01",
+        "01-31"
+      ],
+      "words": [
+        "cuối năm",
+        "mùa cuối năm"
+      ],
+      "context_lines": [
+        "Cuối năm rồi, mẹ nào cũng tính chuyện chăm con kỹ hơn."
+      ],
+      "short": "Cuối năm rồi"
+    }
+  ],
+  "ngay_doi": {
+    "name": "Sale lớn giữa tháng (9.9, 10.10, 11.11, 12.12)",
+    "rule": "active from day 1 to day = month number, for months 1–12",
+    "words": [
+      "ngày đôi"
+    ],
+    "context_lines": [
+      "Sale lớn sắp tới, các mom săn deal sớm nè."
+    ],
+    "short": "Sale lớn sắp tới",
+    "note": "Never say 'ngày đôi' in the VO of a 4-pack video ('đôi' suggests a count of 2); say 'sale lớn'."
+  },
+  "always_ok": [
+    "mua lại",
+    "hết sữa ở nhà",
+    "đổi sữa",
+    "cuối tuần",
+    "đi học về",
+    "tan làm ghé shop",
+    "khách quen",
+    "đầu tháng"
+  ]
+}

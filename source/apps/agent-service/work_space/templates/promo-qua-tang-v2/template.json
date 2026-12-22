@@ -1,0 +1,109 @@
+{
+  "slug": "promo-qua-tang-v2",
+  "name": "Promo V2 · Quà tặng cho bé (giọng đọc)",
+  "description": "Một cú máy liền quanh món quà của bé, kèm lốc sữa; lời giới thiệu quà do giọng đọc ghép lên sau.",
+  "cover": "cover.jpg",
+  "enabled": true,
+  "order": 12,
+  "inputSchema": {
+    "textFields": [
+      {
+        "key": "giftName",
+        "label": "Tên món quà",
+        "placeholder": "Ví dụ: balo hươu",
+        "required": true,
+        "maxLength": 60,
+        "multiline": false
+      },
+      {
+        "key": "giftType",
+        "label": "Cách nhận quà",
+        "type": "select",
+        "options": [
+          {
+            "value": "tặng kèm khi mua",
+            "label": "Tặng kèm khi mua"
+          },
+          {
+            "value": "cơ hội nhận trên live",
+            "label": "Cơ hội nhận trên live"
+          }
+        ],
+        "placeholder": "Chọn",
+        "required": true,
+        "maxLength": 60,
+        "multiline": false
+      },
+      {
+        "key": "condition",
+        "label": "Điều kiện nhận quà",
+        "placeholder": "Ví dụ: khi mua lốc 4 hộp",
+        "required": false,
+        "maxLength": 100,
+        "multiline": false
+      },
+      {
+        "key": "shopName",
+        "label": "Tên cửa hàng",
+        "placeholder": "Để trống nếu không muốn nhắc tên",
+        "required": false,
+        "maxLength": 60,
+        "multiline": false
+      }
+    ],
+    "imageSlots": [
+      {
+        "key": "gift",
+        "label": "Ảnh món quà",
+        "hint": "Chụp rõ cả món quà, nền trơn.",
+        "min": 1,
+        "max": 1
+      },
+      {
+        "key": "child",
+        "label": "Ảnh bé",
+        "hint": "Toàn thân, nền trơn. Chỉ dùng ảnh bé đã đi nhà trẻ / mẫu giáo. Không bắt buộc.",
+        "min": 0,
+        "max": 1
+      }
+    ]
+  },
+  "fixedReferences": [
+    {
+      "key": "product_pack",
+      "file": "ref-product_pack.jpg",
+      "label": "Lốc 4 hộp, mặt trước",
+      "role": "the 4-pack: design only"
+    },
+    {
+      "key": "hand_pack",
+      "file": "ref-hand_pack.jpg",
+      "label": "Tay cầm lốc 4 (mốc tỉ lệ)",
+      "role": "size reference: the 4-pack in a real adult hand"
+    }
+  ],
+  "video": {
+    "provider": "tein",
+    "model": "magi-2",
+    "params": {
+      "durationSec": 12,
+      "aspectRatio": "9:16"
+    },
+    "resolution": "1080p"
+  },
+  "agent": {
+    "model": null
+  },
+  "instructionsFile": "instructions.md",
+  "skills": [
+    "atelixx-growgold-promo-v2",
+    "atelixx-growgold-nhac-nen"
+  ],
+  "rules": [
+    "abbott-content.md"
+  ],
+  "voice": {
+    "provider": "elevenlabs",
+    "voiceId": "CHON_GIONG_O_ADMIN"
+  }
+}

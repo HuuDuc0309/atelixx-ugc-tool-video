@@ -1,0 +1,95 @@
+{
+  "preset_name": "abbott-grow-gold-180ml-4pack-drink",
+  "format": "exactly one 4-pack (four cartons in one row, shrink film); drink shots show only the carton a child drinks from",
+  "reference_image_tip": "Upload ONE clean image of exactly this format on a plain background (ref_single_clean.jpg / ref_fourpack_clean.jpg). Never a multi-panel sheet.",
+  "product_terms": [
+    "4-pack",
+    "pack",
+    "carton"
+  ],
+  "positive_prompt_banned_terms": [
+    "2-pack",
+    "3-pack",
+    "both",
+    "case",
+    "double",
+    "half",
+    "lốc 2",
+    "lốc 3",
+    "one carton",
+    "pair",
+    "single carton",
+    "three",
+    "two"
+  ],
+  "per_shot_scale_anchors": {
+    "on_palm": "the pack stands upright on an open adult palm and is about as long as the whole hand",
+    "close_up_in_hand": "the whole hand under the pack stays in frame; the pack is exactly as long as the hand; a fingertip covers nearly all of one shield",
+    "on_counter": "a whole adult hand lies flat on the counter right beside the pack, about as long as the pack",
+    "pov": "held upright on the mother's palm at chest height, at arm's length, never pushed toward the lens; her whole hand stays in frame",
+    "in_bag": "the bag is much taller than the pack; the four orange tops show in a row",
+    "wide": "the pack is small at the mother's side in the bag, or in a hand, never enlarged",
+    "drink": "the carton is held upright in the child's hands, about as tall as the child's whole hand, the straw in the silver seal on top"
+  },
+  "product_C": {
+    "known_product_name": "Abbott Grow Gold Vanilla 180ml — 4-pack, new improved formula (calcium citrate, +20% absorption)",
+    "category": "liquid ready-to-drink · Tetra Brik Aseptic carton",
+    "design_generation_flag": "This is the NEWEST 180ml design: orange top, giraffe snout pointing to screen-right, 20% calcium shield. Never mix it with the old 180ml design (light-blue/gold background).",
+    "reference_image_product": {
+      "source": "UPLOAD_REFERENCE_IMAGE ref_fourpack_clean.jpg (Abbott Grow Gold Vani 180ml 4-pack: four fronts + RIGHT end panel)",
+      "purpose": "PRODUCT_IDENTITY_LOCK_C",
+      "strict_lock": "MAX — no redesign, no new variant; keep shape, proportions, label text, logo placement, colours, material and top seals exactly"
+    },
+    "brand_spelling_lock": {
+      "brand_name": "Abbott",
+      "letter_by_letter": "A-B-B-O-T-T",
+      "forbidden_misspellings": [
+        "Abbett",
+        "Abbot",
+        "Abott",
+        "Abbotte",
+        "Abbot's"
+      ],
+      "enforcement": "Render exactly as printed on reference image, character by character. Do not phonetically respell."
+    },
+    "front_panel_locked_elements": [
+      "orange top band: white Abbott logo top-left; navy ribbon with a US flag and the line 'SẢN PHẨM CỦA ABBOTT HOA KỲ' top-right",
+      "light-blue background with a height-ruler scale along the left edge and a large cream arrow pointing up behind the giraffe",
+      "wordmark 'Abbott GROW' in dark blue with ® next to GROW, and 'GOLD' in orange beneath",
+      "yellow giraffe with orange spots wearing a navy graduation cap with a blue tassel; its neck rises from the lower-left corner and, on the front panel, its snout points to screen-right",
+      "navy-outlined shield with a pointed top; upper part cream: 'CANXI CITRAT' (small orange text) / 'TĂNG 20%' / 'KHẢ NĂNG HẤP THU' / 'CANXI' in white on an orange bone-shaped band / 'SO VỚI CANXI CARBONAT'",
+      "lower part of the shield: a lighter-blue left panel and a navy right panel with a white '+' between them: left 'CHIỀU CAO / D3, K2', right 'TRÍ NÃO / DHA Tryptophan'",
+      "orange bottom band: left 'THỂ TÍCH THỰC 180 mL', right 'THỰC PHẨM BỔ SUNG / HƯƠNG VANI / SỮA DINH DƯỠNG PHA SẴN'"
+    ],
+    "side_panel_locked_elements": [
+      "RIGHT side panel of the end carton (seen from the front): orange triangular flap with a white recycling icon; header 'Abbott GROW GOLD với hệ dưỡng chất G-Power PRO'",
+      "rounded colour blocks stacked vertically: navy 'PHÁT TRIỂN CHIỀU CAO', green 'PHÁT TRIỂN TRÍ NÃO', orange with a dark-red header 'HỖ TRỢ TIÊU HÓA & TĂNG CƯỜNG MIỄN DỊCH'; barcode on a white strip at the bottom",
+      "LEFT end panel: not shown in the reference; keep it out of view (angled shots go to the front-right corner)"
+    ],
+    "top_surface_lock": "The top of each carton is a flat ORANGE surface with a round silver seal; there is no US flag on the top surface. From above, the four orange tops sit in one straight row.",
+    "packing_standard_locked": "One pack = exactly four slim 180ml cartons standing side by side in one row along their width, four separate fronts divided by thin vertical seams, wrapped together in clear, lightly glossy shrink film with a film crease at each end. This is the only format that appears in the video.",
+    "scale_lock": {
+      "lock_version": "scale_lock_v9_fourpack_count_first",
+      "core_rule": "COUNT FIRST. The pack always has exactly four cartons, and each carton keeps its slim shape (height : width : depth ≈ 2.5 : 1 : 0.75). The pack's length is simply four carton widths; when size and count seem to conflict, keep four slim cartons. Size is never taken from a reference image. A close-up means the camera moves closer; nothing grows.",
+      "count_lock": "Exactly four cartons, one row, one solid block. From the front you can always count four giraffes, four calcium shields and four '180 mL' bands, each front separated from the next by a thin vertical seam. The pack always appears whole in the frame and is never cut by the frame edge. Seen from the front the pack is a landscape block, clearly wider than it is tall, about as wide as an adult hand is long; a pack that looks square or taller than it is wide has lost cartons and is wrong.",
+      "dimensions_by_hand": {
+        "unit_T": "one adult hand, from the wrist crease to the tip of the middle finger",
+        "each_carton": "height ≈ 0.59 T · width ≈ 0.24 T · depth ≈ 0.18 T (height : width : depth ≈ 2.5 : 1 : 0.75)",
+        "whole_pack": "width ≈ 1.0 T · height ≈ 0.59 T · depth ≈ 0.18 T; the pack's front is about 1.7 times as wide as it is tall"
+      },
+      "visual_anchors": [
+        "standing upright on an open adult palm, the pack is about as long as the whole hand: its ends reach the heel of the palm and the fingertips",
+        "each carton is about as tall as an adult palm (wrist crease to the base of the fingers) and about as wide as the index, middle and ring fingers held together",
+        "every carton keeps its own giraffe, shield and '180 mL' band; no carton is wider than in Image 4",
+        "an adult fingertip laid on one calcium shield covers nearly all of it",
+        "in the plastic bag, the four orange tops show in a row and the bag is much taller than the pack"
+      ],
+      "hand_in_frame_rule": "Every frame that shows the 4-pack also shows one whole adult hand touching it or resting beside it, with free space on each side of the pack. In a drink shot the carton sits in the child's hands, which stay whole in frame.",
+      "model_line": "The 4-pack is one rigid block of four slim cartons standing side by side, four separate fronts in a row. It is about as long as an adult hand, and each carton is about as tall as a palm. The carton count never changes, and no carton widens to fill the space.",
+      "drink_shot_lock": "Drink shots are the only exception to the pack: the child drinks from a carton of the same milk, same design as each carton in the pack, its short straw pushed into the round silver seal on the orange top, the carton upright and uncrushed, front turned to the camera, about as tall as the child's whole hand. A drink shot never shows the pack, and a pack shot never shows a carton outside the pack: whenever the pack is in frame it is intact, four cartons in film."
+    }
+  },
+  "negative_prompt_addendum_product_C": "giraffe facing the wrong way (on the front panel its snout points to screen-right), lower part of the shield not blue, a US flag printed on the top surface, a misspelled 'Abbott', the old blue/gold 180ml packaging, a 4-pack size taken from a reference image instead of scale_lock, fewer than four cartons, cartons wider than in Image 4, a straw entering the side of the carton, a bent or crushed carton while drinking, milk spilling",
+  "negative_count_safe": "a pack with missing cartons, a pack with a gap in its row, a carton sliding out of the film, loose cartons lying next to the pack, a shorter or narrower pack, a pack that looks square or taller than it is wide, extra packs, a shipping case, stacked cartons, merged or fused cartons, cartons overlapping and hiding a front, a hidden giraffe, a pack that changes size or carton count between shots, a pack cropped by the frame edge, a close-up on part of the pack, the camera moving in on part of the pack",
+  "negative_count_rule": "Never name a wrong count in the negative prompt (no '3-pack', 'two packs', 'a single carton', 'one or two cartons', 'six fingers'). Start the negative prompt with negative_count_safe."
+}

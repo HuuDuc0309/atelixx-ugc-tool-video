@@ -1,0 +1,635 @@
+{
+ "type": "ugc",
+ "default_format": "4pack",
+ "speaker": "VO: ",
+ "shop_fallback": [
+  "Shop em"
+ ],
+ "calcium_share": 0.6,
+ "optional_slots": [
+  "season",
+  "proof"
+ ],
+ "templates": {
+  "15": {
+   "A": [
+    [
+     "hook",
+     "hook",
+     2
+    ],
+    [
+     "moment",
+     "+",
+     2
+    ],
+    [
+     "drink",
+     "claim",
+     2
+    ],
+    [
+     "moment",
+     "+",
+     2
+    ],
+    [
+     "packshot",
+     "claim2",
+     2
+    ],
+    [
+     "moment",
+     "+",
+     2
+    ],
+    [
+     "cta",
+     "cta",
+     3
+    ]
+   ],
+   "B": [
+    [
+     "hook",
+     "hook",
+     2
+    ],
+    [
+     "drink",
+     "+",
+     2
+    ],
+    [
+     "moment",
+     "claim",
+     2
+    ],
+    [
+     "moment",
+     "+",
+     2
+    ],
+    [
+     "packshot",
+     "claim2",
+     2
+    ],
+    [
+     "moment",
+     "+",
+     2
+    ],
+    [
+     "cta",
+     "cta",
+     3
+    ]
+   ],
+   "C": [
+    [
+     "hook",
+     "hook",
+     2
+    ],
+    [
+     "moment",
+     "+",
+     2
+    ],
+    [
+     "moment",
+     "claim",
+     2
+    ],
+    [
+     "drink",
+     "+",
+     2
+    ],
+    [
+     "moment",
+     "claim2",
+     2
+    ],
+    [
+     "packshot",
+     "+",
+     2
+    ],
+    [
+     "cta",
+     "cta",
+     3
+    ]
+   ]
+  },
+  "20": {
+   "A": [
+    [
+     "hook",
+     "hook",
+     2
+    ],
+    [
+     "moment",
+     "+",
+     2
+    ],
+    [
+     "drink",
+     "season",
+     2
+    ],
+    [
+     "moment",
+     "+",
+     2
+    ],
+    [
+     "moment",
+     "claim",
+     2
+    ],
+    [
+     "drink",
+     "+",
+     2
+    ],
+    [
+     "packshot",
+     "claim2",
+     2
+    ],
+    [
+     "moment",
+     "+",
+     2
+    ],
+    [
+     "moment",
+     "proof",
+     2
+    ],
+    [
+     "cta",
+     "cta",
+     2
+    ]
+   ],
+   "B": [
+    [
+     "hook",
+     "hook",
+     2
+    ],
+    [
+     "drink",
+     "+",
+     2
+    ],
+    [
+     "moment",
+     "claim",
+     2
+    ],
+    [
+     "moment",
+     "+",
+     3
+    ],
+    [
+     "packshot",
+     "claim2",
+     2
+    ],
+    [
+     "moment",
+     "+",
+     2
+    ],
+    [
+     "drink",
+     "season",
+     2
+    ],
+    [
+     "moment",
+     "+",
+     2
+    ],
+    [
+     "cta",
+     "cta",
+     3
+    ]
+   ],
+   "C": [
+    [
+     "hook",
+     "hook",
+     2
+    ],
+    [
+     "moment",
+     "+",
+     2
+    ],
+    [
+     "moment",
+     "season",
+     2
+    ],
+    [
+     "drink",
+     "+",
+     2
+    ],
+    [
+     "moment",
+     "claim",
+     2
+    ],
+    [
+     "moment",
+     "+",
+     2
+    ],
+    [
+     "packshot",
+     "claim2",
+     2
+    ],
+    [
+     "drink",
+     "+",
+     3
+    ],
+    [
+     "cta",
+     "cta",
+     3
+    ]
+   ]
+  }
+ },
+ "lines": {
+  "hook": [
+   "Đồ đi học của bé không thể thiếu sữa gờ râu gôn.",
+   "Bé nhà mình mê sữa gờ râu gôn vị vani.",
+   "Ngày nào bé nhà mình cũng có sữa gờ râu gôn.",
+   "Con uống sữa gì? Sữa A bot gờ râu gôn nè.",
+   "Mình chọn sữa kỹ lắm, chọn sữa gờ râu gôn.",
+   "Bé hiếu động, mình cho uống sữa gờ râu gôn.",
+   "Hộp sữa gờ râu gôn nhỏ mà đủ chất, mê ghê!",
+   "Sáng nào nhà mình cũng mở đầu bằng sữa gờ râu gôn."
+  ],
+  "proof": [
+   "Pha sẵn, bỏ balo cho con, gọn lắm.",
+   "Bé tự cầm uống ngon lành.",
+   "Đi chơi mình cũng mang theo, tiện ghê.",
+   "Công thức Hoa Kỳ nên mình yên tâm."
+  ],
+  "cta": [
+   "Mẹ nào muốn thử, bấm giỏ hàng nha.",
+   "Giỏ hàng góc trái nha các mẹ.",
+   "Các mẹ săn trong giỏ hàng nha.",
+   "Mẹ nào cần, săn trong giỏ hàng nha!",
+   "Giỏ hàng đang giá hời, săn liền nha!"
+  ]
+ },
+ "header": {
+  "Nhân vật": "Mẹ (tự nhiên, ấm, không diễn, không nói trên hình) · bé trông rõ là bé mẫu giáo, tự đi vững, tự cầm hộp uống bằng ống hút",
+  "Thoại": "Không ai nói trên hình. VO = giọng đọc tạo riêng (ElevenLabs), ghép lên video sau; video chỉ có nhạc nền không lời, không SFX",
+  "Nhịp": "15s ≈ 7 nhát, 20s ≈ 9–10 nhát; mỗi nhát tốc độ thật, máy cầm tay êm, giữ trọn khoảnh khắc: cảm xúc, niềm vui, sự thân thuộc",
+  "Quy ước sản phẩm": "Chỉ lốc 4: nhát bé uống chỉ có hộp bé đang uống, không có lốc trong khung · nhát có lốc: lốc 4 nguyên vẹn"
+ },
+ "header_faceless": {
+  "Nhân vật": "Không lộ mặt: mẹ và bé mẫu giáo chỉ thấy tay, thân dưới cằm, lưng, chân; không khuôn mặt nào trong khung",
+  "Thoại": "Không ai nói trên hình. VO = giọng đọc tạo riêng (ElevenLabs), ghép lên video sau; video chỉ có nhạc nền không lời, không SFX",
+  "Nhịp": "15s ≈ 7 nhát, 20s ≈ 9–10 nhát; mỗi nhát tốc độ thật, máy cầm tay êm, cảm xúc kể bằng tay, dáng người, chuyển động",
+  "Quy ước sản phẩm": "Chỉ lốc 4: nhát bé uống chỉ có hộp bé đang uống, không có lốc trong khung · nhát có lốc: lốc 4 nguyên vẹn"
+ },
+ "music": [
+  "commercial nhí nhảnh 112 BPM: ukulele, glockenspiel, búng tay",
+  "commercial nhí nhảnh 116 BPM: xylophone, ukulele, clap nhẹ",
+  "commercial nhí nhảnh 110 BPM: piano nảy, huýt sáo, clap"
+ ],
+ "look": "đời thường mà sạch: nắng cửa sổ tự nhiên, nhà gọn, máy cầm tay êm (không rung giật), màu ấm thật, tốc độ thật; sản phẩm luôn mặt trước, có tay làm mốc",
+ "supers": "claim ngắn khi lốc lên hình · khung cuối: logo + nút giỏ hàng ở 1/5 dưới",
+ "shots": {
+  "hook": [
+   {
+    "id": "hook_morning_table",
+    "size": "MS",
+    "cams": [
+     "máy cầm tay êm, ngang tầm bàn",
+     "máy tĩnh ngang bàn, nắng cửa sổ"
+    ],
+    "action": "Sáng sớm ở bàn ăn, nắng xiên qua cửa sổ: mẹ đặt lốc 4 đứng giữa bàn, mặt trước về máy, bàn tay đặt phẳng cạnh lốc; bé chạy vào còn ngái ngủ, tựa đầu vào tay mẹ, mẹ vuốt tóc con",
+    "anchor": "bàn tay mẹ đặt phẳng cạnh lốc",
+    "nf": {
+     "cams": [
+      "máy cầm tay êm, ngang bàn, khung dưới cằm"
+     ],
+     "action": "Sáng sớm ở bàn ăn, nắng xiên qua cửa sổ: tay mẹ đặt lốc 4 đứng giữa bàn, mặt trước về máy, bàn tay đặt phẳng cạnh lốc; tay bé ôm lấy cánh tay mẹ; chỉ thấy tay và thân, không lộ mặt"
+    },
+    "kind": "table"
+   },
+   {
+    "id": "hook_fridge_pick",
+    "size": "MS",
+    "cams": [
+     "máy cầm tay êm, ngang ngực mẹ",
+     "máy tĩnh cạnh tủ lạnh"
+    ],
+    "action": "Mẹ mở tủ lạnh lấy lốc 4 đặt lên lòng bàn tay, mặt trước về máy; bé đứng cạnh kiễng chân nhìn vào, mẹ cúi xuống cười với con",
+    "anchor": "lốc trên lòng bàn tay mẹ, cả bàn tay đỡ",
+    "nf": {
+     "cams": [
+      "máy cầm tay êm, ngang ngực, khung dưới cằm"
+     ],
+     "action": "Tay mẹ mở tủ lạnh lấy lốc 4 đặt lên lòng bàn tay, mặt trước về máy; bàn tay nhỏ của bé với lên chạm mép lốc; chỉ thấy tay, không lộ mặt"
+    },
+    "kind": "fridge"
+   },
+   {
+    "id": "hook_bag_pack",
+    "size": "MS",
+    "cams": [
+     "máy cầm tay êm, ngang tầm bé",
+     "máy tĩnh góc thấp cạnh cửa"
+    ],
+    "action": "Bên cửa ra vào buổi sáng, mẹ quỳ xuống chỉnh quai balo cho bé, lốc 4 đứng trên tủ giày cạnh tay mẹ, mặt trước về máy; bé đứng yên cho mẹ chỉnh, mắt háo hức nhìn ra cửa",
+    "anchor": "bàn tay mẹ đặt cạnh lốc trên tủ giày",
+    "nf": {
+     "cams": [
+      "máy tĩnh góc thấp cạnh cửa, khung dưới cằm"
+     ],
+     "action": "Bên cửa ra vào buổi sáng, tay mẹ chỉnh quai balo cho bé, lốc 4 đứng trên tủ giày cạnh bàn tay mẹ, mặt trước về máy; chỉ thấy tay, balo và giày, không lộ mặt"
+    },
+    "kind": "door"
+   }
+  ],
+  "moment": [
+   {
+    "id": "mo_hug_run",
+    "size": "MS",
+    "cams": [
+     "máy cầm tay êm, ngang tầm bé",
+     "máy tĩnh góc thấp"
+    ],
+    "action": "Bé chạy ùa vào lòng mẹ, mẹ ôm chặt rồi bế xốc lên, mẹ con cười giòn; nắng chiều trong phòng khách",
+    "anchor": "—",
+    "nf": {
+     "cams": [
+      "máy cầm tay êm, ngang tầm bé, khung dưới cằm"
+     ],
+     "action": "Bé chạy ùa vào lòng mẹ, tay mẹ ôm chặt lưng bé rồi bế xốc lên, chỉ thấy tay, lưng áo và chân bé đung đưa; không lộ mặt"
+    },
+    "kind": "hug"
+   },
+   {
+    "id": "mo_shoes",
+    "size": "MCU",
+    "cams": [
+     "máy cầm tay êm, góc thấp",
+     "máy tĩnh ngang tầm sàn"
+    ],
+    "action": "Mẹ ngồi xổm buộc dây giày cho bé, bé đặt tay lên vai mẹ giữ thăng bằng, nghiêng đầu nhìn mẹ buộc, cười tủm tỉm",
+    "anchor": "—",
+    "nf": {
+     "cams": [
+      "máy tĩnh ngang tầm sàn, khung dưới cằm"
+     ],
+     "action": "Tay mẹ buộc dây giày cho bé, bàn tay nhỏ của bé đặt lên vai mẹ giữ thăng bằng; chỉ thấy tay, vai và giày, không lộ mặt"
+    },
+    "kind": "shoes"
+   },
+   {
+    "id": "mo_drawing",
+    "size": "MS",
+    "cams": [
+     "máy cầm tay êm, ngang bàn",
+     "slider ngang chậm"
+    ],
+    "action": "Bé chìa bức tranh vừa vẽ cho mẹ xem, mẹ cầm lấy ngắm, gật gù khen, bé hãnh diện ưỡn ngực",
+    "anchor": "—",
+    "nf": {
+     "cams": [
+      "máy cầm tay êm, ngang bàn, khung dưới cằm"
+     ],
+     "action": "Tay bé chìa bức tranh vừa vẽ, tay mẹ đón lấy, ngón tay mẹ chỉ vào hình mặt trời trong tranh; chỉ thấy tay và tranh, không lộ mặt"
+    },
+    "kind": "drawing"
+   },
+   {
+    "id": "mo_park_run",
+    "size": "WS",
+    "cams": [
+     "gimbal chạy theo ngang tầm bé",
+     "máy cầm tay êm, góc thấp"
+    ],
+    "action": "Công viên chiều: bé chạy trên bãi cỏ về phía mẹ, mẹ dang tay đón, gió thổi tóc, ánh nắng ngược",
+    "anchor": "—",
+    "nf": {
+     "cams": [
+      "gimbal chạy theo ngang tầm bé, khung dưới cằm"
+     ],
+     "action": "Công viên chiều: chân bé chạy trên bãi cỏ về phía mẹ, tay mẹ dang ra đón ở mép khung, nắng ngược; chỉ thấy chân và tay, không lộ mặt"
+    },
+    "kind": "run"
+   },
+   {
+    "id": "mo_tickle",
+    "size": "MS",
+    "cams": [
+     "máy cầm tay êm, ngang sofa",
+     "máy tĩnh ngang sofa"
+    ],
+    "action": "Trên sofa, mẹ cù bé, bé cuộn người cười khanh khách, mẹ con lăn vào nhau, chăn mỏng trượt xuống sàn",
+    "anchor": "—",
+    "nf": {
+     "cams": [
+      "máy tĩnh ngang sofa, khung dưới cằm"
+     ],
+     "action": "Trên sofa, tay mẹ cù vào bụng bé, chân bé co lên đạp loạn, chăn mỏng trượt xuống sàn; chỉ thấy tay và chân, không lộ mặt"
+    },
+    "kind": "tickle"
+   },
+   {
+    "id": "mo_school_wave",
+    "size": "WS",
+    "cams": [
+     "máy cầm tay êm, ngang tầm bé",
+     "máy tĩnh trước cổng trường"
+    ],
+    "action": "Trước cổng trường mầm non, bé ôm mẹ một cái thật nhanh rồi chạy vào, ngoái lại vẫy tay, mẹ đứng nhìn theo mỉm cười",
+    "anchor": "—",
+    "nf": {
+     "cams": [
+      "máy cầm tay êm, ngang tầm bé, khung dưới cằm"
+     ],
+     "action": "Trước cổng trường mầm non, tay bé buông tay mẹ rồi chạy vào, chỉ thấy balo lắc lư và giày nhỏ xa dần, tay mẹ còn giơ lên vẫy ở mép khung; không lộ mặt"
+    },
+    "kind": "school"
+   },
+   {
+    "id": "mo_bike",
+    "size": "WS",
+    "cams": [
+     "gimbal chạy theo ngang tầm bé",
+     "máy tĩnh góc thấp ven đường"
+    ],
+    "action": "Bé đạp xe ba bánh trong sân, mẹ đi bộ cạnh tay đặt hờ sau yên, bé thả chân xuống tự đạp, ngoái lại khoe",
+    "anchor": "—",
+    "nf": {
+     "cams": [
+      "gimbal chạy theo ngang tầm bé, khung dưới cằm"
+     ],
+     "action": "Chân bé đạp xe ba bánh trong sân, tay mẹ đặt hờ sau yên rồi buông ra, bánh xe lăn đều; chỉ thấy chân, tay và xe, không lộ mặt"
+    },
+    "kind": "bike"
+   }
+  ],
+  "drink": [
+   {
+    "id": "dr_kitchen",
+    "size": "MS",
+    "cams": [
+     "máy cầm tay êm, ngang tầm bé",
+     "máy tĩnh ngang bàn"
+    ],
+    "action": "Bé ngồi ghế cao bên bàn bếp, ôm hộp sữa trong lòng bàn tay uống bằng ống hút cắm ở nắp bạc, mắt nhìn mẹ, mẹ chống cằm ngồi đối diện ngắm con; không có lốc trong khung",
+    "anchor": "hộp trong lòng bàn tay bé, cả bàn tay trong khung",
+    "nf": {
+     "cams": [
+      "máy tĩnh ngang bàn, khung dưới cằm"
+     ],
+     "action": "Bé ngồi ghế cao bên bàn bếp, ôm hộp sữa trong lòng bàn tay, ống hút cắm ở nắp bạc đi lên ra khỏi khung, chân đung đưa dưới ghế; không có lốc trong khung; không lộ mặt"
+    },
+    "kind": "drink"
+   },
+   {
+    "id": "dr_park_bench",
+    "size": "MS",
+    "cams": [
+     "máy cầm tay êm, ngang ghế đá",
+     "slider ngang chậm"
+    ],
+    "action": "Nghỉ chơi ở công viên, bé ngồi cạnh mẹ trên ghế đá, uống hộp sữa bằng ống hút, mẹ lau mồ hôi trán cho con; không có lốc trong khung",
+    "anchor": "hộp trong lòng bàn tay bé, cả bàn tay trong khung",
+    "nf": {
+     "cams": [
+      "máy cầm tay êm, ngang ghế đá, khung dưới cằm"
+     ],
+     "action": "Nghỉ chơi ở công viên, bé ngồi trên ghế đá ôm hộp sữa trong lòng bàn tay, ống hút đi lên ra khỏi khung, tay mẹ đặt nhẹ lên lưng bé; không có lốc trong khung; không lộ mặt"
+    },
+    "kind": "drink"
+   },
+   {
+    "id": "dr_car_seat",
+    "size": "MS",
+    "cams": [
+     "máy cầm tay êm từ ghế trước",
+     "máy tĩnh trong xe"
+    ],
+    "action": "Trên xe đi học, bé ngồi ghế trẻ em ôm hộp sữa uống bằng ống hút, mẹ từ ghế bên ngoái lại cài lại dây an toàn cho con; không có lốc trong khung",
+    "anchor": "hộp trong lòng bàn tay bé, cả bàn tay trong khung",
+    "nf": {
+     "cams": [
+      "máy tĩnh trong xe, khung dưới cằm"
+     ],
+     "action": "Trên xe đi học, bé ngồi ghế trẻ em ôm hộp sữa trong lòng bàn tay, ống hút đi lên ra khỏi khung, tay mẹ cài lại dây an toàn; không có lốc trong khung; không lộ mặt"
+    },
+    "kind": "drink"
+   }
+  ],
+  "packshot": [
+   {
+    "id": "ps_table_flat",
+    "size": "MCU",
+    "cams": [
+     "máy tĩnh ngang bàn",
+     "máy cầm tay êm tiến rất chậm"
+    ],
+    "action": "Packshot: lốc 4 đứng trên mặt bàn gỗ cạnh cửa sổ, mặt trước về máy, bàn tay mẹ đặt phẳng cạnh lốc, nắng sớm hắt vệt dài",
+    "anchor": "bàn tay mẹ đặt phẳng cạnh lốc",
+    "nf": {
+     "cams": [
+      "máy tĩnh ngang bàn, chỉ thấy tay"
+     ],
+     "action": "Packshot: lốc 4 đứng trên mặt bàn gỗ cạnh cửa sổ, mặt trước về máy, bàn tay mẹ đặt phẳng cạnh lốc, nắng sớm hắt vệt dài"
+    },
+    "hero": true
+   },
+   {
+    "id": "ps_kid_hand",
+    "size": "MCU",
+    "cams": [
+     "máy tĩnh ngang bàn",
+     "slider ngang chậm"
+    ],
+    "action": "Packshot: lốc 4 đứng trên mặt bàn, mặt trước về máy, bàn tay mẹ đặt phẳng cạnh lốc; bàn tay nhỏ của bé đặt chồng lên tay mẹ",
+    "anchor": "bàn tay mẹ đặt phẳng cạnh lốc",
+    "nf": {
+     "cams": [
+      "máy tĩnh ngang bàn, chỉ thấy tay"
+     ],
+     "action": "Packshot: lốc 4 đứng trên mặt bàn, mặt trước về máy, bàn tay mẹ đặt phẳng cạnh lốc; bàn tay nhỏ của bé đặt chồng lên tay mẹ"
+    },
+    "hero": true
+   }
+  ],
+  "cta": [
+   {
+    "id": "cta_sofa_pack",
+    "size": "MS",
+    "cams": [
+     "máy tĩnh ngang sofa",
+     "máy cầm tay êm, tiến rất chậm"
+    ],
+    "action": "Mẹ và bé ngồi sát nhau trên sofa, mẹ đỡ lốc 4 trên lòng bàn tay, mặt trước về máy, bé tựa đầu vào vai mẹ, mẹ con nhìn nhau cười; chừa 1/5 dưới khung",
+    "anchor": "lốc trên lòng bàn tay mẹ, cả bàn tay đỡ",
+    "nf": {
+     "cams": [
+      "máy tĩnh ngang sofa, khung dưới cằm"
+     ],
+     "action": "Trên sofa, tay mẹ đỡ lốc 4 trên lòng bàn tay, mặt trước về máy, tay bé vòng qua ôm cánh tay mẹ; chỉ thấy tay và thân, không lộ mặt; chừa 1/5 dưới khung"
+    }
+   },
+   {
+    "id": "cta_table_kid",
+    "size": "MS",
+    "cams": [
+     "máy tĩnh ngang bàn",
+     "máy cầm tay êm ngang bàn"
+    ],
+    "action": "Lốc 4 đứng trên bàn ăn, mặt trước về máy, bàn tay mẹ đặt phẳng cạnh lốc; bé ngồi cạnh đung đưa chân, ngẩng lên nhìn mẹ cười; chừa 1/5 dưới khung",
+    "anchor": "bàn tay mẹ đặt phẳng cạnh lốc",
+    "nf": {
+     "cams": [
+      "máy tĩnh ngang bàn, chỉ thấy tay"
+     ],
+     "action": "Lốc 4 đứng trên bàn ăn, mặt trước về máy, bàn tay mẹ đặt phẳng cạnh lốc, bàn tay nhỏ của bé với tới chạm mép bàn; chỉ thấy tay; chừa 1/5 dưới khung"
+    }
+   },
+   {
+    "id": "cta_door_out",
+    "size": "MS",
+    "cams": [
+     "máy tĩnh cạnh cửa",
+     "máy cầm tay êm ngang ngực mẹ"
+    ],
+    "action": "Chuẩn bị ra khỏi nhà, mẹ đỡ lốc 4 trên lòng bàn tay, mặt trước về máy, tay kia nắm tay bé, bé kéo mẹ ra cửa; chừa 1/5 dưới khung",
+    "anchor": "lốc trên lòng bàn tay mẹ, cả bàn tay đỡ",
+    "nf": {
+     "cams": [
+      "máy tĩnh cạnh cửa, khung dưới cằm"
+     ],
+     "action": "Chuẩn bị ra khỏi nhà, tay mẹ đỡ lốc 4 trên lòng bàn tay, mặt trước về máy, tay kia nắm bàn tay nhỏ của bé đang kéo ra cửa; chỉ thấy tay, không lộ mặt; chừa 1/5 dưới khung"
+    }
+   }
+  ]
+ }
+}
