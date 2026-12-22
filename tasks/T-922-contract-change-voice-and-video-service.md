@@ -4,7 +4,7 @@ title: "Contract-change (nền tảng): giọng đọc ElevenLabs + service vide
 phase: P2
 track: backend
 type: contract-change
-status: in_progress
+status: review
 assignee: subagent (opus)
 depends_on: [T-921]
 contracts: [06-internal-api, 07-queue-jobs, 09-agent-mcp-tools, 10-video-provider, 11-env-and-compose, 12-repo-layout]
@@ -48,11 +48,24 @@ Model gen video nói tiếng Việt ngọng → template loại mới **V2**: vi
 `contracts/**`, `source/packages/core/src/**`, `source/packages/db/src/**`, `env/api.env.example`, `tasks/T-922*.md`. Không đụng apps/*, providers, docker.
 
 ## Definition of Done
-- [ ] Contract 14 + các contract liên quan cập nhật; version +1; changelog.
-- [ ] Core + db build/typecheck/test pass; schema cũ tương thích.
-- [ ] Mọi tên/hình dạng ở "Thiết kế chung" có trong core đúng như mô tả (hoặc ghi rõ khác biệt trong task + contract để các task sau theo).
+- [x] Contract 14 + các contract liên quan cập nhật (00, 01, 02, 03, 05, 06, 07, 09, 10, 11, 12, README); `CONTRACT_VERSION` 9 → 10; changelog.
+- [x] Core + db build/typecheck/test pass (core 130 test; db 10 pass + 37 Mongo-test skip vì máy không có Mongo/Docker); schema cũ tương thích (typecheck shared, providers, api, agent-service, admin cũng pass).
+- [x] Mọi tên/hình dạng ở "Thiết kế chung" có trong core đúng như mô tả; khác biệt ghi ở mục "Khác biệt so với Thiết kế chung" bên dưới và trong contract 14.
 - [ ] Đức duyệt contract-change.
 
 ## Ghi chú
 - Chỉ một mình task này chạy ở giai đoạn 1; không commit (PM commit); không đụng `CLAUDE.md`, `.gitignore`, `work_space/**`. Không đọc/sửa `env/*.env` thật. KHÔNG docker compose up/restart. Giữ LF (file CRLF giữ CRLF). Không kill hàng loạt tiến trình.
 - Sau task này, **core/db/contracts đóng băng** cho các task song song (họ không sửa chúng; cần đổi thì ghi vào Ghi chú để PM xử lý).
+
+## Khác biệt so với "Thiết kế chung" (core/contract 14 là nguồn sự thật cho T-923…T-927)
+- `generate_voice` output `durationSec: number | null` (thiết kế: number) — khớp `VoiceProvider.synthesize` có thể không đo được.
+- `video.compose.result` là union phân biệt theo `status` (`succeeded` bắt buộc `outputKey`, `failed` bắt buộc `error`); `fitApplied` thêm `tempoApplied?`, `hardTrimmedSec?` (khớp kết quả `fitAudio` của T-924). `error.code` là string (mã đã biết: `COMPOSE_FAILED`, `COMPOSE_INPUT_INVALID`, `COMPOSE_TIMEOUT`).
+- `generations.warnings` là **optional** (không `default([])`) để không đổi kiểu `Generation` làm vỡ fixture cũ; `compose` thêm `startedAt?`/`finishedAt?`/`fitApplied?` (watchdog cần mốc thời gian); `voice_clips` thêm `stub`, `key`/`durationSec` nullable (clip `failed`), `error` mặc định `null`.
+- Không thêm `ErrorCode` mới: chưa cấu hình khoá ElevenLabs / lỗi ElevenLabs → `PROVIDER_ERROR`; placeholder `voiceId` → `TEMPLATE_INVALID`; template không có `voice` mà gọi tool → `INVALID_PARAMS`; clip thứ 2 → `GENERATION_EXISTS`.
+- Thêm ngoài danh sách: `VoiceClipDto`, field optional trong `DebugRunStatusDto`/`GenerationLogDto` (admin UI cần), `GET .../debug/runs/:runId/video?raw=1` (xem video gốc; **chưa có ai cài** — T-927 cài cùng bước ghi `rawOutput`), `AdminApiPaths.{debugRawVideo,debugVoice,voices}`, hàm thuần `voiceCostUsd`/`countVoiceCharacters`/`buildGenerationCosts`/`roundUsd`/`isVoicePlaceholder`/`voiceClipKey`/`composedVideoKey`, hằng `VIDEO_COMPOSE_MIX_DEFAULTS`/`FIT_AUDIO_DEFAULTS`/`VOICE_WAIT_AFTER_VIDEO_MS`/`COMPOSE_STALE_MS`, repo `generations.markComposed` + guard `from` của `setCompose` (join an toàn khi 2 bên cùng thấy "đủ").
+- Giá voice do **api** tính (`voiceCostUsd`), adapter `synthesize` chỉ trả `characters`.
+- `@ugc/shared` `keys` (storage) chưa có `voice`/`composed` — core có hàm dựng key; T-923 có thể thêm `keys.voice` gọi lại core.
+- `VideoComposeJob.mix` bắt buộc đủ 3 gain (api điền `VIDEO_COMPOSE_MIX_DEFAULTS`); không có env cho mix (T-927 muốn thêm env thì tự quyết, không cần core).
+
+## Log
+- 22/12/2026: contract 14 + sửa 00/01/02/03/05/06/07/09/10/11/12/README (changelog v10). Core: `voice.ts` (VoiceSegment/VoiceConfig/VoiceDto/VoiceProvider, helper), `costs.ts`, `tools.ts` (`generate_voice`), `jobs.ts` (compose job/result), `models.ts` (`voice_clips`, field generation), `dto.ts`, `constants.ts`, `enums.ts`; test `voice.test.ts`. Db: collection + index `voice_clips`, repo `voiceClips`, `generations.setCosts/addWarning/setCompose/markComposed`; test `voice-clips.test.ts` (in-memory) + khối Mongo trong `index.test.ts` (skip khi không có Mongo — **chưa chạy với Mongo thật**, các update dạng pipeline `$literal/$mergeObjects` của `setCompose`/`markComposed` cần chạy thử khi có Mongo). `env/api.env.example` thêm `ELEVENLABS_*`.

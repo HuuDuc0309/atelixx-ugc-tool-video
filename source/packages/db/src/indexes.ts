@@ -38,5 +38,10 @@ export async function ensureIndexes(db: Db): Promise<void> {
     c.workspaceVersions.createIndexes([
       { key: { path: 1, createdAt: -1 }, name: 'path_1_createdAt_-1' },
     ]),
+    // T-922: at most one voice clip per run (a failed attempt keeps the slot, for audit).
+    c.voiceClips.createIndexes([
+      { key: { runId: 1 }, name: 'runId_1_unique', unique: true },
+      { key: { projectId: 1 }, name: 'projectId_1' },
+    ]),
   ]);
 }

@@ -11,6 +11,7 @@ import {
 } from './constants.js';
 import { AspectRatioSchema } from './enums.js';
 import { ErrorCodeSchema } from './errors.js';
+import { VoiceSegmentsSchema } from './voice.js';
 
 // --- get_project_context ---
 export const GetProjectContextInputShape = {};
@@ -56,6 +57,33 @@ export const GenerateVideoToolOutputSchema = z.union([
   z.object({ error: ToolErrorSchema }),
 ]);
 export type GenerateVideoToolOutput = z.infer<typeof GenerateVideoToolOutputSchema>;
+
+// --- generate_voice (T-922) ---
+/**
+ * Synthesize the voice-over of a template that has `voice`. The voice/model/settings come from the
+ * template (the agent does not choose them); `projectId`/`runId` come from the tool closure.
+ * Synchronous (a few seconds): the clip is stored and its facts returned. Once per run; may be
+ * called again (≤ `VOICE_MAX_INVALID_PARAMS_ATTEMPTS` calls) only after `INVALID_PARAMS`.
+ */
+export const GenerateVoiceToolInputShape = {
+  segments: VoiceSegmentsSchema,
+};
+export const GenerateVoiceToolInputSchema = z.object(GenerateVoiceToolInputShape);
+export type GenerateVoiceToolInput = z.infer<typeof GenerateVoiceToolInputSchema>;
+
+/** generate_voice result (JSON text; the tool never throws). `durationSec` is null when it could not be measured. */
+export const GenerateVoiceToolOutputSchema = z.union([
+  z.object({
+    ok: z.literal(true),
+    /** `voice_clips._id`. */
+    audioId: z.string(),
+    durationSec: z.number().nonnegative().nullable(),
+    characters: z.number().int().nonnegative(),
+    costUsd: z.number().nonnegative(),
+  }),
+  z.object({ error: ToolErrorSchema }),
+]);
+export type GenerateVoiceToolOutput = z.infer<typeof GenerateVoiceToolOutputSchema>;
 
 // --- run_script (T-918) ---
 /**

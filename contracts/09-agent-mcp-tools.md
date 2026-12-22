@@ -23,6 +23,7 @@ query({
     tools: ['Skill', 'Read', 'Glob', 'Grep'],       // base built-ins; Bash/Write/Edit/Web* không tồn tại với model
     permissionMode: 'dontAsk',
     allowedTools: ['Skill', 'Read', 'Glob', 'Grep', 'mcp__app__get_project_context', 'mcp__app__generate_video',
+                   'mcp__app__generate_voice',                                // v10 T-922: chỉ dùng được khi template có `voice`
                    'mcp__app__run_script', 'mcp__app__write_scratch'],   // v7 T-918: 2 tool cuối chỉ khi run có scratch dir
     disallowedTools: ['Write', 'Edit', 'Bash', 'WebFetch', 'WebSearch'],
     mcpServers: { app: createAppMcpServer(jobCtx) },  // in-process: createSdkMcpServer + tool()
@@ -122,6 +123,14 @@ Quy tắc:
 - Gọi lần 2 trong cùng run → api trả `409 GENERATION_EXISTS` → tool trả lỗi.
 - **Ngoại lệ v7:** nếu `POST /internal/media/jobs` trả `INVALID_PARAMS` (vd prompt vượt giới hạn model — message nêu số ký tự hiện tại và giới hạn; id ảnh sai) thì chưa tạo job/chưa trừ credit → tool cho agent sửa và gọi lại, tối đa `MAX_INVALID_PARAMS_ATTEMPTS = 3` lần gọi trong 1 run; lỗi khác (402, 429, provider…) vẫn không gọi lại. `status prompt/done` chỉ phát ở lần đầu.
 
+### `generate_voice` (v10, T-922)
+- Input (zod, `@ugc/core` `GenerateVoiceToolInputShape`): `{ segments: { text: string(1–500), pauseAfterSec?: number(0–5) }[] (1–20) }` — giọng/model/thông số lấy từ `template.voice`, **agent không chọn**.
+- Hành vi: `POST /internal/voice` (06) → trả `{ ok: true, audioId, durationSec, characters, costUsd }` hoặc `{ error: ToolError }`. Output luôn là JSON text; tool **không throw**. Đồng bộ (vài giây, **không** cắt phiên).
+- Chỉ **1 lần mỗi run**; gọi lần 2 → `409 GENERATION_EXISTS` → tool trả lỗi. Ngoại lệ: `INVALID_PARAMS` (chưa tạo clip, chưa tốn tiền) cho gọi lại, tối đa `VOICE_MAX_INVALID_PARAMS_ATTEMPTS = 3` lần gọi trong 1 run (như `generate_video`).
+- Chỉ dành cho template có `voice`. Thứ tự với `generate_video` **tuỳ ý** (khuyến nghị voice trước). Lỗi `generate_voice` cuối cùng **không** cản `generate_video`: agent vẫn gọi nó và hệ thống giao video không VO (`VOICE_FAILED`, admin-only).
+- **Hook dừng phiên (T-927 sửa lại):** template có `voice` → chỉ cắt phiên khi **cả hai** tool đã được gọi xong (hoặc `generate_voice` trả lỗi cuối cùng và `generate_video` đã được nhận); template không `voice` → như v8.
+- Debug: `tool_call`/`tool_result` từ SDK stream như mọi tool; thêm `step voice_generated {audioId, durationSec, characters, costUsd}` / `voice_failed`. Agent-service **không có** `ELEVENLABS_*`.
+
 ### `run_script` (v7, T-918)
 - Input (zod, `@ugc/core` `RunScriptInputShape`): `{ script: string, args?: string[] }` — `script = "<skill>/scripts/<name>.py"` (hoặc đường dẫn tuyệt đối tương ứng dưới `<WORK_SPACE_DIR>/.claude/skills`); `args` là **mảng argv** (tối đa 32 phần tử, mỗi phần tử ≤ 2 000 ký tự), **không** quote/escape, không qua shell.
 - Output: `{ ok, exitCode, stdout, stderr, truncated, durationMs }` (`ok = exitCode === 0`; exit ≠ 0 vẫn trả stdout/stderr, **không** phải `error`) hoặc `{ error: { code, message } }` (`INVALID_PARAMS` bị từ chối, `TIMEOUT`, `RATE_LIMITED` quá 40 lần/run, `INTERNAL`). Tool không throw.
@@ -149,3 +158,4 @@ Quy tắc:
 7. Nếu tool trả lỗi: thông báo ngắn gọn bằng tiếng Việt theo `error.message` rồi dừng (run `failed`, agent gọi `finish`). Ngoại lệ: lỗi "prompt quá dài" → rút gọn prompt dưới giới hạn và gọi lại.
 8. Trước khi viết prompt, gọi `POST /internal/events status {step:'prompt', state:'running'}` — **do code wrapper làm** khi bắt đầu query, không phải model.
 9. (v7, T-918) Skill có thể bảo chạy `python3 scripts/<tên>.py ...` hoặc lưu file nháp: agent **không có shell** — dùng `run_script` (script `"<skill>/scripts/<tên>.py"`, args là mảng argv không quote) và `write_scratch` (tên file trần, vd `script_v1.md`). Lệnh/đường dẫn/ghi file khác bị từ chối. Quy tắc 4–6 (generate_video, báo lỗi, không retry) chỉ áp dụng cho `generate_video`; không bao giờ lộ output script/tên file/đường dẫn cho khách.
+10. (v10, T-922) Template có `voice` (VO): prompt video **không có thoại** (chỉ nhạc nền, không ai mở miệng); lời VO đi vào `generate_voice` (`segments`, mỗi câu một segment, `pauseAfterSec` theo nhịp kịch bản). Gọi `generate_voice` **đúng 1 lần** và `generate_video` **đúng 1 lần** (thứ tự tuỳ ý, khuyến nghị voice trước); `generate_voice` lỗi → vẫn gọi `generate_video`. Sau khi cả hai tool đã nhận thì không viết thêm. Không lộ lời VO/audioId/chi phí cho khách.

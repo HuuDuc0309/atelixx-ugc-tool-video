@@ -14,14 +14,17 @@ import {
   SLUG_REGEX,
   WORKSPACE_ALLOWED_EXTENSIONS,
 } from './constants.js';
+import { GenerationCostsSchema } from './costs.js';
 import {
   AspectRatioSchema,
+  ComposeStatusSchema,
   DebugEventKindSchema,
   GenerationStatusSchema,
   MessageRoleSchema,
   ProjectStatusSchema,
   RunStatusSchema,
   VideoProviderIdSchema,
+  VoiceClipStatusSchema,
 } from './enums.js';
 import { ErrorCodeSchema, ErrorInfoSchema } from './errors.js';
 import {
@@ -29,6 +32,8 @@ import {
   DebugEventPayloadSchema,
   StatusPayloadSchema,
 } from './events.js';
+import { ComposeErrorSchema, FitAppliedSchema } from './jobs.js';
+import { GenerationWarningSchema } from './models.js';
 import { EffectiveVideoLimitsSchema, ProviderCostSchema, VideoModelInfoSchema } from './provider.js';
 import {
   AgentConfigSchema,
@@ -37,6 +42,7 @@ import {
   TemplateSchema,
   type TemplateInputSchema,
 } from './template.js';
+import { VoiceDtoSchema, VoiceSegmentSchema, VoiceSegmentsSchema } from './voice.js';
 
 // =====================================================================================
 // Public (contracts/04-rest-api-public.md)
@@ -471,6 +477,34 @@ export const ListGenerationsQuerySchema = z.object({
 });
 export type ListGenerationsQuery = z.infer<typeof ListGenerationsQuerySchema>;
 
+/** T-922: compose state as admin sees it (no storage keys). */
+export const GenerationComposeDtoSchema = z.object({
+  status: ComposeStatusSchema,
+  error: ComposeErrorSchema.optional(),
+  fitApplied: FitAppliedSchema.optional(),
+});
+export type GenerationComposeDto = z.infer<typeof GenerationComposeDtoSchema>;
+
+/** T-922: a voice clip as admin sees it (`GET /api/admin/debug/runs/:runId`). */
+export const VoiceClipDtoSchema = z.object({
+  /** audioId */
+  id: z.string(),
+  status: VoiceClipStatusSchema,
+  durationSec: z.number().nonnegative().nullable(),
+  characters: z.number().int().nonnegative(),
+  costUsd: z.number().nonnegative(),
+  voiceId: z.string(),
+  modelId: z.string(),
+  segments: z.array(VoiceSegmentSchema),
+  error: ErrorInfoSchema.nullable(),
+  stub: z.boolean(),
+});
+export type VoiceClipDto = z.infer<typeof VoiceClipDtoSchema>;
+
+// GET /api/admin/voices (T-922)
+export const ListVoicesResSchema = z.object({ voices: z.array(VoiceDtoSchema) });
+export type ListVoicesRes = z.infer<typeof ListVoicesResSchema>;
+
 export const GenerationLogDtoSchema = z.object({
   id: z.string(),
   projectId: z.string(),
@@ -493,6 +527,12 @@ export const GenerationLogDtoSchema = z.object({
   /** Real provider cost (USD) when reported, for reconciliation. */
   providerCost: ProviderCostSchema.nullable().optional(),
   videoUrl: z.string().nullable(),
+  /** T-922: USD breakdown (video / voice / total); absent on generations without it. */
+  costs: GenerationCostsSchema.optional(),
+  /** T-922: admin-only warnings (`VOICE_FAILED`, `COMPOSE_FAILED`). Absent/empty = none. */
+  warnings: z.array(GenerationWarningSchema).optional(),
+  /** T-922: voice compose state (absent = template without voice). */
+  compose: GenerationComposeDtoSchema.optional(),
   createdAt: z.string(),
   /** finishedAt - startedAt (ms), null if not finished. */
   durationMs: z.number().nullable(),
@@ -579,8 +619,20 @@ export const DebugRunStatusDtoSchema = z.object({
       providerCost: ProviderCostSchema.nullable(),
       videoUrl: z.string().nullable(),
       error: ErrorInfoSchema.nullable(),
+      /** T-922: ORIGINAL video (no voice) route `?raw=1`, only when a composed video replaced it. */
+      rawVideoUrl: z.string().nullable().optional(),
+      /** T-922: USD breakdown of the run (video / voice / total). */
+      costs: GenerationCostsSchema.optional(),
+      /** T-922: admin-only warnings (`VOICE_FAILED`, `COMPOSE_FAILED`). */
+      warnings: z.array(GenerationWarningSchema).optional(),
+      /** T-922: voice compose state (absent = template without voice). */
+      compose: GenerationComposeDtoSchema.optional(),
     })
     .nullable(),
+  /** T-922: admin-only mp3 route (`/api/admin/debug/runs/:runId/voice`) when a voice clip succeeded. */
+  voiceUrl: z.string().nullable().optional(),
+  /** T-922: the run's voice clip (also when it failed); null/absent = no voice clip. */
+  voice: VoiceClipDtoSchema.nullable().optional(),
 });
 export type DebugRunStatusDto = z.infer<typeof DebugRunStatusDtoSchema>;
 
@@ -697,6 +749,24 @@ export const InternalEventReqSchema = z.discriminatedUnion('type', [
   z.object({ ...internalEventBase, type: z.literal('debug'), payload: DebugEventPayloadSchema }),
 ]);
 export type InternalEventReq = z.infer<typeof InternalEventReqSchema>;
+
+// POST /internal/voice (T-922) — synchronous; 200 `GenerateVoiceRes`, errors = standard error body.
+export const GenerateVoiceReqSchema = z.object({
+  runId: IdSchema,
+  projectId: IdSchema,
+  /** The agent's lines; the voice/model/settings come from `template.voice` (api reads them). */
+  segments: VoiceSegmentsSchema,
+});
+export type GenerateVoiceReq = z.infer<typeof GenerateVoiceReqSchema>;
+
+export const GenerateVoiceResSchema = z.object({
+  /** `voice_clips._id`. */
+  audioId: z.string(),
+  durationSec: z.number().nonnegative().nullable(),
+  characters: z.number().int().nonnegative(),
+  costUsd: z.number().nonnegative(),
+});
+export type GenerateVoiceRes = z.infer<typeof GenerateVoiceResSchema>;
 
 // POST /internal/media/jobs
 export const CreateMediaJobReqSchema = z.object({

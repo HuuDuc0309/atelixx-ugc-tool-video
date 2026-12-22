@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { AppError, DEFAULT_CREDIT_ACCOUNT_ID, type ReferenceImage } from '@ugc/core';
+import { AppError, DEFAULT_CREDIT_ACCOUNT_ID, buildGenerationCosts, type ReferenceImage } from '@ugc/core';
 import { MongoClient, type Db } from 'mongodb';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -17,6 +17,7 @@ import {
   seedDefaults,
   toRunEvent,
   type InsertGenerationInput,
+  type InsertVoiceClipInput,
   type Repositories,
 } from './index.js';
 import { isDuplicateKeyError } from './util.js';
@@ -131,6 +132,8 @@ describe.skipIf(!client)('@ugc/db with MongoDB', () => {
       expect(gen.find((i) => i.key.runId === 1)?.unique).toBe(true);
       const ev = await db.collection('run_events').indexes();
       expect(ev.find((i) => i.key.projectId === 1 && i.key.seq === 1)?.unique).toBe(true);
+      const voice = await db.collection('voice_clips').indexes();
+      expect(voice.find((i) => i.key.runId === 1)?.unique).toBe(true);
     });
 
     it('seedDefaults is idempotent and never overwrites balance', async () => {
@@ -578,6 +581,108 @@ describe.skipIf(!client)('@ugc/db with MongoDB', () => {
       });
       expect(p2.items).toHaveLength(1);
       expect(p2.nextCursor).toBeNull();
+    });
+  });
+
+  describe('voice clips + generation voice fields (T-922)', () => {
+    const clipInput = (runId: string, over: Partial<InsertVoiceClipInput> = {}): InsertVoiceClipInput => ({
+      projectId: randomUUID(),
+      runId,
+      key: 'projects/p/voice/a.mp3',
+      mime: 'audio/mpeg',
+      durationSec: 10,
+      characters: 100,
+      costUsd: 0.022,
+      voiceId: 'v1',
+      modelId: 'eleven_multilingual_v2',
+      segments: [{ text: 'Xin chào' }],
+      status: 'succeeded',
+      ...over,
+    });
+    const out = (key: string) => ({ key, mime: 'video/mp4', durationSec: 15, sizeBytes: 100 });
+
+    it('voiceClips: one clip per run (parallel), get / getByRunId', async () => {
+      const runId = randomUUID();
+      const results = await Promise.allSettled(
+        Array.from({ length: N }, () => repos.voiceClips.insert(clipInput(runId))),
+      );
+      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      for (const r of results) {
+        if (r.status === 'rejected') expect((r.reason as AppError).code).toBe('GENERATION_EXISTS');
+      }
+      const got = await repos.voiceClips.getByRunId(runId);
+      expect(got?.status).toBe('succeeded');
+      expect((await repos.voiceClips.get(got!._id))?.runId).toBe(runId);
+    });
+
+    it('old generations have no voice fields; setCosts stores the USD breakdown', async () => {
+      const g = await repos.generations.insert(genInput(randomUUID()));
+      expect(g.costs).toBeUndefined();
+      expect(g.compose).toBeUndefined();
+      const updated = await repos.generations.setCosts(g._id, buildGenerationCosts({ videoUsd: 1.2, voiceUsd: 0.05 }));
+      expect(updated?.costs).toEqual({ videoUsd: 1.2, voiceUsd: 0.05, totalUsd: 1.25 });
+      expect(await repos.generations.setCosts(randomUUID(), buildGenerationCosts({ videoUsd: 1 }))).toBeNull();
+    });
+
+    it('addWarning is idempotent per code', async () => {
+      const g = await repos.generations.insert(genInput(randomUUID()));
+      expect(await repos.generations.addWarning(g._id, { code: 'VOICE_FAILED', message: 'a' })).toBe(true);
+      expect(await repos.generations.addWarning(g._id, { code: 'VOICE_FAILED', message: 'b' })).toBe(false);
+      expect(await repos.generations.addWarning(g._id, { code: 'COMPOSE_FAILED', message: 'c' })).toBe(true);
+      const got = await repos.generations.get(g._id);
+      expect(got?.warnings?.map((w) => w.code)).toEqual(['VOICE_FAILED', 'COMPOSE_FAILED']);
+      expect(got?.warnings?.[0]?.message).toBe('a');
+    });
+
+    it('setCompose: exactly one winner for none -> pending (parallel), startedAt kept on terminal', async () => {
+      const g = await repos.generations.insert(genInput(randomUUID()));
+      const wins = await Promise.all(
+        Array.from({ length: N }, () => repos.generations.setCompose(g._id, { status: 'pending' }, ['none'])),
+      );
+      expect(wins.filter(Boolean)).toHaveLength(1);
+      const pending = await repos.generations.get(g._id);
+      expect(pending?.compose?.status).toBe('pending');
+      expect(pending?.compose?.startedAt).toBeInstanceOf(Date);
+      expect(pending?.compose?.finishedAt).toBeUndefined();
+
+      // a transition from a state the doc is not in is refused
+      expect(await repos.generations.setCompose(g._id, { status: 'skipped' }, ['none'])).toBeNull();
+      const failed = await repos.generations.setCompose(
+        g._id,
+        { status: 'failed', error: { code: 'COMPOSE_FAILED', message: '$weird "text"' } },
+        ['pending'],
+      );
+      expect(failed?.compose?.status).toBe('failed');
+      expect(failed?.compose?.error?.message).toBe('$weird "text"');
+      expect(failed?.compose?.startedAt?.getTime()).toBe(pending?.compose?.startedAt?.getTime());
+      expect(failed?.compose?.finishedAt).toBeInstanceOf(Date);
+      // terminal state cannot be re-settled from pending
+      expect(await repos.generations.setCompose(g._id, { status: 'skipped' }, ['pending'])).toBeNull();
+    });
+
+    it('markComposed swaps output/rawOutput once, only from pending', async () => {
+      const g = await repos.generations.insert(genInput(randomUUID()));
+      await repos.generations.markSucceeded(g._id, { output: out('raw.mp4'), actualCost: 5 });
+      // not pending yet -> refused
+      expect(await repos.generations.markComposed(g._id, { output: out('composed.mp4') })).toBeNull();
+      await repos.generations.setCompose(g._id, { status: 'pending' }, ['none']);
+      const [a, b] = await Promise.all([
+        repos.generations.markComposed(g._id, {
+          output: out('composed.mp4'),
+          fitApplied: { removedSec: 1.5, gaps: 3 },
+        }),
+        repos.generations.markComposed(g._id, { output: out('composed.mp4') }),
+      ]);
+      expect([a, b].filter(Boolean)).toHaveLength(1);
+      const got = await repos.generations.get(g._id);
+      expect(got?.output?.key).toBe('composed.mp4');
+      expect(got?.rawOutput?.key).toBe('raw.mp4');
+      expect(got?.compose?.status).toBe('succeeded');
+      expect(got?.compose?.outputKey).toBe('composed.mp4');
+      expect(got?.compose?.startedAt).toBeInstanceOf(Date);
+      expect(got?.compose?.finishedAt).toBeInstanceOf(Date);
+      // settled: a late failure result cannot overwrite it
+      expect(await repos.generations.setCompose(g._id, { status: 'failed' }, ['pending'])).toBeNull();
     });
   });
 

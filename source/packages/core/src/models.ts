@@ -2,8 +2,10 @@
 // Validate with these schemas before writing (contract 02).
 import { z } from 'zod';
 import { InputValuesSchema } from './common.js';
+import { GenerationCostsSchema } from './costs.js';
 import {
   AspectRatioSchema,
+  ComposeStatusSchema,
   DebugEventKindSchema,
   GenerationStatusSchema,
   LedgerTypeSchema,
@@ -12,10 +14,14 @@ import {
   RunStatusSchema,
   RunTriggerSchema,
   VideoProviderIdSchema,
+  VoiceClipStatusSchema,
+  GenerationWarningCodeSchema,
 } from './enums.js';
 import { ErrorInfoSchema } from './errors.js';
 import { RunEventTypeSchema } from './events.js';
+import { ComposeErrorSchema, FitAppliedSchema } from './jobs.js';
 import { ProviderCostSchema } from './provider.js';
+import { VoiceSegmentSchema } from './voice.js';
 
 /** Collection names. */
 export const Collections = {
@@ -31,6 +37,8 @@ export const Collections = {
   creditAccounts: 'credit_accounts',
   creditLedger: 'credit_ledger',
   workspaceVersions: 'workspace_versions',
+  /** Voice-over clips (T-922): one per run, kept even when failed. */
+  voiceClips: 'voice_clips',
 } as const;
 export type CollectionName = (typeof Collections)[keyof typeof Collections];
 
@@ -124,6 +132,32 @@ export const GenerationOutputSchema = z.object({
 });
 export type GenerationOutput = z.infer<typeof GenerationOutputSchema>;
 
+/** Warning on a generation (admin/debug only — never shown to the customer). */
+export const GenerationWarningSchema = z.object({
+  code: GenerationWarningCodeSchema,
+  message: z.string().max(2000),
+});
+export type GenerationWarning = z.infer<typeof GenerationWarningSchema>;
+
+/**
+ * Voice compose state of a generation (T-922). Absent = the template has no voice (or the generation
+ * predates T-922). `pending` from the moment the `video.compose` job is enqueued; the terminal states
+ * come from `video.compose.result` (or the watchdog). On `succeeded`, `generation.output` points at the
+ * mixed file (`outputKey`) and the original video moves to `generation.rawOutput`.
+ */
+export const GenerationComposeSchema = z.object({
+  status: ComposeStatusSchema,
+  /** MinIO key of the mixed mp4 (succeeded). */
+  outputKey: z.string().optional(),
+  error: ComposeErrorSchema.optional(),
+  /** What `fitAudio` did when the voice was longer than the video. */
+  fitApplied: FitAppliedSchema.optional(),
+  /** When the join enqueued the compose job — the watchdog's `COMPOSE_STALE_MS` clock. */
+  startedAt: DateSchema.optional(),
+  finishedAt: DateSchema.optional(),
+});
+export type GenerationCompose = z.infer<typeof GenerationComposeSchema>;
+
 export const GenerationSchema = z.object({
   _id: DocIdSchema,
   projectId: z.string(),
@@ -146,11 +180,49 @@ export const GenerationSchema = z.object({
   providerJobId: z.string().nullable(),
   /** T-911: generated with the fake provider and no credit movement (admin debug only). */
   stub: z.boolean().default(false),
+  /**
+   * T-922 (all optional: generations written before T-922 parse unchanged).
+   * `costs`: USD breakdown set at settlement; `warnings`: admin-only notes (`VOICE_FAILED`,
+   * `COMPOSE_FAILED`); `compose`: voice mixing state; `rawOutput`: the ORIGINAL video (no voice) once
+   * `output` was replaced by the mixed one.
+   */
+  costs: GenerationCostsSchema.optional(),
+  warnings: z.array(GenerationWarningSchema).optional(),
+  compose: GenerationComposeSchema.optional(),
+  rawOutput: GenerationOutputSchema.nullable().optional(),
   createdAt: DateSchema,
   startedAt: DateSchema.nullable(),
   finishedAt: DateSchema.nullable(),
 });
 export type Generation = z.infer<typeof GenerationSchema>;
+
+// --- voice_clips (T-922) ---
+/**
+ * One voice-over clip (collection `voice_clips`, `_id` = audioId, unique `runId`). A failed attempt is
+ * stored too (`status: 'failed'`, `key: null`, `error`) so the admin can audit it. `costUsd` is 0 for a
+ * failed or stub clip; `characters` = characters sent (priced via `voiceCostUsd`).
+ */
+export const VoiceClipSchema = z.object({
+  _id: DocIdSchema,
+  projectId: z.string(),
+  runId: z.string(),
+  /** MinIO key `projects/<projectId>/voice/<audioId>.mp3`; null when the clip failed. */
+  key: z.string().nullable(),
+  mime: z.string(),
+  durationSec: z.number().nonnegative().nullable(),
+  characters: z.number().int().nonnegative(),
+  costUsd: z.number().nonnegative(),
+  voiceId: z.string(),
+  modelId: z.string(),
+  /** The agent's lines as sent (for debug display). */
+  segments: z.array(VoiceSegmentSchema),
+  status: VoiceClipStatusSchema,
+  error: ErrorInfoSchema.nullable().default(null),
+  /** Admin debug stub: no provider call (a tiny silent mp3), `costUsd` 0. */
+  stub: z.boolean().default(false),
+  createdAt: DateSchema,
+});
+export type VoiceClip = z.infer<typeof VoiceClipSchema>;
 
 // --- run_events ---
 /** Stored event. `payload` matches RunEventPayloads[type] (see events.ts). */

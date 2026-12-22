@@ -12,6 +12,7 @@
 | `env/agent.env` | agent-service |
 | `env/web.env` | web |
 | `env/admin.env` | admin (tuỳ chọn, không secret) |
+| `env/video.env` | video-service (v10, tuỳ chọn như admin; chỉ Redis + MinIO + ffmpeg, không có khoá provider) |
 
 ## Biến theo service
 
@@ -49,6 +50,10 @@ HIGGSFIELD_API_KEY=  HIGGSFIELD_SECRET=
 TEIN_API_KEY=                    # api only; MAGI-2 qua api.tein.ai
 ROUTER_INTERNAL_URL=http://llm-router:20128
 ROUTER_API_KEY=                 # để proxy /v1/models cho Admin
+ELEVENLABS_API_KEY=             # v10 (T-922): api only; tuỳ chọn — thiếu thì tính năng voice báo "chưa cấu hình". KHÔNG đưa cho agent-service/video-service/web
+ELEVENLABS_USD_PER_1K_CHARS=0.22   # v10: USD / 1000 ký tự (≈ gói Creator; người dùng chỉnh) — costUsd = ký tự × giá / 1000
+ELEVENLABS_DEFAULT_MODEL=eleven_multilingual_v2   # v10: model khi template.voice không có modelId
+ELEVENLABS_MAX_RETRIES=3        # v10: số lần thử lại lỗi tạm (429/5xx/mạng/timeout)
 ```
 
 ### agent-service
@@ -71,6 +76,21 @@ Agent-service **không được** có `GEMINI_*`, `HIGGSFIELD_*`, `TEIN_*`, `MIN
 - **Image agent (T-918)**: `Dockerfile.agent` (stage runtime) cài `python3` (apt, chỉ stdlib — không pip, không gói ngoài) để chạy script của skill qua tool `run_script` (xem `09-agent-mcp-tools.md` §"run_script"). Script skill chỉ được dùng thư viện chuẩn.
 - Scratch nằm trong `/tmp` của container (user `node`); `work_space` vẫn mount `:ro`. Biến env của agent-service (token, URL redis/mongo, router key) **không** được truyền cho script (env tiến trình script dựng từ đầu) và bị lọc khỏi env của tiến trình CLI Claude (chỉ `ANTHROPIC_BASE_URL`/`ANTHROPIC_AUTH_TOKEN`/`CLAUDE_CONFIG_DIR` được đặt tường minh).
 - Khuyến nghị (không bắt buộc, chưa đổi compose): `agent-service` thêm `tmpfs: /tmp` để scratch không ghi xuống layer container.
+
+Agent-service **không được** có `ELEVENLABS_*` (v10).
+
+### video-service (v10, T-922)
+```
+NODE_ENV=production
+REDIS_URL=redis://redis:6379
+MINIO_ENDPOINT=minio  MINIO_PORT=9000  MINIO_USE_SSL=false
+MINIO_ACCESS_KEY=  MINIO_SECRET_KEY=  MINIO_BUCKET=media     # đọc video gốc + mp3 VO, ghi mp4 đã ghép
+FFMPEG_BIN=ffmpeg  FFPROBE_BIN=ffprobe
+COMPOSE_CONCURRENCY=2           # số job ghép chạy cùng lúc
+COMPOSE_TIMEOUT_MS=             # trần thời gian 1 job ffmpeg (T-924 chọn mặc định)
+HEALTH_PORT=3002                # GET /health nội bộ, KHÔNG publish ra host
+```
+Video-service **không** có `GEMINI_*`/`HIGGSFIELD_*`/`TEIN_*`/`ELEVENLABS_*`/`MONGO_*`/`SERVICE_TOKEN`. Mẫu: `env/video.env.example` (T-924).
 
 ### web
 ```
@@ -100,6 +120,7 @@ NEXT_PUBLIC_API_URL=http://localhost:4000   # build-time, như web; không có s
 | `agent-service` | `docker/Dockerfile.agent` | — | `work_space:/workspace:ro`, `claude_config:/claude-config` | api, llm-router, redis |
 | `web` | `docker/Dockerfile.web` | 3000 | — | api |
 | `admin` | `docker/Dockerfile.admin` (image `abbott-ugc-admin:local`) | `${ADMIN_HOST_PORT:-3001}` → 3001 | — | api |
+| `video` | `docker/Dockerfile.video` (Node 22 + ffmpeg; v10, T-924) | — (health `HEALTH_PORT` chỉ nội bộ) | — | redis healthy, minio-init done |
 
 - Mọi service có `healthcheck` (api: `GET /health`).
 - `llm-router` env: `DATA_DIR=/app/data PORT=20128 HOSTNAME=0.0.0.0 REQUIRE_API_KEY=true` + các secret ở infra.

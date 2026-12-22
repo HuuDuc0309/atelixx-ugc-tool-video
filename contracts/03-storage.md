@@ -1,7 +1,7 @@
 # 03 — Storage (MinIO)
 
 - Bucket duy nhất: `media` (env `MINIO_BUCKET`), tạo bởi service `minio-init`.
-- Chỉ **api** đọc/ghi MinIO. agent-service và web **không** truy cập trực tiếp.
+- **api** đọc/ghi MinIO; v10: **video-service** cũng đọc/ghi (chỉ qua key trong job `video.compose`: đọc video gốc + mp3 VO, ghi `composed.mp4`; credential riêng ở `env/video.env`). agent-service và web **không** truy cập trực tiếp.
 - Client: `@ugc/shared/storage` — `putObject(key, buffer, mime)`, `getObject(key)`, `statObject(key)`, `presignGet(key, ttlSec=3600)`, `getRange(key, start, end)`.
 
 ## Key convention
@@ -10,6 +10,8 @@
 |---|---|
 | Ảnh tham chiếu khách upload | `projects/<projectId>/inputs/<imageId>.<ext>` |
 | Video output | `projects/<projectId>/generations/<generationId>/video.mp4` |
+| Giọng đọc (v10) | `projects/<projectId>/voice/<audioId>.mp3` (`voiceClipKey` trong core) |
+| Video đã ghép giọng (v10) | `projects/<projectId>/generations/<generationId>/composed.mp4` (`composedVideoKey` trong core; ghi bởi video-service) |
 
 - `<ext>` theo mime: `jpg` | `png` | `webp`.
 - Không lưu file template/cover trong MinIO (nằm ở `work_space/`).
@@ -24,3 +26,7 @@
 ## Ảnh gửi cho model video
 
 - api tải từ MinIO → (nếu adapter yêu cầu) resize cạnh dài ≤ 2048px, convert JPEG → gửi provider. Không sửa file gốc trong MinIO.
+
+## Video đã ghép giọng (v10)
+
+- Khi `generation.compose.status = 'succeeded'`: `generation.output.key` = `composed.mp4` (khách và `GET /api/projects/:id/video` phục vụ file này), `generation.rawOutput.key` = `video.mp4` (video gốc không VO; chỉ admin xem qua `GET /api/admin/debug/runs/:runId/video?raw=1`). Fallback (không ghép được): `output` giữ nguyên video gốc.

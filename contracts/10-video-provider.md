@@ -221,3 +221,24 @@ Gợi ý quy đổi: `credit/giây = USD/giây × CREDIT_PER_USD` (Happy Wan $0.
 Model không có internal pricing (cho resolution đó) → không cho gen (`400 INVALID_PARAMS`). MAGI-2 dùng
 mức mặc định 1080p = 89 credit/giây; UHD làm tròn từ $0.13128 thành 131 credit/giây trong ví dụ env,
 nhưng settlement cuối lấy `usage.cost × CREDIT_PER_USD` nên vẫn đối soát đúng cost thật.
+
+## Chi phí quy ra USD + giọng đọc (v10, T-922)
+
+**Nguyên tắc (người dùng chốt): mọi chi phí AI/voice quy hết ra USD** (`GenerationCosts` trong core); credit chỉ là phép nhân cuối `USD × CREDIT_PER_USD` lúc chốt.
+
+- Video: `videoUsd = providerCost.amount` khi provider báo cost thật; không có → ước tính từ `actualCost / CREDIT_PER_USD` (công thức credit hiện tại quy ngược). Cách chọn do worker `media.video`/join (T-927).
+- Voice: `voiceUsd = costUsd` của clip = `characters × ELEVENLABS_USD_PER_1K_CHARS / 1000` (`voiceCostUsd`, mặc định 0.22 USD/1K ký tự — người dùng chỉnh bằng env). Stub / clip lỗi = 0.
+- `generation.costs = buildGenerationCosts({ videoUsd, voiceUsd })` → `{ videoUsd, voiceUsd, totalUsd }` (6 số lẻ). Credit chốt = `totalUsd × CREDIT_PER_USD` khi cả hai có; hoàn cùng generation nếu thất bại hoàn toàn; voice xong mà video hỏng → hoàn phần video, `costs.voiceUsd` vẫn ghi (đã tốn thật). Idempotent như T-904. Settlement: T-927.
+
+### Interface `VoiceProvider` (core `voice.ts`; adapter ở `@ugc/providers`, chỉ api dùng)
+
+```ts
+interface VoiceProvider<TData extends Uint8Array = Uint8Array> {
+  id: 'elevenlabs';
+  isConfigured(): boolean;                              // có ELEVENLABS_API_KEY
+  listVoices(): Promise<VoiceDto[]>;                    // { voiceId, name, labels?, previewUrl? }[]
+  synthesize(input: { segments: VoiceSegment[]; voice: VoiceConfig; signal?: AbortSignal }):
+    Promise<{ data: TData; mime: 'audio/mpeg'; durationSec: number | null; characters: number }>;   // ONE mp3 cho mọi segment
+}
+```
+- Adapter retry lỗi tạm (429, 5xx, mạng, timeout) tối đa `ELEVENLABS_MAX_RETRIES` (3) với backoff; 4xx xác thực/validation **không** retry; lỗi map sang `ProviderError` (`PROVIDER_ERROR`/`TIMEOUT`/`INVALID_PARAMS`). Không bao giờ log khoá. `characters` = tổng ký tự thực gửi (`countVoiceCharacters`); **api** tính `costUsd` từ đó (adapter không trả giá). Khoá chỉ có trong env của api.

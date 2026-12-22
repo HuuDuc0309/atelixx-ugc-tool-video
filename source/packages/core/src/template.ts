@@ -13,6 +13,7 @@ import {
 } from './constants.js';
 import { AspectRatioSchema, VideoProviderIdSchema } from './enums.js';
 import { checkVideoParams, effectiveMaxRefImages, type VideoModelInfo } from './provider.js';
+import { VoiceConfigSchema } from './voice.js';
 
 /** `text` (default, backward compatible) or `select` (T-917: pick one of `options`). */
 export const TextFieldTypeSchema = z.enum(['text', 'select']);
@@ -171,6 +172,12 @@ export const TemplateBaseSchema = z.object({
   skills: z.array(z.string()).default([]),
   /** File names in work_space/rules/. */
   rules: z.array(z.string()).default([]),
+  /**
+   * T-922: voice-over (VO) template. Present ⇒ the agent must call `generate_voice` and the api mixes
+   * the clip into the video (contracts/14). Absent ⇒ the pre-T-922 flow, unchanged. Admin-only: never
+   * part of `PublicTemplateDto`.
+   */
+  voice: VoiceConfigSchema.optional(),
 });
 
 /**

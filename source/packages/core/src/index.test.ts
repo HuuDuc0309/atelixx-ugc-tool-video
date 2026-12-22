@@ -2,14 +2,16 @@ import { describe, expect, it } from 'vitest';
 import * as core from './index.js';
 
 describe('@ugc/core entry', () => {
-  it('exposes CONTRACT_VERSION = 9 and package name', () => {
-    expect(core.CONTRACT_VERSION).toBe(9);
+  it('exposes CONTRACT_VERSION = 10 and package name', () => {
+    expect(core.CONTRACT_VERSION).toBe(10);
     expect(core.PACKAGE_NAME).toBe('@ugc/core');
   });
 
   it('exposes queue names from contract 07', () => {
     expect(core.QUEUE_AGENT_RUN).toBe('agent.run');
     expect(core.QUEUE_MEDIA_VIDEO).toBe('media.video');
+    expect(core.QUEUE_VIDEO_COMPOSE).toBe('video.compose');
+    expect(core.QUEUE_VIDEO_COMPOSE_RESULT).toBe('video.compose.result');
   });
 
   it('exposes enums matching contract 00', () => {

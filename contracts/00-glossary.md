@@ -29,6 +29,13 @@ export const VideoProviderId  = ['gemini', 'higgsfield', 'tein'] as const;
 export const AspectRatio      = ['9:16', '16:9'] as const;
 export const StatusStep       = ['agent', 'prompt', 'video'] as const;
 export const StatusState      = ['running', 'done', 'error'] as const;
+// v10 (T-922)
+export const VoiceProviderId  = ['elevenlabs'] as const;
+export const VoiceClipStatus  = ['succeeded', 'failed'] as const;
+export const ComposeStatus    = ['pending', 'succeeded', 'failed', 'skipped'] as const;     // generations.compose.status
+export const ComposeResultStatus = ['succeeded', 'failed'] as const;                          // video.compose.result.status
+export const ComposeFitMode   = ['trim-silence'] as const;
+export const GenerationWarningCode = ['VOICE_FAILED', 'COMPOSE_FAILED'] as const;           // admin/debug only
 ```
 
 ## Hằng số (giá trị mặc định, override bằng env khi có)
@@ -50,6 +57,13 @@ export const StatusState      = ['running', 'done', 'error'] as const;
 | `VIDEO_LIMIT_BUFFER` | 1 | v9: giới hạn dùng thật = `max(1, giới hạn nhà cung cấp − 1)` |
 | `MEDIA_RATE_LIMIT_MIN/MAX/DEFAULT_DELAY_MS` | 1000 / 600000 / 30000 | v9: khoảng kẹp `Retry-After` và mặc định khi 429 trước submit không có header |
 | `VIDEO_TOTAL_CONCURRENCY_WARN` | 20 | v9: api log cảnh báo khi tổng concurrency các worker video vượt ngưỡng |
+| `VOICE_SEGMENTS_MIN/MAX`, `VOICE_SEGMENT_MAX_CHARS`, `VOICE_PAUSE_MAX_SEC` | 1 / 20, 500, 5 | v10: giới hạn đầu vào `generate_voice` |
+| `VOICE_MAX_INVALID_PARAMS_ATTEMPTS`, `VOICE_MAX_CLIPS_PER_RUN` | 3, 1 | v10: gọi lại `generate_voice` sau `INVALID_PARAMS`; clip tối đa/run |
+| `VOICE_ID_REGEX`, `VOICE_ID_PLACEHOLDER` | `^[A-Za-z0-9_-]{1,64}$`, `CHON_GIONG_O_ADMIN` | v10: `template.voice.voiceId` |
+| `ELEVENLABS_DEFAULT_MODEL_ID`, `DEFAULT_ELEVENLABS_USD_PER_1K_CHARS`, `DEFAULT_ELEVENLABS_MAX_RETRIES` | `eleven_multilingual_v2`, 0.22, 3 | v10: mặc định của env `ELEVENLABS_*` |
+| `QUEUE_VIDEO_COMPOSE`, `QUEUE_VIDEO_COMPOSE_RESULT` | `video.compose`, `video.compose.result` | v10: api ↔ video-service |
+| `VIDEO_COMPOSE_MIX_DEFAULTS`, `FIT_AUDIO_DEFAULTS` | 1 / 0.3 / 1 ; -35 dB, 0.15 s, 0.12 s, ×1.1 | v10: gain trộn + tham số `fitAudio` |
+| `VOICE_WAIT_AFTER_VIDEO_MS`, `COMPOSE_STALE_MS` | 120000, 600000 | v10: mặc định gợi ý cho join / watchdog compose |
 | `SSE_HEARTBEAT_MS` | 15000 | |
 | `AGENT_MAX_TURNS` | 20 | |
 

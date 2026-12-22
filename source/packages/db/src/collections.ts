@@ -11,6 +11,7 @@ import {
   type Run,
   type RunEventDoc,
   type Setting,
+  type VoiceClip,
   type WorkspaceVersion,
 } from '@ugc/core';
 import type { Collection, Db } from 'mongodb';
@@ -28,6 +29,8 @@ export type DbCollections = {
   creditAccounts: Collection<CreditAccount>;
   creditLedger: Collection<LedgerEntry>;
   workspaceVersions: Collection<WorkspaceVersion>;
+  /** Voice-over clips (T-922): one per run. */
+  voiceClips: Collection<VoiceClip>;
 };
 
 export function getCollections(db: Db): DbCollections {
@@ -43,5 +46,6 @@ export function getCollections(db: Db): DbCollections {
     creditAccounts: db.collection<CreditAccount>(Collections.creditAccounts),
     creditLedger: db.collection<LedgerEntry>(Collections.creditLedger),
     workspaceVersions: db.collection<WorkspaceVersion>(Collections.workspaceVersions),
+    voiceClips: db.collection<VoiceClip>(Collections.voiceClips),
   };
 }

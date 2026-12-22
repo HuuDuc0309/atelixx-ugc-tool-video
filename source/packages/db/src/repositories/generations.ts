@@ -1,10 +1,20 @@
 import {
   AppError,
+  FitAppliedSchema,
+  GenerationComposeSchema,
+  GenerationCostsSchema,
+  GenerationOutputSchema,
   GenerationSchema,
+  GenerationWarningSchema,
+  type ComposeStatus,
   type ErrorInfo,
+  type FitApplied,
   type Generation,
+  type GenerationCompose,
+  type GenerationCosts,
   type GenerationOutput,
   type GenerationStatus,
+  type GenerationWarning,
   type ProviderCost,
 } from '@ugc/core';
 import type { Filter } from 'mongodb';
@@ -30,6 +40,11 @@ export type InsertGenerationInput = Pick<
   /** T-911: admin debug stub generation (fake provider, no credit). Default false. */
   stub?: boolean;
 };
+
+/** `compose` as the caller states it; the repo owns `startedAt` / `finishedAt`. */
+export type SetComposeInput = Omit<GenerationCompose, 'startedAt' | 'finishedAt'>;
+/** Where a compose transition may start from: a status, or `'none'` = no `compose` field yet. */
+export type ComposeFrom = ComposeStatus | 'none';
 
 export type ListGenerationsOptions = {
   templateSlug?: string;
@@ -165,6 +180,114 @@ export function createGenerationsRepo(c: DbCollections) {
       return col.findOneAndUpdate(
         { _id: id, status: { $in: ['queued', 'running'] } },
         { $set: { status: 'failed', error: err, finishedAt: new Date() } },
+        { returnDocument: 'after' },
+      );
+    },
+
+    /**
+     * T-922: set `costs` (USD breakdown). Returns the updated doc, or null when the generation is missing.
+     * Overwrites; compute the whole breakdown with `buildGenerationCosts`.
+     */
+    setCosts(id: string, costs: GenerationCosts): Promise<Generation | null> {
+      const value = GenerationCostsSchema.parse(costs);
+      return col.findOneAndUpdate({ _id: id }, { $set: { costs: value } }, { returnDocument: 'after' });
+    },
+
+    /**
+     * T-922: append an admin-only warning, at most one per `code` (idempotent). Returns true when it
+     * was added, false when that code was already there (or the generation is missing).
+     */
+    async addWarning(id: string, warning: GenerationWarning): Promise<boolean> {
+      const value = GenerationWarningSchema.parse(warning);
+      const res = await col.updateOne(
+        { _id: id, 'warnings.code': { $ne: value.code } },
+        { $push: { warnings: value } },
+      );
+      return res.modifiedCount === 1;
+    },
+
+    /**
+     * T-922: write `compose` (status + outputKey/error/fitApplied). The repo stamps `startedAt` (kept
+     * from the first write) and, for a terminal state (`succeeded`/`failed`/`skipped`), `finishedAt`.
+     * `from` guards the transition: only a doc whose current state is listed is updated (`'none'` =
+     * no `compose` yet), so exactly one caller wins `none → pending` (the one that enqueues the job).
+     * Returns the updated doc, or null when the guard did not match / the generation is missing.
+     * To store the mixed video use `markComposed` (it also swaps `output`).
+     */
+    setCompose(
+      id: string,
+      input: SetComposeInput,
+      from?: readonly ComposeFrom[],
+    ): Promise<Generation | null> {
+      const compose = GenerationComposeSchema.omit({ startedAt: true, finishedAt: true }).parse(input);
+      const filter: Filter<Generation> = { _id: id };
+      if (from && from.length > 0) {
+        const statuses = from.filter((s): s is ComposeStatus => s !== 'none');
+        const alternatives: Filter<Generation>[] = [];
+        if (from.includes('none')) alternatives.push({ compose: { $exists: false } });
+        if (statuses.length > 0) alternatives.push({ 'compose.status': { $in: statuses } });
+        filter.$or = alternatives;
+      }
+      const now = new Date();
+      const terminal = compose.status !== 'pending';
+      const fixed: Record<string, unknown> = { ...compose };
+      if (terminal) fixed.finishedAt = now;
+      return col.findOneAndUpdate(
+        filter,
+        [
+          {
+            $set: {
+              compose: {
+                $mergeObjects: [
+                  { $literal: fixed },
+                  compose.status === 'skipped'
+                    ? {}
+                    : { startedAt: { $ifNull: ['$compose.startedAt', now] } },
+                ],
+              },
+            },
+          },
+        ],
+        { returnDocument: 'after' },
+      );
+    },
+
+    /**
+     * T-922: the video-service mixed the voice in. Atomic `compose.pending → succeeded`: the mixed file
+     * becomes `output`, the original video moves to `rawOutput`, `compose` records `outputKey`
+     * (= `output.key`), `fitApplied`, `finishedAt`. Returns the updated doc, or null when `compose` was
+     * not `pending` (already settled by the watchdog / a duplicate result) — only a non-null caller may
+     * continue with settlement.
+     */
+    markComposed(
+      id: string,
+      result: { output: GenerationOutput; fitApplied?: FitApplied },
+    ): Promise<Generation | null> {
+      const output = GenerationOutputSchema.parse(result.output);
+      const fitApplied = result.fitApplied ? FitAppliedSchema.parse(result.fitApplied) : undefined;
+      return col.findOneAndUpdate(
+        { _id: id, 'compose.status': 'pending' },
+        [
+          {
+            $set: {
+              rawOutput: '$output',
+              output: { $literal: output },
+              compose: {
+                $mergeObjects: [
+                  '$compose',
+                  {
+                    $literal: {
+                      status: 'succeeded',
+                      outputKey: output.key,
+                      ...(fitApplied ? { fitApplied } : {}),
+                      finishedAt: new Date(),
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        ],
         { returnDocument: 'after' },
       );
     },

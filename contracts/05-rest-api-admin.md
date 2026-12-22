@@ -65,6 +65,11 @@
 ### `GET /api/admin/video-models`
 - 200: `{ models: { provider: 'gemini' | 'higgsfield'; model: string; label: string; durations: number[] | { min: number; max: number }; aspectRatios: string[]; maxRefImages: number; configured: boolean }[] }` — `configured` = đã có key.
 
+## Giọng đọc (v10, T-922)
+
+### `GET /api/admin/voices`
+- 200 `ListVoicesRes = { voices: { voiceId: string; name: string; labels?: Record<string,string>; previewUrl?: string | null }[] }` — danh sách giọng ElevenLabs cho editor template (api cache vài phút). Chưa cấu hình `ELEVENLABS_API_KEY` / ElevenLabs lỗi → lỗi chuẩn `502 PROVIDER_ERROR` (message tiếng Việt) — UI báo ngắn và cho nhập tay `voiceId`. Chi tiết: `14-voice-and-video-service.md`.
+
 ## Log
 
 ### `GET /api/admin/generations?templateSlug=&model=&agentModel=&status=&limit=50&cursor=`
@@ -79,6 +84,10 @@ type GenerationLogDto = {
   estimatedCost: number; actualCost: number | null;
   providerCost?: { amount: number; currency: 'USD' } | null;   // v3, USD, để đối soát
   videoUrl: string | null; createdAt: string; durationMs: number | null;
+  // v10 (T-922), tất cả optional:
+  costs?: { videoUsd: number; voiceUsd: number; totalUsd: number };       // USD
+  warnings?: { code: 'VOICE_FAILED' | 'COMPOSE_FAILED'; message: string }[];   // chỉ admin
+  compose?: { status: 'pending' | 'succeeded' | 'failed' | 'skipped'; error?: { code: string; message: string }; fitApplied?: { removedSec: number; gaps: number; tempoApplied?: number; hardTrimmedSec?: number } };
 };
 ```
 - **v5 (T-911):** generation của lượt chạy thử có `stub: true`, `estimatedCost = 0`, `actualCost = 0`, không có ledger credit. (`GenerationLogDto` giữ nguyên shape; `stub` nằm trong `DebugRunStatusDto` và document Mongo.)
@@ -106,13 +115,24 @@ Xử lý (cả hai dạng): tạo project `debug: true` (note có tiền tố `[
   projectId; runId; projectStatus; runStatus; error;
   videoUrl;   // /api/admin/debug/runs/:id/video khi succeeded (route công khai 404 project debug)
   generation: { id; status; stub; provider; model; estimatedCost; actualCost;
-                providerCost; videoUrl; error } | null;
+                providerCost; videoUrl; error;
+                // v10 (T-922), optional:
+                rawVideoUrl?: string | null;        // /api/admin/debug/runs/:id/video?raw=1 khi video cuối là bản đã ghép
+                costs?: { videoUsd; voiceUsd; totalUsd };   // USD
+                warnings?: { code: 'VOICE_FAILED' | 'COMPOSE_FAILED'; message }[];
+                compose?: { status; error?; fitApplied? } } | null;
+  voiceUrl?: string | null;                         // v10: /api/admin/debug/runs/:id/voice khi có clip succeeded
+  voice?: { id /* audioId */; status; durationSec; characters; costUsd; voiceId; modelId; segments; error; stub } | null;   // v10: VoiceClipDto
 }
 ```
 - 404 nếu run/project không phải debug.
 
 ### `GET /api/admin/debug/runs/:runId/video`
 - 200/206 video/mp4 (HTTP `Range`) — stream object video của lượt debug từ MinIO. 404 khi chưa succeeded.
+- **v10 (T-922):** trả video cuối (`generation.output`: bản đã ghép giọng nếu có). Query `?raw=1` → video **gốc** (`generation.rawOutput`); 404 nếu không có bản gốc riêng.
+
+### `GET /api/admin/debug/runs/:runId/voice` (v10, T-922)
+- 200/206 audio/mpeg (HTTP `Range`) — mp3 của voice clip `succeeded` của lượt debug. 404 khi run không phải debug / chưa có clip / clip lỗi.
 
 ### `GET /api/admin/debug/runs/:runId/events`
 - 200 `{ events: DebugEventDto[] }` (theo `seq`, tối đa `DEBUG_RUN_MAX_EVENTS + 100`). `DebugEventDto = { id, projectId, runId, seq, kind, name, input, output, toolUseId, isError, createdAt }` (v6: thêm `toolUseId`, `isError`), `kind ∈ prompt|assistant|thinking|tool_call|tool_result|file|step|error|session|usage`; `input`/`output` là string đã cắt ≤ 64 KB (`DEBUG_FIELD_MAX_CHARS`, cắt thì kết thúc bằng `…[truncated]`). Ý nghĩa từng `kind` + trần tổng: xem `09-agent-mcp-tools.md` §Debug events.

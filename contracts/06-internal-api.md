@@ -79,6 +79,29 @@ type CreateMediaJobRes = { jobId: string /* = generationId */; estimatedCost: nu
 ```
 - **v8:** 202 là điểm **kết thúc** của tool `generate_video` — agent không poll, phiên agent dừng ngay sau đó (09). `status {step:'video', state:'running'}` phát ở đây; `done`/`error` + `artifact.created` + chốt run do worker `media.video`.
 
+## `POST /internal/voice` (v10, T-922)
+
+Đồng bộ (vài giây). Chi tiết: `14-voice-and-video-service.md`.
+
+Body:
+```ts
+type GenerateVoiceReq = {
+  runId: string; projectId: string;            // uuid; model không truyền, closure tool inject
+  segments: { text: string /* 1–500 */; pauseAfterSec?: number /* 0–5 */ }[];   // 1–20
+};
+```
+Giọng/model/thông số lấy từ `template.voice` của project (agent không chọn).
+
+Thứ tự kiểm tra: token → schema (`400 INVALID_PARAMS`) → run `running` & khớp project (`409 RUN_NOT_ACTIVE`) → template có `voice` (không → `400 INVALID_PARAMS`) và `voiceId` không phải placeholder (`422 TEMPLATE_INVALID`) → text không rỗng/khoảng trắng (`400 INVALID_PARAMS`) → run chưa có clip (`409 GENERATION_EXISTS`) → gọi ElevenLabs (retry ≤ `ELEVENLABS_MAX_RETRIES`; chưa cấu hình khoá / lỗi sau retry → `502 PROVIDER_ERROR`, hết giờ → `504 TIMEOUT`) → lưu MinIO `projects/<projectId>/voice/<audioId>.mp3` → ghi `voice_clips` (cả khi `failed`, để audit).
+
+200:
+```ts
+type GenerateVoiceRes = { audioId: string; durationSec: number | null; characters: number; costUsd: number };
+```
+- `costUsd = characters × ELEVENLABS_USD_PER_1K_CHARS / 1000`. Project debug có `stub` → **không gọi ElevenLabs**, mp3 giả ngắn, `characters` thật, `costUsd = 0`.
+- Tool `generate_voice` (09) gói kết quả thành `{ ok: true, ...res }` hoặc `{ error }`. Không đụng credit/luồng video: cộng chi phí voice vào credit là bước join/settlement của api (14).
+- Không phát `run_events` cho khách; debug event `step voice_*` khi project `debug`.
+
 ## `GET /internal/media/jobs/:jobId`
 
 (v8: agent-service **không còn gọi** endpoint này; giữ lại cho công cụ/test và đối soát.)

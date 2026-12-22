@@ -2,7 +2,7 @@
 // Values are defaults; apps may override some via env (see contracts/11) — env may only
 // tighten limits, core schemas use these defaults as the hard upper bound.
 
-export const CONTRACT_VERSION = 9;
+export const CONTRACT_VERSION = 10;
 
 // --- Limits (00-glossary) ---
 /**
@@ -91,6 +91,42 @@ export const MEDIA_VIDEO_JOB_OPTIONS = {
   backoff: { type: 'exponential', delay: 10_000 },
 } as const;
 
+/**
+ * T-922 (contracts/14): api -> video-service. Mixes a generated voice track into a generated video
+ * (jobId = generationId). Payload `VideoComposeJobSchema`.
+ */
+export const QUEUE_VIDEO_COMPOSE = 'video.compose';
+/** T-922: video-service -> api. Terminal outcome of one compose job (jobId = generationId). Payload `VideoComposeResultSchema`. */
+export const QUEUE_VIDEO_COMPOSE_RESULT = 'video.compose.result';
+
+/**
+ * BullMQ job options for `video.compose`. `attempts` covers transient failures only (MinIO download,
+ * temp I/O); a broken input or an ffmpeg failure is reported as a `failed` result, not thrown.
+ */
+export const VIDEO_COMPOSE_JOB_OPTIONS = {
+  attempts: 2,
+  backoff: { type: 'exponential', delay: 5_000 },
+  removeOnComplete: 1000,
+  removeOnFail: 1000,
+} as const;
+
+/** BullMQ job options for `video.compose.result` (the api consumer is idempotent). */
+export const VIDEO_COMPOSE_RESULT_JOB_OPTIONS = {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 2_000 },
+  removeOnComplete: 1000,
+  removeOnFail: 1000,
+} as const;
+
+/**
+ * Suggested defaults for the join step in api (T-927 may make them env-configurable):
+ * how long a finished video waits for a voice clip that has not arrived yet (agent handed off
+ * without calling `generate_voice` = no wait at all), and how long a compose may stay `pending`
+ * before the watchdog falls back to the raw video.
+ */
+export const VOICE_WAIT_AFTER_VIDEO_MS = 120_000;
+export const COMPOSE_STALE_MS = 600_000;
+
 // --- Credit (02-data-model) ---
 export const DEFAULT_CREDIT_ACCOUNT_ID = 'default';
 /** Default env CREDIT_PER_USD: internal credit per 1 USD of provider cost (contracts/10, 11). */
@@ -121,6 +157,8 @@ export const WORKSPACE_ALLOWED_EXTENSIONS = [
 export const MCP_SERVER_NAME = 'app';
 export const TOOL_GET_PROJECT_CONTEXT = 'get_project_context';
 export const TOOL_GENERATE_VIDEO = 'generate_video';
+/** T-922: synthesize the voice-over of a template that has `voice` (contracts/09, 14). */
+export const TOOL_GENERATE_VOICE = 'generate_voice';
 /** T-918: run a skill's Python script (no shell) / write a file into the run's scratch dir. */
 export const TOOL_RUN_SCRIPT = 'run_script';
 export const TOOL_WRITE_SCRATCH = 'write_scratch';
@@ -130,11 +168,56 @@ export const AGENT_ALLOWED_TOOLS = [
   'Grep',
   'mcp__app__get_project_context',
   'mcp__app__generate_video',
+  'mcp__app__generate_voice',
   'mcp__app__run_script',
   'mcp__app__write_scratch',
 ] as const;
 /** Built-in shell/file/web tools stay OFF (T-918: scripts + scratch files go through the `app` MCP tools). */
 export const AGENT_DISALLOWED_TOOLS = ['Write', 'Edit', 'Bash', 'WebFetch', 'WebSearch'] as const;
+
+// --- Voice-over (T-922, contracts/14) ---
+/** `generate_voice` input: 1–20 segments, each 1–500 characters, pause after a segment 0–5 s. */
+export const VOICE_SEGMENTS_MIN = 1;
+export const VOICE_SEGMENTS_MAX = 20;
+export const VOICE_SEGMENT_MAX_CHARS = 500;
+export const VOICE_PAUSE_MAX_SEC = 5;
+/** `generate_voice` may be called again after `INVALID_PARAMS` up to this many calls per run (like `generate_video`). */
+export const VOICE_MAX_INVALID_PARAMS_ATTEMPTS = 3;
+/** At most one voice clip per run (a second call -> `GENERATION_EXISTS`). */
+export const VOICE_MAX_CLIPS_PER_RUN = 1;
+/** `template.voice.voiceId`: ElevenLabs ids are alphanumeric; the regex also keeps it safe as a URL path segment. */
+export const VOICE_ID_REGEX = /^[A-Za-z0-9_-]{1,64}$/;
+/**
+ * Placeholder `voiceId` for a template whose admin has not chosen a voice yet (valid for the schema).
+ * api refuses to synthesize with it (`TEMPLATE_INVALID`, "chưa chọn giọng").
+ */
+export const VOICE_ID_PLACEHOLDER = 'CHON_GIONG_O_ADMIN';
+export const ELEVENLABS_DEFAULT_MODEL_ID = 'eleven_multilingual_v2';
+/** Default env ELEVENLABS_USD_PER_1K_CHARS: USD per 1000 characters (about the Creator plan; the owner tunes it). */
+export const DEFAULT_ELEVENLABS_USD_PER_1K_CHARS = 0.22;
+/** Default env ELEVENLABS_MAX_RETRIES: retries of a transient failure (429, 5xx, network, timeout). */
+export const DEFAULT_ELEVENLABS_MAX_RETRIES = 3;
+/** Stored voice clip: mime of the mp3 produced by every voice adapter. */
+export const VOICE_MIME = 'audio/mpeg';
+
+/**
+ * Defaults for `video.compose` (api fills `mix` from here unless configured otherwise; video-service
+ * uses the fit numbers as defaults of `fitAudio`). Volumes are linear gains (1 = unchanged).
+ */
+export const VIDEO_COMPOSE_MIX_DEFAULTS = {
+  videoVolume: 1,
+  duckedVideoVolume: 0.3,
+  voiceVolume: 1,
+} as const;
+export const FIT_AUDIO_DEFAULTS = {
+  /** `silencedetect` noise floor (dB) and minimum silence length (s). */
+  silenceThresholdDb: -35,
+  silenceMinSec: 0.15,
+  /** Each silent gap keeps at least this much after trimming (s). */
+  gapKeepSec: 0.12,
+  /** Largest `atempo` applied when trimming silence is not enough. */
+  maxTempo: 1.1,
+} as const;
 
 // --- Skill script sandbox (T-918, contracts/09 §"Script sandbox") ---
 /** Wall clock per `run_script` call; the process group is SIGKILLed after this. */
@@ -158,6 +241,12 @@ export const SCRATCH_ALLOWED_EXTENSIONS = ['.md', '.txt', '.json', '.csv'] as co
 /** Admin-only media paths (T-911): a debug project is invisible to the public API. */
 export const AdminApiPaths = {
   debugVideo: (runId: string): string => `/api/admin/debug/runs/${runId}/video`,
+  /** T-922: the ORIGINAL video (no voice) of a composed debug run, same route + `?raw=1`. */
+  debugRawVideo: (runId: string): string => `/api/admin/debug/runs/${runId}/video?raw=1`,
+  /** T-922: mp3 of the run's voice clip (HTTP Range). */
+  debugVoice: (runId: string): string => `/api/admin/debug/runs/${runId}/voice`,
+  /** T-922: ElevenLabs voice list for the template editor. */
+  voices: '/api/admin/voices',
 } as const;
 
 export const ApiPaths = {

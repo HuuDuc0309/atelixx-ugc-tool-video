@@ -5,8 +5,10 @@
 | `agent.run` | api (submit) | agent-service | env `WORKER_CONCURRENCY` (M1 = 1) |
 | `media.video.<provider>.<model>` | api (internal media job) | api (media worker, **1 worker/model**) | v9: giới hạn hiệu dụng của model (`VIDEO_LIMITS` > catalog > mặc định, trừ 1) — concurrency + limiter `perMin`/phút |
 | `media.video` (cũ) | — (không enqueue nữa) | api (1 worker thoát hàng, concurrency 1) | v9: chỉ để xử lý job tồn từ trước T-921 |
+| `video.compose` | api (bước join voice+video) | **video-service** | v10 (T-922): env `COMPOSE_CONCURRENCY` |
+| `video.compose.result` | video-service | api (worker nhận kết quả) | v10: 1 |
 
-Tên queue export từ `@ugc/core`: `QUEUE_AGENT_RUN = 'agent.run'`, `QUEUE_MEDIA_VIDEO = 'media.video'` (tên **cũ**, chỉ để thoát hàng) và hàm `mediaVideoQueueName(provider, model)` → `media.video.<provider>.<model>`.
+Tên queue export từ `@ugc/core`: `QUEUE_VIDEO_COMPOSE = 'video.compose'`, `QUEUE_VIDEO_COMPOSE_RESULT = 'video.compose.result'` (v10), `QUEUE_AGENT_RUN = 'agent.run'`, `QUEUE_MEDIA_VIDEO = 'media.video'` (tên **cũ**, chỉ để thoát hàng) và hàm `mediaVideoQueueName(provider, model)` → `media.video.<provider>.<model>`.
 
 ### v9 (T-921): mỗi model video một queue + một worker
 
@@ -50,3 +52,22 @@ const MediaVideoJobSchema = z.object({
 
 - Run `running` quá `RUN_STALE_MS` (mặc định 20', tính từ `startedAt`) → set `failed` + `TIMEOUT`, project `failed`, refund generation chưa xong.
 - v8: áp dụng **cả run đã bàn giao** (`agentFinishedAt` đã ghi nhưng job không bao giờ xong — vd worker chết/kẹt hàng đợi). Run đã được worker đóng thì không bị đụng (điều kiện `queued|running`). Project debug: watchdog ghi thêm `media_job_status failed` + `run_finished {source:'watchdog'}` để console admin dừng. Không đổi `MEDIA_JOB_TIMEOUT_MS`.
+
+## `video.compose` và `video.compose.result` (v10, T-922)
+
+Chi tiết + lý do: `14-voice-and-video-service.md`. Chỉ có khi template bật `voice`.
+
+```ts
+// VideoComposeJobSchema — api → video-service, jobId = generationId
+{ generationId, runId, projectId,                 // uuid
+  videoKey, voiceKey, outputKey,                  // MinIO key (video gốc, mp3 VO, nơi ghi mp4 đã ghép)
+  mix: { videoVolume, duckedVideoVolume, voiceVolume },        // gain 0–4; VIDEO_COMPOSE_MIX_DEFAULTS = 1 / 0.3 / 1
+  fit: { mode: 'trim-silence', maxDurationSec } }              // maxDurationSec = độ dài video thật
+
+// VideoComposeResultSchema — video-service → api, jobId = generationId
+{ generationId, runId, status: 'succeeded', outputKey, durationSec?, fitApplied?: { removedSec, gaps, tempoApplied?, hardTrimmedSec? } }
+| { generationId, runId, status: 'failed', error: { code, message } }
+```
+- Options: `VIDEO_COMPOSE_JOB_OPTIONS` = `attempts: 2` + backoff mũ 5 s (chỉ lỗi tạm: tải MinIO, I/O); `VIDEO_COMPOSE_RESULT_JOB_OPTIONS` = `attempts: 3`; cả hai `removeOnComplete/Fail: 1000`.
+- Lỗi ffmpeg/timeout/đầu vào hỏng → result `failed` (mã `COMPOSE_FAILED` | `COMPOSE_INPUT_INVALID` | `COMPOSE_TIMEOUT`); service không tự fallback. Worker nhận kết quả (api) **idempotent**: `generations.markComposed` (thành công) / `setCompose(failed, ['pending'])` chỉ một bên thắng; bên thua (kết quả trùng, hoặc watchdog đã fallback) không làm gì.
+- **Join (api):** `compose: pending` rồi enqueue, hoặc chốt ngay bằng video gốc (fallback) — xem 14. Run chỉ chốt sau ghép/fallback; watchdog giữ `RUN_STALE_MS` cho cả run đang chờ compose, riêng `compose.pending` quá `COMPOSE_STALE_MS` (600 000) → fallback video gốc.

@@ -82,6 +82,16 @@ const TemplateSchema = z.object({
   instructionsFile: z.string().default('instructions.md'),
   skills: z.array(z.string()).default([]),     // tên thư mục trong .claude/skills
   rules: z.array(z.string()).default([]),      // tên file trong rules/
+  // v10 (T-922): template giọng đọc (VO). Có `voice` ⇒ agent phải gọi `generate_voice`; không có ⇒ luồng cũ. Admin chọn giọng; agent không chọn; khách không thấy.
+  voice: z.object({
+    provider: z.literal('elevenlabs'),
+    voiceId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),   // placeholder hợp lệ: 'CHON_GIONG_O_ADMIN' (api từ chối đọc với placeholder: TEMPLATE_INVALID)
+    modelId: z.string().min(1).max(100).optional(),       // mặc định env ELEVENLABS_DEFAULT_MODEL → 'eleven_multilingual_v2'
+    stability: z.number().min(0).max(1).optional(),
+    similarityBoost: z.number().min(0).max(1).optional(),
+    style: z.number().min(0).max(1).optional(),
+    speed: z.number().min(0.7).max(1.2).optional(),
+  }).optional(),
 });
 ```
 

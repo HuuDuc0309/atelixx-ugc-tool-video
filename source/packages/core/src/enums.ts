@@ -61,3 +61,38 @@ export const DebugEventKind = [
 ] as const;
 export type DebugEventKind = (typeof DebugEventKind)[number];
 export const DebugEventKindSchema = z.enum(DebugEventKind);
+
+// --- Voice-over (T-922, contracts/14) ---
+/** Voice (text-to-speech) providers. Only ElevenLabs today. */
+export const VoiceProviderId = ['elevenlabs'] as const;
+export type VoiceProviderId = (typeof VoiceProviderId)[number];
+export const VoiceProviderIdSchema = z.enum(VoiceProviderId);
+
+/** `voice_clips.status`: a failed clip is kept for audit (one clip per run). */
+export const VoiceClipStatus = ['succeeded', 'failed'] as const;
+export type VoiceClipStatus = (typeof VoiceClipStatus)[number];
+export const VoiceClipStatusSchema = z.enum(VoiceClipStatus);
+
+/** `generations.compose.status`: `skipped` = no compose happened (no voice / no video-service). */
+export const ComposeStatus = ['pending', 'succeeded', 'failed', 'skipped'] as const;
+export type ComposeStatus = (typeof ComposeStatus)[number];
+export const ComposeStatusSchema = z.enum(ComposeStatus);
+
+/** `video.compose.result.status` (terminal only). */
+export const ComposeResultStatus = ['succeeded', 'failed'] as const;
+export type ComposeResultStatus = (typeof ComposeResultStatus)[number];
+export const ComposeResultStatusSchema = z.enum(ComposeResultStatus);
+
+/** How `fitAudio` shortens a voice track that is longer than the video (T-924). */
+export const ComposeFitMode = ['trim-silence'] as const;
+export type ComposeFitMode = (typeof ComposeFitMode)[number];
+export const ComposeFitModeSchema = z.enum(ComposeFitMode);
+
+/**
+ * Codes of `generations.warnings[]` (admin/debug only, never shown to the customer):
+ * `VOICE_FAILED` = the template has a voice but no usable voice clip → the raw video was delivered;
+ * `COMPOSE_FAILED` = the video-service could not mix the voice in → the raw video was delivered.
+ */
+export const GenerationWarningCode = ['VOICE_FAILED', 'COMPOSE_FAILED'] as const;
+export type GenerationWarningCode = (typeof GenerationWarningCode)[number];
+export const GenerationWarningCodeSchema = z.enum(GenerationWarningCode);
