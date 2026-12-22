@@ -197,6 +197,8 @@ export class GeminiVideoProvider implements VideoProvider {
       },
       deadline,
       signal,
+      // T-921: a 429 on the submit means no interaction was created (safe to defer).
+      true,
     );
 
     while (interaction.status !== 'completed') {
@@ -282,6 +284,7 @@ export class GeminiVideoProvider implements VideoProvider {
     init: RequestInit,
     deadline: number,
     signal?: AbortSignal,
+    preAccept = false,
   ): Promise<T> {
     throwIfAborted(signal);
     const budget = Math.min(REQUEST_TIMEOUT_MS, deadline - Date.now());
@@ -305,7 +308,10 @@ export class GeminiVideoProvider implements VideoProvider {
     if (!response.ok) {
       const detail = (await response.json().catch(() => ({}))) as { error?: { message?: string } };
       const message = `Gemini ${response.status}: ${(detail.error?.message ?? 'request failed').slice(0, 300)}`;
-      throw providerErrorFromHttp(response.status, message);
+      throw providerErrorFromHttp(response.status, message, {
+        preAccept,
+        retryAfter: response.headers.get('retry-after'),
+      });
     }
     return (await response.json()) as T;
   }

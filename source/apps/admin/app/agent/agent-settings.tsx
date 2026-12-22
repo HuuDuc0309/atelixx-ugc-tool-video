@@ -68,6 +68,28 @@ function promptLimit(model: AdminVideoModelDto): string {
   return `${minChars ?? '?'}–${maxChars ?? '?'} ký tự`;
 }
 
+const LIMIT_SOURCE: Record<string, string> = { env: 'env VIDEO_LIMITS', catalog: 'tài liệu', default: 'mặc định' };
+
+/** T-921: what the api really runs the model at (read-only; the provider limit minus 1). */
+function runLimits(model: AdminVideoModelDto): string {
+  const effective = model.effectiveLimits;
+  if (!effective) return 'chưa có';
+  return `${effective.concurrency} song song · ${effective.perMin}/phút`;
+}
+
+function runLimitsNote(model: AdminVideoModelDto): string {
+  const effective = model.effectiveLimits;
+  if (!effective) return '';
+  const declared = effective.declared;
+  const raw = [
+    declared.concurrency !== null ? `${declared.concurrency} song song` : null,
+    declared.perMin !== null ? `${declared.perMin}/phút` : null,
+  ].filter(Boolean);
+  const origin = LIMIT_SOURCE[effective.source.concurrency] ?? effective.source.concurrency;
+  const verified = model.limits ? (model.limits.verified ? '' : ' · chưa xác minh') : '';
+  return raw.length > 0 ? `Giới hạn gốc ${raw.join(', ')} (${origin}), chạy trừ 1${verified}` : `Giới hạn chưa rõ, dùng mặc định${verified}`;
+}
+
 export function AgentSettings() {
   const toast = useToast();
   const [attempt, setAttempt] = useState(0);
@@ -376,6 +398,8 @@ export function AgentSettings() {
                       <div className="text-muted">
                         Env: {model.requiredEnv.map((group) => group.join(' + ')).join(' hoặc ')}
                       </div>
+                      <div>Đang chạy: {runLimits(model)}</div>
+                      <div className="max-w-64 text-muted">{runLimitsNote(model)}</div>
                     </td>
                     <td className="py-2 pr-4 align-top text-text">
                       <div>Ảnh {countRange(model.inputs.images.minCount, model.inputs.images.maxCount)}</div>

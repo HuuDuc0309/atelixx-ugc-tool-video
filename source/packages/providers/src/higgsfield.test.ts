@@ -262,6 +262,17 @@ describe('HiggsfieldVideoProvider request flow', () => {
     }
   });
 
+  it('429 on the submit is a deferrable rate limit; 429 on the status poll is not (T-921)', async () => {
+    const submit = await provider(backend({ submitStatus: 429 }).fetchImpl)
+      .generate(baseInput({ model: HAPPY_WAN_MODEL }))
+      .catch((value: unknown) => value);
+    expect(isProviderError(submit) && submit.retryable && submit.rateLimit !== undefined).toBe(true);
+    const other = await provider(backend({ submitStatus: 500 }).fetchImpl)
+      .generate(baseInput({ model: HAPPY_WAN_MODEL }))
+      .catch((value: unknown) => value);
+    expect(isProviderError(other) && other.rateLimit === undefined).toBe(true);
+  });
+
   it('failed/nsfw/canceled are non-retryable; out of credit has a clear message', async () => {
     const failed = await provider(
       backend({ statuses: [{ status: 'failed', error: 'render failed' }] }).fetchImpl,

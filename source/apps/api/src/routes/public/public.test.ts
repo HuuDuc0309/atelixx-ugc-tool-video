@@ -316,7 +316,7 @@ function makeApp(state: FakeRepos, overrides: Partial<ApiContext> = {}): Fastify
     repos: state.repos,
     storage: state.storage,
     workspace: createWorkspace(workSpaceRoot),
-    queues: { agentRun: { add: vi.fn().mockResolvedValue(undefined) }, mediaVideo: { add: vi.fn() } },
+    queues: { agentRun: { add: vi.fn().mockResolvedValue(undefined) }, mediaVideo: { forModel: () => ({ add: vi.fn() }) } },
     ...overrides,
   } as unknown as ApiContext;
   const app = createServer(ctx);
@@ -830,7 +830,7 @@ describe('POST /api/projects/:id/submit — success', () => {
     const state = createFakeRepos();
     const agentRunAdd = vi.fn().mockResolvedValue(undefined);
     const app = makeApp(state, {
-      queues: { agentRun: { add: agentRunAdd }, mediaVideo: { add: vi.fn() } },
+      queues: { agentRun: { add: agentRunAdd }, mediaVideo: { forModel: () => ({ add: vi.fn() }) } },
     } as unknown as Partial<ApiContext>);
     const id = await createProject(app);
 
@@ -934,7 +934,7 @@ describe('POST /api/projects/:id/submit — success', () => {
     const failing = makeApp(state, {
       queues: {
         agentRun: { add: vi.fn().mockRejectedValue(new Error('redis down')) },
-        mediaVideo: { add: vi.fn() },
+        mediaVideo: { forModel: () => ({ add: vi.fn() }) },
       },
     } as unknown as Partial<ApiContext>);
     const id = await createProject(failing);

@@ -260,6 +260,27 @@ describe('GeminiVideoProvider', () => {
     }
   });
 
+  it('429 on the submit defers (Retry-After honoured); 429 on a poll does not (T-921)', async () => {
+    const submit = newProvider(ENV_API_KEY, () =>
+      new Response(JSON.stringify({ error: { message: 'quota' } }), {
+        status: 429,
+        headers: { 'content-type': 'application/json', 'retry-after': '90' },
+      }),
+    );
+    const err = await submit.generate(baseInput()).catch((e: unknown) => e);
+    expect(isProviderError(err) && err.rateLimit?.retryAfterMs === 90_000).toBe(true);
+
+    let calls = 0;
+    const poll = newProvider(ENV_API_KEY, (_url, init) => {
+      calls += 1;
+      if (init.method === 'POST') return jsonResponse({ id: 'v1_a', status: 'in_progress' });
+      return jsonResponse({ error: { message: 'slow down' } }, 429);
+    });
+    const pollErr = await poll.generate(baseInput()).catch((e: unknown) => e);
+    expect(isProviderError(pollErr) && pollErr.retryable && pollErr.rateLimit === undefined).toBe(true);
+    expect(calls).toBe(2);
+  });
+
   it('failed interaction -> non-retryable with the provider reason', async () => {
     const provider = newProvider(ENV_API_KEY, () =>
       jsonResponse({ id: 'v1_f', status: 'failed', error: { message: 'safety blocked' } }),

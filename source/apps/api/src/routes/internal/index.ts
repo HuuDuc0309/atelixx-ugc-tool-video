@@ -1,6 +1,6 @@
 // Internal routes (agent-service → api) — contracts/06-internal-api.md.
 // Registered with prefix `/internal`; every request must carry `X-Service-Token`.
-import { MEDIA_VIDEO_JOB_OPTIONS, QUEUE_MEDIA_VIDEO, SERVICE_TOKEN_HEADER, type RunEvent } from '@ugc/core';
+import { MEDIA_VIDEO_JOB_OPTIONS, SERVICE_TOKEN_HEADER, mediaVideoQueueName, type RunEvent } from '@ugc/core';
 import { emitEvent, publish } from '@ugc/shared';
 import { estimateCost, hasPricing, listVideoModels } from '@ugc/providers';
 import type { FastifyPluginAsync, preHandlerHookHandler } from 'fastify';
@@ -49,9 +49,10 @@ export function createInternalRoutes(ctx: ApiContext): FastifyPluginAsync {
       hasPricing(provider, model, ctx.config.VIDEO_PRICING, resolution),
     listVideoModels,
     cancelQueued: createQueuedGenerationCanceller(ctx.repos),
-    enqueueMediaVideo: async (job) => {
-      // jobId = generationId: a retried request can never queue the same generation twice.
-      await ctx.queues.mediaVideo.add(QUEUE_MEDIA_VIDEO, job, {
+    enqueueMediaVideo: async (job, { provider, model }) => {
+      // T-921: one queue per video model. jobId = generationId: a retried request can never queue the
+      // same generation twice.
+      await ctx.queues.mediaVideo.forModel(provider, model).add(mediaVideoQueueName(provider, model), job, {
         ...MEDIA_VIDEO_JOB_OPTIONS,
         jobId: job.generationId,
       });

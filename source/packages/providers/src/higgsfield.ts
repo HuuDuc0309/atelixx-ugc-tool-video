@@ -7,7 +7,7 @@
 // Image-URL decision: the adapter owns upload. `VideoProvider.generate` keeps taking image
 // Buffers, so api passes the MinIO bytes exactly like for Gemini and does NOT presign anything.
 import { checkVideoParams } from '@ugc/core';
-import { ProviderError, providerErrorFromHttp } from './errors.js';
+import { ProviderError, parseRetryAfterMs, providerErrorFromHttp } from './errors.js';
 import { probeVideo } from './ffprobe.js';
 import { prepareReferenceImages } from './image-prep.js';
 import {
@@ -196,6 +196,8 @@ export class HiggsfieldVideoProvider implements VideoProvider {
       },
       deadline,
       signal,
+      // T-921: a 429 on the submit means Higgsfield created no request yet (safe to defer).
+      true,
     );
     const requestId = submitted.request_id;
     if (!requestId) {
@@ -291,6 +293,7 @@ export class HiggsfieldVideoProvider implements VideoProvider {
       },
       deadline,
       signal,
+      true,
     );
     if (!upload.public_url || !upload.upload_url) {
       throw new ProviderError(
@@ -323,6 +326,9 @@ export class HiggsfieldVideoProvider implements VideoProvider {
         `Higgsfield reference image upload failed (${put.status})`,
         'PROVIDER_ERROR',
         put.status >= 500 || put.status === 429,
+        put.status === 429
+          ? { rateLimit: { retryAfterMs: parseRetryAfterMs(put.headers.get('retry-after')) } }
+          : undefined,
       );
     }
     return upload.public_url;
@@ -358,6 +364,7 @@ export class HiggsfieldVideoProvider implements VideoProvider {
     init: RequestInit,
     deadline: number,
     signal?: AbortSignal,
+    preAccept = false,
   ): Promise<T> {
     throwIfAborted(signal);
     const budget = Math.min(REQUEST_TIMEOUT_MS, deadline - Date.now());
@@ -391,10 +398,10 @@ export class HiggsfieldVideoProvider implements VideoProvider {
         detail.message ??
         detail.error ??
         'request failed';
-      throw providerErrorFromHttp(
-        response.status,
-        `Higgsfield ${response.status}: ${message.slice(0, 300)}`,
-      );
+      throw providerErrorFromHttp(response.status, `Higgsfield ${response.status}: ${message.slice(0, 300)}`, {
+        preAccept,
+        retryAfter: response.headers.get('retry-after'),
+      });
     }
     return (await response.json()) as T;
   }

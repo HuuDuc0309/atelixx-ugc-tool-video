@@ -2,7 +2,7 @@
 // Reference images stay private: Tein documents HTTPS URLs or base64 data for media inputs, so the
 // adapter sends prepared JPEGs as data URIs instead of exposing MinIO or managing public URLs.
 import { checkVideoParams } from '@ugc/core';
-import { ProviderError } from './errors.js';
+import { ProviderError, parseRetryAfterMs } from './errors.js';
 import { probeVideo } from './ffprobe.js';
 import { prepareReferenceImages } from './image-prep.js';
 import { cloneModelInfo, MAGI2_MODEL, MAGI2_MODEL_INFO } from './catalog.js';
@@ -132,6 +132,8 @@ export class TeinVideoProvider implements VideoProvider {
       },
       deadline,
       input.signal,
+      // T-921: a 429 on the submit means Tein created nothing (concurrency_limit_exceeded / rate_limited).
+      true,
     );
     const providerJobId = stringValue(submitted.id);
     if (!providerJobId) {
@@ -210,6 +212,7 @@ export class TeinVideoProvider implements VideoProvider {
     init: RequestInit,
     deadline: number,
     signal?: AbortSignal,
+    preAccept = false,
   ): Promise<T> {
     throwIfAborted(signal);
     const budget = Math.min(REQUEST_TIMEOUT_MS, deadline - Date.now());
@@ -230,7 +233,7 @@ export class TeinVideoProvider implements VideoProvider {
       }
       throw new ProviderError('Could not reach the Tein API', 'PROVIDER_ERROR', true, { cause });
     }
-    if (!response.ok) throw await teinHttpError(response);
+    if (!response.ok) throw await teinHttpError(response, preAccept);
     try {
       return (await response.json()) as T;
     } catch (cause) {
@@ -292,7 +295,7 @@ async function prepareImageDataUris(
   );
 }
 
-async function teinHttpError(response: Response): Promise<ProviderError> {
+async function teinHttpError(response: Response, preAccept: boolean): Promise<ProviderError> {
   const body = (await response.json().catch(() => ({}))) as TeinErrorBody;
   const nested = typeof body.error === 'object' && body.error !== null ? body.error : undefined;
   const code = stringValue(nested?.code) ?? stringValue(body.code);
@@ -304,6 +307,11 @@ async function teinHttpError(response: Response): Promise<ProviderError> {
   const text = `Tein ${response.status}${code ? ` ${code}` : ''}: ${message.slice(0, 300)}`;
   if (response.status === 408 || response.status === 504) {
     return new ProviderError(text, 'TIMEOUT', true);
+  }
+  if (response.status === 429 && preAccept) {
+    return new ProviderError(text, 'PROVIDER_ERROR', true, {
+      rateLimit: { retryAfterMs: parseRetryAfterMs(response.headers.get('retry-after')) },
+    });
   }
   if (response.status === 429 || response.status >= 500) {
     return new ProviderError(text, 'PROVIDER_ERROR', true);

@@ -237,7 +237,7 @@ function makeApp(state: FakeState): FastifyInstance {
     repos: state.repos,
     storage: {},
     workspace: createWorkspace(workSpaceRoot),
-    queues: { agentRun: { add: vi.fn() }, mediaVideo: { add: vi.fn() } },
+    queues: { agentRun: { add: vi.fn() }, mediaVideo: { forModel: () => ({ add: vi.fn() }) } },
   } as unknown as ApiContext;
   const app = createServer(ctx);
   openApps.push(app);

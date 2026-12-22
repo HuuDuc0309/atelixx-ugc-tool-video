@@ -3,9 +3,19 @@
 | Queue | Producer | Consumer | Concurrency |
 |---|---|---|---|
 | `agent.run` | api (submit) | agent-service | env `WORKER_CONCURRENCY` (M1 = 1) |
-| `media.video` | api (internal media job) | api (media worker) | env `RATE_VIDEO_CONCURRENCY` (M1 = 1) + limiter `RATE_VIDEO_PER_MIN`/phút |
+| `media.video.<provider>.<model>` | api (internal media job) | api (media worker, **1 worker/model**) | v9: giới hạn hiệu dụng của model (`VIDEO_LIMITS` > catalog > mặc định, trừ 1) — concurrency + limiter `perMin`/phút |
+| `media.video` (cũ) | — (không enqueue nữa) | api (1 worker thoát hàng, concurrency 1) | v9: chỉ để xử lý job tồn từ trước T-921 |
 
-Tên queue export từ `@ugc/core`: `QUEUE_AGENT_RUN = 'agent.run'`, `QUEUE_MEDIA_VIDEO = 'media.video'`.
+Tên queue export từ `@ugc/core`: `QUEUE_AGENT_RUN = 'agent.run'`, `QUEUE_MEDIA_VIDEO = 'media.video'` (tên **cũ**, chỉ để thoát hàng) và hàm `mediaVideoQueueName(provider, model)` → `media.video.<provider>.<model>`.
+
+### v9 (T-921): mỗi model video một queue + một worker
+
+- **Tên queue:** `mediaVideoQueueName` chữ thường, `/` → `.`, ký tự ngoài `[a-z0-9._-]` → `-` (BullMQ cấm `:`). Vd `media.video.tein.magi-2`, `media.video.higgsfield.alibaba.wan-3.0.reference-to-video`, `media.video.gemini.gemini-omni-1.1-flash`. Không bao giờ trùng `media.video`.
+- **Enqueue:** `POST /internal/media/jobs` chọn queue theo `provider/model` của template (`ctx.queues.mediaVideo.forModel(provider, model)`, producer tạo lười, 1/queue). Job name = tên queue; `jobId = generationId`, options không đổi.
+- **Worker:** lúc khởi động api lập kế hoạch từ catalog: mỗi model `available` **và có entry `VIDEO_PRICING`** (model chưa có giá không enqueue được) có 1 worker với `concurrency` = `limits.concurrency` hiệu dụng, `limiter { max: perMin hiệu dụng, duration: 60000 }`. Log mỗi worker + tổng.
+- **Giới hạn hiệu dụng** (`resolveVideoLimits`, từng field): env `VIDEO_LIMITS` > `VideoModelInfo.limits` (catalog, từ tài liệu nhà cung cấp) > mặc định (`RATE_VIDEO_CONCURRENCY`, `RATE_VIDEO_PER_MIN`). Giá trị env/catalog bị **trừ buffer 1: `max(1, n − 1)`** cho cả concurrency lẫn perMin; mặc định dùng nguyên (đó là số do vận hành đặt). Trần tuỳ chọn `RATE_VIDEO_GLOBAL_CONCURRENCY` bớt từng slot của model rộng nhất tới khi tổng vừa (mỗi model ≥ 1); log cảnh báo khi trần làm giảm, khi trần < số model, và khi tổng concurrency > `VIDEO_TOTAL_CONCURRENCY_WARN` (20).
+- **Queue cũ `media.video`:** 1 worker thoát hàng (concurrency 1, limiter `RATE_VIDEO_PER_MIN`), dùng cùng hàm xử lý (đọc provider/model từ generation) nên job tồn đọng không mồ côi. Không còn ai enqueue vào đây.
+- **429 của nhà cung cấp (không báo lỗi cho khách, không trả tiền hai lần):** adapter chỉ gắn `ProviderError.rateLimit { retryAfterMs }` khi 429 xảy ra ở request **trước khi** nhà cung cấp nhận job (upload ảnh, submit). Worker khi gặp: generation `running` → `queued` (không `markFailed`, không refund, không event, không chốt run, không tốn attempt), ghi debug `media_job_status queued {rateLimited, retryAfterMs}`, rồi `worker.rateLimit(retryAfterMs ?? 30 000)` + `throw Worker.RateLimitError()` → BullMQ trả job về hàng đợi và **tạm dừng cả queue của model đó** tới hết `Retry-After` (kẹp 1 s–10 phút; thiếu header → 30 s); queue khác không bị ảnh hưởng. Không có giới hạn số lần hoãn riêng: watchdog (`RUN_STALE_MS`) vẫn đóng run + fail generation + hoàn credit nếu hoãn quá lâu. 429 khi **poll/tải video** (job đã được nhận và tính phí) **không** dùng đường này: giữ nguyên hành vi từng adapter (Tein re-poll cùng job id).
 
 ## `agent.run`
 

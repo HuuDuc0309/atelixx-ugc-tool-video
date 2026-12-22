@@ -346,7 +346,7 @@ function makeApp(state: State): FastifyInstance {
     repos: state.repos,
     storage: state.storage,
     workspace: createWorkspace(workSpaceRoot),
-    queues: { agentRun: { add: state.agentRunAdd }, mediaVideo: { add: state.mediaVideoAdd } },
+    queues: { agentRun: { add: state.agentRunAdd }, mediaVideo: { forModel: () => ({ add: state.mediaVideoAdd }) } },
   } as unknown as ApiContext;
   const app = createServer(ctx);
   openApps.push(app);

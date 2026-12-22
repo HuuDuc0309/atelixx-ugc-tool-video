@@ -29,7 +29,7 @@ import {
   DebugEventPayloadSchema,
   StatusPayloadSchema,
 } from './events.js';
-import { ProviderCostSchema, VideoModelInfoSchema } from './provider.js';
+import { EffectiveVideoLimitsSchema, ProviderCostSchema, VideoModelInfoSchema } from './provider.js';
 import {
   AgentConfigSchema,
   PublicTemplateDtoSchema,
@@ -446,8 +446,15 @@ export const ListLlmModelsResSchema = z.object({ models: z.array(LlmModelDtoSche
 export type ListLlmModelsRes = z.infer<typeof ListLlmModelsResSchema>;
 
 // GET /api/admin/video-models
-/** VideoModelInfo + `configured` (= adapter has its env key). Same shape as listVideoModels(). */
-export const AdminVideoModelDtoSchema = VideoModelInfoSchema.extend({ configured: z.boolean() });
+/**
+ * VideoModelInfo + `configured` (= adapter has its env key) + `effectiveLimits` (T-921: what the
+ * api really runs the model at, after env VIDEO_LIMITS > catalog > default and the -1 buffer).
+ * Same shape as listVideoModels().
+ */
+export const AdminVideoModelDtoSchema = VideoModelInfoSchema.extend({
+  configured: z.boolean(),
+  effectiveLimits: EffectiveVideoLimitsSchema.optional(),
+});
 export type AdminVideoModelDto = z.infer<typeof AdminVideoModelDtoSchema>;
 export const ListVideoModelsResSchema = z.object({ models: z.array(AdminVideoModelDtoSchema) });
 export type ListVideoModelsRes = z.infer<typeof ListVideoModelsResSchema>;

@@ -10,6 +10,7 @@ import { createAdminDebugService } from '../../services/admin-debug.js';
 import { createProjectsService } from '../../services/projects.js';
 import { createRunsService } from '../../services/runs.js';
 import { createWorkspaceAdmin } from '../../services/workspace-admin.js';
+import { withEffectiveLimits } from '../../workers/video-queues.js';
 import { registerCreditRoutes } from './credit.js';
 import { registerDebugRoutes } from './debug.js';
 import { registerFileRoutes } from './files.js';
@@ -24,8 +25,9 @@ export function createAdminRoutes(ctx: ApiContext): FastifyPluginAsync {
   const admin = createWorkspaceAdmin({
     workspace: ctx.workspace,
     repos: ctx.repos,
-    // Internal credit rates come from the parsed api config (env VIDEO_PRICING).
-    listVideoModels: () => listVideoModels(ctx.config.VIDEO_PRICING),
+    // Internal credit rates come from the parsed api config (env VIDEO_PRICING); T-921: the limits
+    // the media workers really run each model at (env VIDEO_LIMITS > catalog > default, minus 1).
+    listVideoModels: () => withEffectiveLimits(listVideoModels(ctx.config.VIDEO_PRICING), ctx.config),
     router: {
       baseUrl: ctx.config.ROUTER_INTERNAL_URL,
       apiKey: ctx.config.ROUTER_API_KEY,

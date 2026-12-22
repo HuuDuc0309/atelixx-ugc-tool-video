@@ -49,8 +49,11 @@ export type GenerationsServiceDeps = {
   listVideoModels: () => VideoModelListItem[];
   /** Atomic queued → failed only. Never take settlement ownership from a running worker. */
   cancelQueued: (generationId: string) => Promise<boolean>;
-  /** `ctx.queues.mediaVideo.add` (jobId = generationId, MEDIA_VIDEO_JOB_OPTIONS). */
-  enqueueMediaVideo: (job: MediaVideoJob) => Promise<void>;
+  /**
+   * `ctx.queues.mediaVideo.forModel(provider, model).add` (jobId = generationId, MEDIA_VIDEO_JOB_OPTIONS).
+   * T-921: every video model has its own queue, so the target model travels with the job.
+   */
+  enqueueMediaVideo: (job: MediaVideoJob, target: { provider: string; model: string }) => Promise<void>;
   /** `@ugc/shared` emitEvent bound to the app's Mongo + Redis. */
   emit: (input: EmitInput) => Promise<RunEvent>;
   logger: {
@@ -212,6 +215,7 @@ export function createGenerationsService(deps: GenerationsServiceDeps): Generati
     try {
       await enqueueMediaVideo(
         MediaVideoJobSchema.parse({ generationId: generation._id, ...(stub ? { stub: true } : {}) }),
+        { provider, model },
       );
     } catch (err) {
       await compensateFailedEnqueue(generation._id, estimatedCost, project.creditAccountId, run._id, err);

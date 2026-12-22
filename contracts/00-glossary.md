@@ -46,6 +46,10 @@ export const StatusState      = ['running', 'done', 'error'] as const;
 | `MEDIA_POLL_INTERVAL_MS` | 2000 | (v8) agent không poll nữa; giữ làm hằng cho công cụ/script chờ job |
 | `MEDIA_JOB_TIMEOUT_MS` | 900000 (15') | (v8) như trên; không còn trần của phiên agent |
 | `RUN_COMPLETED_MESSAGE` | `Video của bạn đã sẵn sàng.` | v8: tin nhắn assistant mặc định worker `media.video` lưu khi chốt run thành công |
+| `MEDIA_VIDEO_QUEUE_PREFIX` | `media.video` | v9: queue per model = `media.video.<provider>.<model>` (`mediaVideoQueueName`); `QUEUE_MEDIA_VIDEO` (`media.video`) chỉ còn để thoát hàng cũ |
+| `VIDEO_LIMIT_BUFFER` | 1 | v9: giới hạn dùng thật = `max(1, giới hạn nhà cung cấp − 1)` |
+| `MEDIA_RATE_LIMIT_MIN/MAX/DEFAULT_DELAY_MS` | 1000 / 600000 / 30000 | v9: khoảng kẹp `Retry-After` và mặc định khi 429 trước submit không có header |
+| `VIDEO_TOTAL_CONCURRENCY_WARN` | 20 | v9: api log cảnh báo khi tổng concurrency các worker video vượt ngưỡng |
 | `SSE_HEARTBEAT_MS` | 15000 | |
 | `AGENT_MAX_TURNS` | 20 | |
 

@@ -237,6 +237,9 @@ function harness(): Harness {
       SERVICE_TOKEN: 'test-token',
       ROUTER_INTERNAL_URL: 'http://llm-router:20128',
       ROUTER_API_KEY: 'router-key',
+      VIDEO_LIMITS: {},
+      RATE_VIDEO_CONCURRENCY: 1,
+      RATE_VIDEO_PER_MIN: 10,
     },
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), fatal: vi.fn() },
     db: { command: vi.fn() },
@@ -244,7 +247,7 @@ function harness(): Harness {
     repos,
     storage: {},
     workspace: createWorkspace(root),
-    queues: { agentRun: { add: vi.fn() }, mediaVideo: { add: vi.fn() } },
+    queues: { agentRun: { add: vi.fn() }, mediaVideo: { forModel: () => ({ add: vi.fn() }) } },
   } as unknown as ApiContext;
 
   state.app = createServer(ctx);
@@ -838,6 +841,12 @@ describe('models, generations, credit', () => {
       available: true,
       configured: false,
     });
+    // T-921: documented limits + what the workers really run at (Tein MAGI-2: 10 / 60 -> 9 / 59).
+    expect(models.find((m) => m.provider === 'tein')).toMatchObject({
+      limits: { concurrency: 10, perMin: 60, scope: 'account', verified: true },
+      effectiveLimits: { concurrency: 9, perMin: 59, source: { concurrency: 'catalog', perMin: 'catalog' } },
+    });
+    expect(happy?.effectiveLimits).toMatchObject({ concurrency: 1, perMin: 10, source: { concurrency: 'default' } });
   });
 
   it('lists generations with resolved reference slots and returns the detail', async () => {

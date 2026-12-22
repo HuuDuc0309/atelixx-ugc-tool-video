@@ -4,13 +4,13 @@
 // errors list variable names only.
 import {
   QUEUE_AGENT_RUN,
-  QUEUE_MEDIA_VIDEO,
+  VIDEO_TOTAL_CONCURRENCY_WARN,
   projectEventsChannel,
   type AgentRunJob,
   type MediaVideoJob,
 } from '@ugc/core';
 import { closeDb, connectDb, createRepositories, seed } from '@ugc/db';
-import { getVideoProvider, probeVideo } from '@ugc/providers';
+import { getVideoProvider, listVideoModels, probeVideo } from '@ugc/providers';
 import {
   closeRedis,
   createLogger,
@@ -27,6 +27,7 @@ import { createCreditService } from './services/credit.js';
 import { createRunFinalizer } from './services/runs.js';
 import { createServer, type ApiContext } from './server.js';
 import { createDebugStepWriter, createMediaVideoRepos, createMediaVideoWorker } from './workers/media-video.js';
+import { createMediaVideoQueues, describePlan, mediaWorkerSpecs, planVideoQueues } from './workers/video-queues.js';
 import { createWatchdog, createWatchdogRepos, type Watchdog } from './workers/watchdog.js';
 import { createWorkspace } from './workspace/index.js';
 
@@ -34,7 +35,8 @@ export type BootedApi = {
   config: ApiConfig;
   logger: Logger;
   server: FastifyInstance;
-  worker: Worker<MediaVideoJob, void>;
+  /** One media worker per video model queue + one that drains the legacy `media.video` queue (T-921). */
+  workers: Worker<MediaVideoJob, void>[];
   queues: ApiContext['queues'];
   watchdog: Watchdog;
   close(): Promise<void>;
@@ -78,11 +80,12 @@ export async function bootstrap(
     ...(publicEndpoint ? { publicEndpoint } : {}),
   });
 
-  // 5) Queues (producers) + media.video worker. `agent.run` is consumed by agent-service.
+  // 5) Queues (producers) + media.video workers (one per video model, T-921). `agent.run` is consumed
+  // by agent-service.
   const connection = bullConnection(config);
   const queues: ApiContext['queues'] = {
     agentRun: new Queue<AgentRunJob>(QUEUE_AGENT_RUN, { connection }),
-    mediaVideo: new Queue<MediaVideoJob>(QUEUE_MEDIA_VIDEO, { connection }),
+    mediaVideo: createMediaVideoQueues(connection),
   };
   const workspace = createWorkspace(config.WORK_SPACE_DIR);
   // T-920: the media worker closes the run when the generation is final (the agent session ends right
@@ -97,36 +100,64 @@ export async function bootstrap(
     publish: (channel, payload) => publish(redis, channel, payload),
     logger: { warn: (fields, message) => logger.warn(fields, message) },
   });
-  const worker = createMediaVideoWorker(
-    {
-      repos: createMediaVideoRepos(repos),
-      storage,
-      // T-917: template fixed reference images live in the work_space (api mounts it rw).
-      readFixedReference: (templateSlug, key) => workspace.readFixedReference(templateSlug, key),
-      getVideoProvider,
-      probe: probeVideo,
-      credit: createCreditService(repos.credit),
-      creditPerUsd: config.CREDIT_PER_USD,
-      finalizeRun,
-      debugStep,
-      publisher: {
-        // The worker persists the envelope itself; only the Redis fanout happens here.
-        publish: async (_runId, event): Promise<void> => {
-          await publish(redis, projectEventsChannel(event.projectId), event);
-        },
-      },
-      logger: {
-        error: (fields, message) => logger.error(fields, message),
-        warn: (fields, message) => logger.warn(fields, message),
+  const mediaDeps = {
+    repos: createMediaVideoRepos(repos),
+    storage,
+    // T-917: template fixed reference images live in the work_space (api mounts it rw).
+    readFixedReference: (templateSlug: string, key: string) => workspace.readFixedReference(templateSlug, key),
+    getVideoProvider,
+    probe: probeVideo,
+    credit: createCreditService(repos.credit),
+    creditPerUsd: config.CREDIT_PER_USD,
+    finalizeRun,
+    debugStep,
+    publisher: {
+      // The worker persists the envelope itself; only the Redis fanout happens here.
+      publish: async (_runId: string, event: { projectId: string }): Promise<void> => {
+        await publish(redis, projectEventsChannel(event.projectId), event);
       },
     },
-    {
+    logger: {
+      error: (fields: Record<string, unknown>, message: string) => logger.error(fields, message),
+      warn: (fields: Record<string, unknown>, message: string) => logger.warn(fields, message),
+    },
+  };
+  // T-921: effective limits per model = env VIDEO_LIMITS > catalog > default, minus 1 (min 1); the
+  // optional RATE_VIDEO_GLOBAL_CONCURRENCY ceiling lowers the widest models first.
+  const videoPlan = planVideoQueues(listVideoModels(config.VIDEO_PRICING), config);
+  for (const line of describePlan(videoPlan)) logger.info(line, 'video queue worker');
+  logger.info(
+    { models: videoPlan.plans.length, totalConcurrency: videoPlan.total, globalCeiling: config.RATE_VIDEO_GLOBAL_CONCURRENCY ?? null },
+    'video queues planned',
+  );
+  if (videoPlan.reduced) {
+    logger.warn(
+      { ceiling: config.RATE_VIDEO_GLOBAL_CONCURRENCY, totalConcurrency: videoPlan.total },
+      'RATE_VIDEO_GLOBAL_CONCURRENCY lowered some video model concurrency',
+    );
+  }
+  if (videoPlan.belowFloor) {
+    logger.warn(
+      { ceiling: config.RATE_VIDEO_GLOBAL_CONCURRENCY, totalConcurrency: videoPlan.total },
+      'RATE_VIDEO_GLOBAL_CONCURRENCY is lower than the number of video models; each keeps 1',
+    );
+  }
+  if (videoPlan.high) {
+    logger.warn(
+      { totalConcurrency: videoPlan.total, threshold: VIDEO_TOTAL_CONCURRENCY_WARN },
+      'High total video concurrency: this many paid generations may run at once',
+    );
+  }
+  if (videoPlan.plans.length === 0) logger.warn('No video model has a VIDEO_PRICING entry: no media worker started');
+  // Includes a drain-only worker for the legacy shared `media.video` queue (jobs queued before T-921
+  // must not be orphaned; nothing is enqueued there any more).
+  const workers: Worker<MediaVideoJob, void>[] = mediaWorkerSpecs(videoPlan, config).map((spec) =>
+    createMediaVideoWorker(mediaDeps, {
       connection,
-      config: {
-        RATE_VIDEO_CONCURRENCY: config.RATE_VIDEO_CONCURRENCY,
-        RATE_VIDEO_PER_MIN: config.RATE_VIDEO_PER_MIN,
-      },
-    },
+      queueName: spec.queueName,
+      concurrency: spec.concurrency,
+      perMin: spec.perMin,
+    }),
   );
 
   // 5b) Watchdog: closes runs the agent/media worker left behind (contract 07). Every api
@@ -165,9 +196,13 @@ export async function bootstrap(
       logger.info('api shutting down');
       await watchdog.stop().catch((err: unknown) => logger.warn({ err }, 'watchdog stop failed'));
       await server.close().catch((err: unknown) => logger.warn({ err }, 'server close failed'));
-      await worker.close().catch((err: unknown) => logger.warn({ err }, 'media worker close failed'));
+      await Promise.all(
+        workers.map((worker) =>
+          worker.close().catch((err: unknown) => logger.warn({ err, queue: worker.name }, 'media worker close failed')),
+        ),
+      );
       await queues.agentRun.close().catch((err: unknown) => logger.warn({ err }, 'agent.run queue close failed'));
-      await queues.mediaVideo.close().catch((err: unknown) => logger.warn({ err }, 'media.video queue close failed'));
+      await queues.mediaVideo.close().catch((err: unknown) => logger.warn({ err }, 'media.video queues close failed'));
       await closeRedis().catch((err: unknown) => logger.warn({ err }, 'redis close failed'));
       await closeDb().catch((err: unknown) => logger.warn({ err }, 'mongo close failed'));
       logger.info('api stopped');
@@ -187,5 +222,5 @@ export async function bootstrap(
   // After listen: a tick must never be the reason the health check cannot answer.
   watchdog.start();
 
-  return { config, logger, server, worker, queues, watchdog, close };
+  return { config, logger, server, workers, queues, watchdog, close };
 }

@@ -2,7 +2,7 @@
 // Values are defaults; apps may override some via env (see contracts/11) — env may only
 // tighten limits, core schemas use these defaults as the hard upper bound.
 
-export const CONTRACT_VERSION = 8;
+export const CONTRACT_VERSION = 9;
 
 // --- Limits (00-glossary) ---
 /**
@@ -62,7 +62,21 @@ export const WATCHDOG_INTERVAL_MS = 60_000;
 
 // --- Queues (07-queue-jobs) ---
 export const QUEUE_AGENT_RUN = 'agent.run';
+/**
+ * Legacy shared video queue (before T-921). Nothing is enqueued here any more; one drain worker
+ * keeps processing jobs that were queued under the old name. Real jobs use `mediaVideoQueueName()`.
+ */
 export const QUEUE_MEDIA_VIDEO = 'media.video';
+/** Per-model video queues are `media.video.<provider>.<model>` (T-921, see `mediaVideoQueueName`). */
+export const MEDIA_VIDEO_QUEUE_PREFIX = 'media.video';
+/** Safety buffer subtracted from every provider rate limit: effective = max(1, limit - 1) (T-921). */
+export const VIDEO_LIMIT_BUFFER = 1;
+/** `Retry-After` is clamped to this range; absent header -> the default (T-921, 429 before submit). */
+export const MEDIA_RATE_LIMIT_MIN_DELAY_MS = 1_000;
+export const MEDIA_RATE_LIMIT_MAX_DELAY_MS = 600_000;
+export const MEDIA_RATE_LIMIT_DEFAULT_DELAY_MS = 30_000;
+/** The api logs a warning when the summed effective video concurrency exceeds this. */
+export const VIDEO_TOTAL_CONCURRENCY_WARN = 20;
 
 /** BullMQ job options for `agent.run` (jobId = runId). */
 export const AGENT_RUN_JOB_OPTIONS = {

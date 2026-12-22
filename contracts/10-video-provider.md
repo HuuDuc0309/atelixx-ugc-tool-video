@@ -2,7 +2,7 @@
 
 Chỉ **api** dùng (`@ugc/providers`). Key model video chỉ có trong env của api.
 
-## Interface (CONTRACT_VERSION = 3)
+## Interface (CONTRACT_VERSION = 3; v9 thêm `limits`, xem mục "Giới hạn tốc độ theo model")
 
 `VideoModelInfo` giữ các field selector cũ (`durations`, `aspectRatios`, `minRefImages`,
 `maxRefImages`) để template hiện tại không vỡ, đồng thời thêm catalog metadata:
@@ -64,13 +64,14 @@ type VideoModelInfo = {
   requiredEnv: string[][];       // mỗi inner array là 1 phương án env đầy đủ
   sourceUrl: string;
   notes: string[];
+  limits?: VideoModelLimits;     // v9 (T-921): giới hạn tốc độ của NHÀ CUNG CẤP (không có = chưa biết)
   available: boolean;            // false = catalog-only, không được gọi paid API
   unavailableReason: string | null;
 };
 ```
 
 - `null` nghĩa là **not documented/unknown**, không dùng `0` để giả dữ liệu.
-- `AdminVideoModelDto = VideoModelInfo & { configured: boolean }`.
+- `AdminVideoModelDto = VideoModelInfo & { configured: boolean; effectiveLimits?: EffectiveVideoLimits }` (v9: `effectiveLimits` do api điền).
 - `configured = available && adapter có đủ env`; không trả giá trị secret.
 - `pricing.provider` là giá công khai của nhà cung cấp. `pricing.internal` là credit app, lấy
   `VIDEO_PRICING`; tuyệt đối không trộn hai lớp.
@@ -161,6 +162,38 @@ Nguồn canonical:
   `completed`, `failed`, `nsfw`, `canceled`; success download `video.url`.
 - Validate model/prompt/duration/aspect/image count **trước** resize/upload/submit.
 - Timeout 15 phút. Mạng/5xx/429/timeout retryable; 4xx/content filter/config không retryable.
+
+## Giới hạn tốc độ theo model (v9, T-921)
+
+```ts
+type VideoModelLimits = {
+  concurrency: number | null;   // job chạy cùng lúc nhà cung cấp cho phép; null = không công bố
+  perMin: number | null;        // generation MỚI mỗi phút; null = không công bố
+  scope: 'account' | 'api-key' | 'unknown';
+  verified: boolean;            // true = số đọc từ tài liệu chính thức (sourceUrl)
+  sourceUrl: string; notes: string[];
+};
+type EffectiveVideoLimits = {   // thứ app thực sự chạy
+  concurrency: number; perMin: number;
+  source: { concurrency: 'env'|'catalog'|'default'; perMin: 'env'|'catalog'|'default' };
+  declared: { concurrency: number | null; perMin: number | null };   // số gốc trước khi trừ 1
+};
+```
+
+Ghi đè bằng env `VIDEO_LIMITS` (contract 11). Giới hạn hiệu dụng = `max(1, giới hạn − 1)` cho concurrency và perMin (queue/worker: contract 07). Kết quả đọc tài liệu (22/12/2026, chỉ đọc, không gọi API trả phí):
+
+| Model | concurrency | perMin | Phạm vi | Nguồn / độ chắc |
+|---|---|---|---|---|
+| `tein:magi-2` | **10** (job chạy cùng lúc) | **60** (generation mới/phút) | **workspace/tài khoản Tein, gộp mọi API key** (không theo key) và **theo gói**: Starter 10/60, Plus User 25/120, Scale 40/240, Enterprise 200/theo thỏa thuận | `https://tein.ai/docs` mục "Rate limits" (đọc từ bundle JS của SPA, chuỗi `limits.lead`). Chắc cho ý nghĩa + số của từng gói; catalog đặt theo **Starter** (thấp nhất, an toàn) — gói thật của tài khoản phải xác nhận ở dashboard Tein, gói cao hơn thì đặt `VIDEO_LIMITS`. Số "10" thấy trên trang Tein = 10 job đồng thời của Starter (không phải 10 request/phút). 429 `concurrency_limit_exceeded` (hết slot) / `rate_limited` (quá số mới/phút) kèm `Retry-After`; submit bị từ chối thì không tạo job/không tính phí. Mỗi key thêm: 1 200 lượt kiểm tra trạng thái/phút, 120 upload/phút |
+| `higgsfield:alibaba/wan-3.0/reference-to-video` | `null` | `null` | `unknown` | `https://open.higgsfield.ai/models/alibaba/wan-3.0/reference-to-video/api-reference` **không công bố** giới hạn → **chưa xác minh**, mặc định concurrency 1 |
+| `higgsfield:alibaba/happy-wan/reference-to-video` | `null` | `null` | `unknown` | `https://open.higgsfield.ai/models/alibaba/happy-wan/reference-to-video/api-reference` **không công bố** → **chưa xác minh**, mặc định concurrency 1 |
+| `gemini:gemini-omni-1.1-flash` | `null` | `null` | `unknown` | `https://aistudio.google.com/docs/rate-limits` chỉ liệt kê `gemini-omni-1.2-flash` (Tier 1 8 RPM / 40 RPD, Tier 2 16/200, Tier 3 40/2 000, theo **project**, không có giới hạn đồng thời); 1.1-flash không có trong bảng → **chưa xác minh** |
+
+Ghi chú: trang MAGI-2 của Higgsfield (`https://open.higgsfield.ai/models/sand/magi-2/reference-to-video/api-reference`, **không** phải model app dùng) ghi "One generation can run at a time per account across all three MAGI-2 modes. Additional requests wait in the queue." — chỉ tham khảo, không suy ra cho Wan 3/Happy Wan. Wan 3 và Happy Wan cùng một tài khoản Higgsfield nhưng mỗi model một queue, nên có thể chạy song song 1+1 trên cùng tài khoản; nếu Higgsfield giới hạn theo tài khoản, đặt `RATE_VIDEO_GLOBAL_CONCURRENCY` hoặc `VIDEO_LIMITS` thích hợp.
+
+### 429 trước khi nhà cung cấp nhận job
+
+`ProviderError.rateLimit?: { retryAfterMs: number | null }` chỉ được adapter đặt khi 429 xảy ra ở request **trước** khi job tồn tại: Tein `POST /v1/generate`; Higgsfield `POST /files/generate-upload-url`, PUT upload ảnh, submit `POST /<model>`; Gemini `POST /interactions`. 429 ở poll/tải video thì **không** đặt (đã trả tiền; adapter tự re-poll hoặc lỗi như cũ). `parseRetryAfterMs` đọc `Retry-After` (giây hoặc HTTP date), kẹp 1 s–10 phút. Cách worker xử lý: contract 07.
 
 ## Pricing nội bộ
 

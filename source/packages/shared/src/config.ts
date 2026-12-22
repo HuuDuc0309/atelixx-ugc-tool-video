@@ -1,7 +1,12 @@
 // Env loading + zod validation (contracts/11-env-and-compose.md).
 // Every service calls `loadConfig(<Service>EnvSchema)` once at boot; a missing/invalid
 // variable fails fast with a message that names the offending variables.
-import { DEFAULT_CREDIT_PER_USD, VideoPricingSchema, formatZodIssues } from '@ugc/core';
+import {
+  DEFAULT_CREDIT_PER_USD,
+  VideoLimitsSchema,
+  VideoPricingSchema,
+  formatZodIssues,
+} from '@ugc/core';
 import { z } from 'zod';
 
 export type EnvSource = Record<string, string | undefined>;
@@ -102,8 +107,26 @@ export const ApiEnvSchema = BaseEnvSchema.extend({
     (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
     z.coerce.number().positive().default(DEFAULT_CREDIT_PER_USD),
   ),
+  /**
+   * T-921: per-model video limits (provider numbers; the app subtracts 1). Overrides the catalog:
+   * `{"tein:magi-2":{"concurrency":10,"perMin":60}}`. Empty = use the catalog.
+   */
+  VIDEO_LIMITS: jsonOf(VideoLimitsSchema, 'VIDEO_LIMITS', {}),
+  /**
+   * Default concurrency of a video model whose limit is unknown (and of nothing else): each model
+   * has its own queue/worker since T-921. Legacy name kept; see contracts/11.
+   */
   RATE_VIDEO_CONCURRENCY: z.coerce.number().int().min(1).default(1),
+  /**
+   * Per-minute submit gate (`POST /internal/media/jobs`, global) AND default per-minute limiter of a
+   * model whose limit is unknown / of the legacy `media.video` drain worker.
+   */
   RATE_VIDEO_PER_MIN: z.coerce.number().int().min(1).default(10),
+  /** T-921: optional ceiling on the summed concurrency of all model workers (unset = no ceiling). */
+  RATE_VIDEO_GLOBAL_CONCURRENCY: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.coerce.number().int().min(1).optional(),
+  ),
   RUN_STALE_MS: z.coerce.number().int().min(1).default(1_200_000),
   MAX_PROMPT_CHARS: z.coerce.number().int().min(1).max(4000).default(4000),
   MAX_REF_IMAGES: z.coerce.number().int().min(1).max(6).default(6),

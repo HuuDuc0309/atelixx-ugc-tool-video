@@ -13,11 +13,17 @@ import {
   type RunEvent,
   type RunEventDoc,
 } from '@ugc/core';
-import { FakeVideoProvider, TeinVideoProvider, type FakeMode } from '@ugc/providers';
+import { FakeVideoProvider, ProviderError, TeinVideoProvider, type FakeMode } from '@ugc/providers';
 import { UnrecoverableError } from 'bullmq';
 import { createWorkspace } from '../workspace/index.js';
 import { createRunFinalizer, type FinalizeRunInput } from '../services/runs.js';
-import { createDebugStepWriter, runMediaVideoJob, type Deps, type DebugStepInput } from './media-video.js';
+import {
+  MediaRateLimitedError,
+  createDebugStepWriter,
+  runMediaVideoJob,
+  type Deps,
+  type DebugStepInput,
+} from './media-video.js';
 
 function fixture(mode: FakeMode = 'success', failTimes?: number) {
   const generation: Generation = {
@@ -215,6 +221,70 @@ describe('runMediaVideoJob (offline)', () => {
     expect(f.generation.status).toBe('succeeded');
     expect(f.generation.startedAt).toEqual(startedAt);
     expect(f.provider.calls).toBe(2);
+  });
+
+  // --- T-921: a provider 429 BEFORE the job was accepted defers; it never fails the customer or pays twice ---
+  it('429 before the provider accepted the job: requeues without an attempt, refund, event or run close', async () => {
+    const f = fixture();
+    const finalizeRun = vi.fn(async () => ({ closed: true }));
+    f.generate.mockRejectedValueOnce(
+      new ProviderError('Tein 429 concurrency_limit_exceeded', 'PROVIDER_ERROR', true, { rateLimit: { retryAfterMs: 12_000 } }),
+    );
+    const err = await runMediaVideoJob(f.job, { ...f.deps, finalizeRun, attemptsMade: 1 }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(MediaRateLimitedError);
+    expect((err as MediaRateLimitedError).delayMs).toBe(12_000);
+    // back to queued for the next claim; nothing settled, nothing emitted, run stays open
+    expect(f.generation.status).toBe('queued');
+    expect(f.generation.error).toBeNull();
+    expect(f.deps.credit.refund).not.toHaveBeenCalled();
+    expect(f.deps.credit.finalize).not.toHaveBeenCalled();
+    expect(f.deps.repos.generations.markFailed).not.toHaveBeenCalled();
+    expect(f.events).toHaveLength(0);
+    expect(finalizeRun).not.toHaveBeenCalled();
+    expect(f.deps.storage.putObject).not.toHaveBeenCalled();
+    expect(f.provider.calls).toBe(0); // only the mocked rejection: no second submit happened
+  });
+
+  it('after the deferral the same generation is claimed again and completes with exactly one successful submit', async () => {
+    const f = fixture();
+    f.generate.mockRejectedValueOnce(new ProviderError('429', 'PROVIDER_ERROR', true, { rateLimit: { retryAfterMs: null } }));
+    const first = await runMediaVideoJob(f.job, f.deps).catch((e: unknown) => e);
+    expect((first as MediaRateLimitedError).delayMs).toBe(30_000); // no Retry-After -> default
+    // even at the last attempt (attemptsMade = attempts - 1) a deferral is not an exhausted budget
+    await runMediaVideoJob(f.job, { ...f.deps, attemptsMade: 1 });
+    expect(f.generation.status).toBe('succeeded');
+    expect(f.provider.calls).toBe(1);
+    expect(f.deps.credit.refund).not.toHaveBeenCalled();
+    expect(f.deps.credit.finalize).toHaveBeenCalledOnce();
+  });
+
+  it('writes a debug note (queued, rateLimited) for a debug project', async () => {
+    const f = fixture();
+    f.project.debug = true;
+    const steps: DebugStepInput[] = [];
+    f.generate.mockRejectedValueOnce(new ProviderError('429', 'PROVIDER_ERROR', true, { rateLimit: { retryAfterMs: 5_000 } }));
+    await runMediaVideoJob(f.job, { ...f.deps, debugStep: async (step) => { steps.push(step); } }).catch(() => undefined);
+    expect(steps.map((step) => step.output)).toEqual([
+      expect.objectContaining({ status: 'running' }),
+      expect.objectContaining({ status: 'queued', rateLimited: true, retryAfterMs: 5_000 }),
+    ]);
+  });
+
+  it('a watchdog that already failed the generation is not resurrected by a 429', async () => {
+    const f = fixture();
+    f.generate.mockImplementationOnce(async () => {
+      f.generation.status = 'failed';
+      throw new ProviderError('429', 'PROVIDER_ERROR', true, { rateLimit: { retryAfterMs: 1_000 } });
+    });
+    await expect(runMediaVideoJob(f.job, f.deps)).resolves.toBeUndefined();
+    expect(f.generation.status).toBe('failed');
+  });
+
+  it('a 429 WITHOUT the pre-accept flag (poll/download) keeps the normal retry path', async () => {
+    const f = fixture();
+    f.generate.mockRejectedValueOnce(new ProviderError('poll 429', 'PROVIDER_ERROR', true));
+    await expect(runMediaVideoJob(f.job, f.deps)).rejects.toMatchObject({ retryable: true });
+    expect(f.generation.status).toBe('queued');
   });
 
   it('refunds and emits safe error on a permanent provider failure', async () => {

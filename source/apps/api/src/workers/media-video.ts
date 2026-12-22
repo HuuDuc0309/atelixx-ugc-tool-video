@@ -6,11 +6,11 @@ import {
   DEFAULT_ERROR_MESSAGES,
   GenerationSchema,
   GenerateVideoToolInputSchema,
+  MEDIA_RATE_LIMIT_DEFAULT_DELAY_MS,
   MEDIA_VIDEO_JOB_OPTIONS,
   MediaVideoJobSchema,
   ProjectSchema,
   parseFixedReferenceId,
-  QUEUE_MEDIA_VIDEO,
   RUN_COMPLETED_MESSAGE,
   RunEventSchema,
   debugEventsChannel,
@@ -26,6 +26,7 @@ import { toDebugEvent, toRunEvent, type GenerationsRepo, type Repositories } fro
 import {
   FakeVideoProvider,
   getVideoProvider,
+  isPreAcceptRateLimit,
   isProviderError,
   parseProviderCost,
   ProviderError,
@@ -36,7 +37,7 @@ import {
   type VideoProvider,
   type VideoProviderId,
 } from '@ugc/providers';
-import { keys, type ApiEnv, type Storage } from '@ugc/shared';
+import { keys, type Storage } from '@ugc/shared';
 import { UnrecoverableError, Worker, type ConnectionOptions } from 'bullmq';
 import type { CreditService } from '../services/credit.js';
 import type { RunFinalizer } from '../services/runs.js';
@@ -80,6 +81,22 @@ export function createDebugStepWriter(deps: {
       deps.logger.warn({ projectId, runId, name, err }, 'media debug step failed (continuing)');
     }
   };
+}
+
+/**
+ * T-921: the provider answered 429 to a request made BEFORE it accepted a job (nothing created, nothing
+ * paid). `runMediaVideoJob` has already put the generation back to `queued`; the BullMQ wrapper turns
+ * this into `worker.rateLimit(delayMs)` + `Worker.RateLimitError()` so the job returns to the queue
+ * without spending an attempt and without a second provider submit in the meantime.
+ */
+export class MediaRateLimitedError extends Error {
+  constructor(
+    public readonly delayMs: number,
+    message = 'Provider rate limit reached before the job was accepted',
+  ) {
+    super(message);
+    this.name = 'MediaRateLimitedError';
+  }
 }
 
 /** Cached stub provider per provider id (process-wide; tests inject their own). */
@@ -288,6 +305,20 @@ export async function runMediaVideoJob(job: MediaVideoJob, deps: Deps): Promise<
     await deps.storage.putObject(output.key, result.data, output.mime);
   } catch (err) {
     deps.logger.warn({ ...context, err, attemptsMade }, 'Media generation attempt failed');
+    if (isPreAcceptRateLimit(err)) {
+      // 429 before the provider accepted anything: not a failure for the customer and not a spent
+      // attempt. Defer (the watchdog still bounds the total wait via RUN_STALE_MS). A watchdog that
+      // already won must not be resurrected.
+      const delayMs = err.rateLimit.retryAfterMs ?? MEDIA_RATE_LIMIT_DEFAULT_DELAY_MS;
+      if (await deps.repos.generations.requeue(generation)) {
+        await note('media_job_status', {
+          jobId: generationId, status: 'queued', stub, rateLimited: true, retryAfterMs: delayMs,
+          error: { code: err.code, message: err.message },
+        });
+        throw new MediaRateLimitedError(delayMs, err.message);
+      }
+      return;
+    }
     if (isProviderError(err) && err.retryable && attemptsMade + 1 < attempts) {
       // A watchdog may have won while the provider was running; never resurrect it.
       if (await deps.repos.generations.requeue(generation)) {
@@ -403,25 +434,46 @@ async function emit(deps: Deps, generation: Generation, event: MediaEvent): Prom
   await deps.publisher.publish(generation.runId, RunEventSchema.parse(toRunEvent(doc)));
 }
 
-/** T-011 owns startup/shutdown. T-015 enqueues with MEDIA_VIDEO_JOB_OPTIONS + jobId=generationId. */
+export type MediaWorkerOptions = {
+  connection: ConnectionOptions;
+  /** BullMQ queue this worker consumes (`mediaVideoQueueName(provider, model)` or the legacy `media.video`). */
+  queueName: string;
+  /** Jobs processed at once = the effective (-1) concurrency of the model (T-921). */
+  concurrency: number;
+  /** Generations started per minute = the effective (-1) perMin of the model (T-921). */
+  perMin: number;
+};
+
+/**
+ * One worker per video queue (T-921). T-011 owns startup/shutdown; T-015 enqueues with
+ * MEDIA_VIDEO_JOB_OPTIONS + jobId=generationId.
+ */
 export function createMediaVideoWorker(
   deps: Omit<Deps, 'attempts' | 'attemptsMade'>,
-  options: {
-    connection: ConnectionOptions;
-    config: Pick<ApiEnv, 'RATE_VIDEO_CONCURRENCY' | 'RATE_VIDEO_PER_MIN'>;
-  },
+  options: MediaWorkerOptions,
 ): Worker<MediaVideoJob, void> {
-  const worker = new Worker<MediaVideoJob, void>(QUEUE_MEDIA_VIDEO, (job) => runMediaVideoJob(job.data, {
-    ...deps,
-    attemptsMade: job.attemptsMade,
-    attempts: job.opts.attempts ?? MEDIA_VIDEO_JOB_OPTIONS.attempts,
-  }), {
+  const worker: Worker<MediaVideoJob, void> = new Worker<MediaVideoJob, void>(options.queueName, async (job) => {
+    try {
+      await runMediaVideoJob(job.data, {
+        ...deps,
+        attemptsMade: job.attemptsMade,
+        attempts: job.opts.attempts ?? MEDIA_VIDEO_JOB_OPTIONS.attempts,
+      });
+    } catch (err) {
+      if (err instanceof MediaRateLimitedError) {
+        // Pause THIS queue for the provider's Retry-After and hand the job back without an attempt.
+        await worker.rateLimit(err.delayMs);
+        throw Worker.RateLimitError();
+      }
+      throw err;
+    }
+  }, {
     connection: options.connection,
-    concurrency: options.config.RATE_VIDEO_CONCURRENCY,
-    limiter: { max: options.config.RATE_VIDEO_PER_MIN, duration: 60_000 },
+    concurrency: options.concurrency,
+    limiter: { max: options.perMin, duration: 60_000 },
     // An interrupted paid call is ambiguous: let watchdog refund, never reissue on stall.
     maxStalledCount: 0,
   });
-  worker.on('error', (err) => deps.logger.error({ err }, 'Media worker error'));
+  worker.on('error', (err) => deps.logger.error({ err, queue: options.queueName }, 'Media worker error'));
   return worker;
 }

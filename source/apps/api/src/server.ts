@@ -16,7 +16,7 @@ import {
   type ErrorBody,
   type ErrorCode,
 } from '@ugc/core';
-import type { AgentRunJob, MediaVideoJob } from '@ugc/core';
+import type { AgentRunJob } from '@ugc/core';
 import type { getDb, Repositories } from '@ugc/db';
 import type { Logger, RedisClient, Storage } from '@ugc/shared';
 import cors from '@fastify/cors';
@@ -31,6 +31,7 @@ import { createAdminRoutes } from './routes/admin/index.js';
 import { createInternalRoutes } from './routes/internal/index.js';
 import { createPublicRoutes } from './routes/public/index.js';
 import { createSseRoutes } from './sse/index.js';
+import type { MediaVideoQueues } from './workers/video-queues.js';
 import type { Workspace } from './workspace/index.js';
 
 /** Everything a route plugin may need. Built once in bootstrap; passed to plugins as a closure. */
@@ -45,8 +46,8 @@ export type ApiContext = {
   queues: {
     /** Producer for `agent.run` (jobId = runId). T-012 enqueues here. */
     agentRun: Queue<AgentRunJob>;
-    /** Producer for `media.video` (jobId = generationId). T-015 enqueues here. */
-    mediaVideo: Queue<MediaVideoJob>;
+    /** Producers for the per-model `media.video.<provider>.<model>` queues (jobId = generationId; T-921). */
+    mediaVideo: MediaVideoQueues;
   };
 };
 

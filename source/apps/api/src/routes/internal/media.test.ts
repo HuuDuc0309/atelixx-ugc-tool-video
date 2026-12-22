@@ -79,6 +79,7 @@ function harness(balance = 100) {
   const repos = createRepositories(db as unknown as Parameters<typeof createRepositories>[0]);
   repos.events.insert = vi.fn().mockResolvedValue({ _id: randomUUID(), seq: 1, createdAt: new Date() });
   const add = vi.fn().mockResolvedValue({});
+  const forModel = vi.fn((_provider: string, _model: string) => ({ add }));
   const publish = vi.fn().mockResolvedValue(1);
   const logger = { warn: vi.fn(), error: vi.fn(), debug: vi.fn(), info: vi.fn() };
   const config = {
@@ -93,14 +94,14 @@ function harness(balance = 100) {
     config, repos, logger, db, storage: {},
     workspace: { getTemplate: vi.fn(async () => template), statFile, },
     redis: { incr, expire: vi.fn(async () => 1), ttl: vi.fn(async () => 30), publish },
-    queues: { agentRun: { add: vi.fn() }, mediaVideo: { add } },
+    queues: { agentRun: { add: vi.fn() }, mediaVideo: { forModel } },
   } as unknown as ApiContext);
   apps.push(app);
   const body = { projectId: project._id, runId, kind: 'video', params: { prompt: 'Product video', referenceImageIds: [imageId] } };
   const headers = { 'x-service-token': config.SERVICE_TOKEN };
   const post = (payload: unknown = body) => app.inject({ method: 'POST', url: '/internal/media/jobs', headers, payload: payload as object });
   const get = (id: string) => app.inject({ method: 'GET', url: `/internal/media/jobs/${id}`, headers });
-  return { app, post, get, body, state, run, project, template, config, add, publish, logger, incr, repos, statFile };
+  return { app, post, get, body, state, run, project, template, config, add, forModel, publish, logger, incr, repos, statFile };
 }
 const apps: ReturnType<typeof createServer>[] = [];
 afterEach(async () => { await Promise.all(apps.splice(0).map(app => app.close())); });
@@ -125,7 +126,9 @@ describe('internal media jobs', () => {
     expect(h.state.ledger).toHaveLength(1);
     expect(h.state.ledger[0]).toMatchObject({ type: 'reserve', amount: -8, generationId: body.jobId });
     expect(h.state.generations[0]).toMatchObject({ agentModel: 'test-model', params: { durationSec: 8, aspectRatio: '9:16' } });
-    expect(h.add).toHaveBeenCalledWith('media.video', { generationId: body.jobId }, {
+    // T-921: the job goes to the queue of the template's model (gemini-omni-1.1-flash here), never the shared one.
+    expect(h.forModel).toHaveBeenCalledWith('gemini', 'gemini-omni-1.1-flash');
+    expect(h.add).toHaveBeenCalledWith('media.video.gemini.gemini-omni-1.1-flash', { generationId: body.jobId }, {
       jobId: body.jobId, attempts: 2, backoff: { type: 'exponential', delay: 10000 },
     });
     expect(h.repos.events.insert).toHaveBeenCalledWith(expect.objectContaining({ payload: expect.objectContaining({ step: 'video', state: 'running' }) }));
@@ -439,5 +442,15 @@ describe('internal media jobs', () => {
     const bad = await h2.post({ ...h2.body, params: { ...h2.body.params, prompt: 'x'.repeat(15_001) } });
     expect(bad.statusCode).toBe(400);
     expect(bad.json().error.message).toContain('15000');
+  });
+  it('routes each model to its own queue (T-921): MAGI-2 -> media.video.tein.magi-2', async () => {
+    const h = harness();
+    h.template.video = { provider: 'tein', model: 'magi-2', params: { durationSec: 8, aspectRatio: '9:16' } };
+    h.config.VIDEO_PRICING = { 'tein:magi-2': { perSec: 1 } } as VideoPricing;
+    const res = await h.post();
+    expect(res.statusCode).toBe(202);
+    expect(h.forModel).toHaveBeenCalledTimes(1);
+    expect(h.forModel).toHaveBeenCalledWith('tein', 'magi-2');
+    expect(h.add.mock.calls[0]?.[0]).toBe('media.video.tein.magi-2');
   });
 });

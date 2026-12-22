@@ -1,6 +1,6 @@
 import { existsSync, statSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isProviderError, providerErrorFromHttp, ProviderError } from './errors.js';
+import { isProviderError, parseRetryAfterMs, providerErrorFromHttp, ProviderError } from './errors.js';
 import { FAKE_SAMPLE_PATH, FakeVideoProvider } from './fake.js';
 import { probeVideo } from './ffprobe.js';
 import type { GenerateVideoInput } from './types.js';
@@ -153,5 +153,26 @@ describe('providerErrorFromHttp', () => {
       retryable: false,
     });
     expect(providerErrorFromHttp(403, 'x').retryable).toBe(false);
+  });
+});
+
+describe('parseRetryAfterMs / pre-accept 429 (T-921)', () => {
+  it('parses seconds and HTTP dates, clamps to 1 s..10 min, ignores garbage', () => {
+    expect(parseRetryAfterMs('30')).toBe(30_000);
+    expect(parseRetryAfterMs('1.5')).toBe(1_500);
+    expect(parseRetryAfterMs('0')).toBe(1_000);
+    expect(parseRetryAfterMs('99999')).toBe(600_000);
+    expect(parseRetryAfterMs(new Date(10_000 + 45_000).toUTCString(), 10_000)).toBe(45_000);
+    expect(parseRetryAfterMs('soon')).toBeNull();
+    expect(parseRetryAfterMs('')).toBeNull();
+    expect(parseRetryAfterMs(null)).toBeNull();
+  });
+
+  it('only a 429 flagged preAccept carries rateLimit', () => {
+    expect(providerErrorFromHttp(429, 'x', { preAccept: true, retryAfter: '7' }).rateLimit).toEqual({ retryAfterMs: 7_000 });
+    expect(providerErrorFromHttp(429, 'x', { preAccept: true }).rateLimit).toEqual({ retryAfterMs: null });
+    expect(providerErrorFromHttp(429, 'x').rateLimit).toBeUndefined();
+    expect(providerErrorFromHttp(503, 'x', { preAccept: true }).rateLimit).toBeUndefined();
+    expect(providerErrorFromHttp(429, 'x', { preAccept: true }).retryable).toBe(true);
   });
 });

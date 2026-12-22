@@ -22,6 +22,10 @@ const unknownMedia = (minCount: number | null, maxCount: number | null) => ({
   notes: [NOT_DOCUMENTED],
 });
 
+/** T-921: undocumented limits stay `null` (never 0); the app then runs the model at the default concurrency. */
+const UNVERIFIED_LIMITS_NOTE =
+  'Chưa xác minh: tài liệu chính thức không công bố giới hạn đồng thời/số request mỗi phút; app dùng mặc định (RATE_VIDEO_CONCURRENCY, RATE_VIDEO_PER_MIN) cho tới khi đặt VIDEO_LIMITS.';
+
 const internalPricing = {
   unit: 'credit',
   formula: 'perSec(resolution) * durationSec',
@@ -67,6 +71,17 @@ export const GEMINI_MODEL_INFO: VideoModelInfo = {
     ['GOOGLE_APPLICATION_CREDENTIALS', 'VERTEX_PROJECT', 'VERTEX_LOCATION'],
   ],
   sourceUrl: 'https://ai.google.dev/gemini-api/docs',
+  limits: {
+    concurrency: null,
+    perMin: null,
+    scope: 'unknown',
+    verified: false,
+    sourceUrl: 'https://aistudio.google.com/docs/rate-limits',
+    notes: [
+      UNVERIFIED_LIMITS_NOTE,
+      'Trang rate-limits chỉ liệt kê gemini-omni-1.2-flash (Tier 1: 8 RPM / 40 RPD; Tier 2: 16 / 200; Tier 3: 40 / 2.000), tính theo project (không theo API key), không có giới hạn đồng thời; gemini-omni-1.1-flash không có trong bảng.',
+    ],
+  },
   notes: ['Có thể dùng API key hoặc Vertex ADC.'],
   available: true,
   unavailableReason: null,
@@ -121,6 +136,17 @@ export const WAN_MODEL_INFO: VideoModelInfo = {
   },
   requiredEnv: [['HIGGSFIELD_API_KEY', 'HIGGSFIELD_SECRET']],
   sourceUrl: 'https://open.higgsfield.ai/models/alibaba/wan-3.0/reference-to-video/api-reference',
+  limits: {
+    concurrency: null,
+    perMin: null,
+    scope: 'unknown',
+    verified: false,
+    sourceUrl: 'https://open.higgsfield.ai/models/alibaba/wan-3.0/reference-to-video/api-reference',
+    notes: [
+      UNVERIFIED_LIMITS_NOTE,
+      'Tham khảo: trang MAGI-2 của Higgsfield ghi "One generation can run at a time per account" (https://open.higgsfield.ai/models/sand/magi-2/reference-to-video/api-reference) — chỉ nói về MAGI-2, chưa xác nhận cho Wan 3. Wan 3 và Happy Wan dùng chung một tài khoản Higgsfield nên mỗi model một queue vẫn có thể chạy song song trên cùng tài khoản.',
+    ],
+  },
   notes: [
     'Endpoint submit/status đã được adapter hiện tại xác minh qua Higgsfield SDK; docs model không mô tả response HTTP đầy đủ.',
     'Giới hạn độ dài prompt không được docs công bố; không dùng lại con số 20.000 chưa có nguồn công khai.',
@@ -177,6 +203,17 @@ export const HAPPY_WAN_MODEL_INFO: VideoModelInfo = {
   },
   requiredEnv: [['HIGGSFIELD_API_KEY', 'HIGGSFIELD_SECRET']],
   sourceUrl: 'https://open.higgsfield.ai/models/alibaba/happy-wan/reference-to-video/api-reference',
+  limits: {
+    concurrency: null,
+    perMin: null,
+    scope: 'unknown',
+    verified: false,
+    sourceUrl: 'https://open.higgsfield.ai/models/alibaba/happy-wan/reference-to-video/api-reference',
+    notes: [
+      UNVERIFIED_LIMITS_NOTE,
+      'Tham khảo: trang MAGI-2 của Higgsfield ghi 1 generation đồng thời mỗi tài khoản (chỉ cho MAGI-2). Wan 3 và Happy Wan dùng chung tài khoản Higgsfield.',
+    ],
+  },
   notes: [
     'Provider cho phép ít nhất một trong image/video/audio; luồng Abbott hiện chỉ gửi ảnh.',
     'Adapter tái dùng upload/auth/poll Higgsfield và validate trước mọi upload/request trả phí.',
@@ -256,6 +293,19 @@ export const MAGI2_MODEL_INFO: VideoModelInfo = {
   },
   requiredEnv: [['TEIN_API_KEY']],
   sourceUrl: 'https://tein.ai/models/magi/magi-2',
+  limits: {
+    concurrency: 10,
+    perMin: 60,
+    scope: 'account',
+    verified: true,
+    sourceUrl: 'https://tein.ai/docs',
+    notes: [
+      'tein.ai/docs, mục "Rate limits": giới hạn tính theo workspace (gộp mọi key) và theo gói: Starter 10 job chạy cùng lúc + 60 generation mới/phút; Plus User 25 + 120; Scale 40 + 240; Enterprise 200 + theo thỏa thuận.',
+      'Số trong catalog = gói Starter (thấp nhất, an toàn). Gói cao hơn: đặt VIDEO_LIMITS={"tein:magi-2":{"concurrency":25,"perMin":120}}.',
+      'Vượt giới hạn: 429 concurrency_limit_exceeded (hết slot chạy cùng lúc) hoặc rate_limited (quá số mới/phút), kèm Retry-After; submit bị từ chối thì không tạo job, không tính phí.',
+      'Mỗi key còn bị giới hạn 1.200 lượt kiểm tra trạng thái job/phút (adapter poll 5 giây/job: không đáng kể).',
+    ],
+  },
   notes: [
     'Tein unified API: POST /v1/generate, GET /v1/jobs/{id}.',
     'Docs Tein cho phép file tham chiếu là HTTPS URL hoặc base64 data; adapter dùng data URI để không cần mở MinIO ra public.',

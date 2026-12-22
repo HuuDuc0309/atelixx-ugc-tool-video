@@ -95,6 +95,17 @@ function provider(fetchImpl: typeof fetch, env: NodeJS.ProcessEnv = ENV, timeout
 }
 
 describe('TeinVideoProvider model and config', () => {
+  it('documents the Tein rate limits with their source (T-921)', () => {
+    const [info] = provider(backend().fetchImpl).models();
+    expect(info?.limits).toMatchObject({
+      concurrency: 10,
+      perMin: 60,
+      scope: 'account',
+      verified: true,
+      sourceUrl: 'https://tein.ai/docs',
+    });
+  });
+
   it('publishes valid MAGI-2 metadata and follows TEIN_API_KEY', () => {
     const p = provider(backend().fetchImpl);
     expect(p.models()).toHaveLength(1);
@@ -255,6 +266,41 @@ describe('TeinVideoProvider request flow', () => {
     expect(result.providerJobId).toBe('gen-1');
     expect(calls.filter((call) => call.url === `${TEIN_API_BASE}/v1/generate`)).toHaveLength(1);
     expect(calls.filter((call) => call.url === `${TEIN_API_BASE}/v1/jobs/gen-1`)).toHaveLength(2);
+  });
+
+  it('a 429 on the submit is a deferrable rate limit (nothing accepted) and carries Retry-After', async () => {
+    for (const code of ['concurrency_limit_exceeded', 'rate_limited']) {
+      const { calls } = backend();
+      const fetchImpl = (async (url: string, init?: RequestInit) => {
+        calls.push({ url: String(url), init: init ?? {} });
+        return new Response(JSON.stringify({ error: { code, message: 'slots busy' } }), {
+          status: 429,
+          headers: { 'content-type': 'application/json', 'retry-after': '12' },
+        });
+      }) as unknown as typeof fetch;
+      const err = await provider(fetchImpl).generate(input()).catch((e: unknown) => e);
+      expect(isProviderError(err) && err.retryable && err.rateLimit?.retryAfterMs === 12_000, code).toBe(true);
+      expect(calls.filter((c) => c.url.endsWith('/v1/generate'))).toHaveLength(1);
+    }
+  });
+
+  it('a 429 without Retry-After still defers (retryAfterMs null)', async () => {
+    const err = await provider(backend({ submitStatus: 429 }).fetchImpl).generate(input()).catch((e: unknown) => e);
+    expect(isProviderError(err) && err.rateLimit !== undefined && err.rateLimit.retryAfterMs === null).toBe(true);
+  });
+
+  it('a 429 while polling an accepted job is NOT a deferral (never resubmits; re-polls the same job)', async () => {
+    const { fetchImpl: baseFetch, calls } = backend();
+    let polled = 0;
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      if (String(url) === `${TEIN_API_BASE}/v1/jobs/gen-1` && polled++ === 0) {
+        return new Response('{}', { status: 429, headers: { 'retry-after': '5' } });
+      }
+      return baseFetch(url, init);
+    }) as typeof fetch;
+    const result = await provider(fetchImpl).generate(input());
+    expect(result.providerJobId).toBe('gen-1');
+    expect(calls.filter((c) => c.url === `${TEIN_API_BASE}/v1/generate`)).toHaveLength(1);
   });
 
   it('poll timeout is non-retryable and never resubmits', async () => {

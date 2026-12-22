@@ -92,6 +92,42 @@ export const VideoPricingMetadataSchema = z.object({
 });
 export type VideoPricingMetadata = z.infer<typeof VideoPricingMetadataSchema>;
 
+/** Whose quota the provider limit counts against. `unknown` = the docs do not say. */
+export const VideoLimitScopeSchema = z.enum(['account', 'api-key', 'unknown']);
+export type VideoLimitScope = z.infer<typeof VideoLimitScopeSchema>;
+
+/**
+ * Provider-documented rate limits of one model (T-921). `concurrency` = jobs running at once,
+ * `perMin` = new generations per minute; `null` = not documented (never `0`). These are the
+ * PROVIDER's numbers: the app runs at `max(1, limit - 1)` (see `resolveVideoLimits`).
+ */
+export const VideoModelLimitsSchema = z.object({
+  concurrency: z.number().int().min(1).nullable(),
+  perMin: z.number().int().min(1).nullable(),
+  scope: VideoLimitScopeSchema,
+  /** true = the numbers were read from official documentation (see `sourceUrl`). */
+  verified: z.boolean(),
+  sourceUrl: z.string().url(),
+  notes: z.array(z.string()),
+});
+export type VideoModelLimits = z.infer<typeof VideoModelLimitsSchema>;
+
+export const VideoLimitSourceSchema = z.enum(['env', 'catalog', 'default']);
+export type VideoLimitSource = z.infer<typeof VideoLimitSourceSchema>;
+
+/** What the app really runs a model at (after env > catalog > default and the -1 buffer). */
+export const EffectiveVideoLimitsSchema = z.object({
+  concurrency: z.number().int().min(1),
+  perMin: z.number().int().min(1),
+  source: z.object({ concurrency: VideoLimitSourceSchema, perMin: VideoLimitSourceSchema }),
+  /** The raw limit before the buffer (null when the value is a default). */
+  declared: z.object({
+    concurrency: z.number().int().min(1).nullable(),
+    perMin: z.number().int().min(1).nullable(),
+  }),
+});
+export type EffectiveVideoLimits = z.infer<typeof EffectiveVideoLimitsSchema>;
+
 export const VideoModelInfoSchema = z.object({
   provider: VideoProviderIdSchema,
   model: z.string().min(1),
@@ -116,6 +152,8 @@ export const VideoModelInfoSchema = z.object({
   requiredEnv: z.array(z.array(z.string().min(1)).min(1)).min(1),
   sourceUrl: z.string().url(),
   notes: z.array(z.string()),
+  /** T-921: documented rate limits (absent on custom/test adapters = unknown). */
+  limits: VideoModelLimitsSchema.optional(),
   /** false means catalog-only: registry must reject before making a paid request. */
   available: z.boolean(),
   unavailableReason: z.string().nullable(),
@@ -232,6 +270,22 @@ export const VideoPricingEntrySchema = z
 export type VideoPricingEntry = z.infer<typeof VideoPricingEntrySchema>;
 export const VideoPricingSchema = z.record(z.string(), VideoPricingEntrySchema);
 export type VideoPricing = z.infer<typeof VideoPricingSchema>;
+
+/**
+ * Env `VIDEO_LIMITS` entry keyed by `<provider>:<model>` (T-921). The numbers are the PROVIDER's
+ * limits; the app subtracts the safety buffer itself. At least one field is required.
+ */
+export const VideoLimitsEntrySchema = z
+  .object({
+    concurrency: z.number().int().min(1).optional(),
+    perMin: z.number().int().min(1).optional(),
+  })
+  .refine((entry) => entry.concurrency !== undefined || entry.perMin !== undefined, {
+    message: 'needs concurrency and/or perMin',
+  });
+export type VideoLimitsEntry = z.infer<typeof VideoLimitsEntrySchema>;
+export const VideoLimitsSchema = z.record(z.string(), VideoLimitsEntrySchema);
+export type VideoLimits = z.infer<typeof VideoLimitsSchema>;
 
 export function pricingKey(provider: string, model: string): string {
   return `${provider}:${model}`;

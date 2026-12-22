@@ -60,6 +60,29 @@ describe('ApiEnvSchema', () => {
     ).toThrow(ConfigError);
   });
 
+  it('parses VIDEO_LIMITS and RATE_VIDEO_GLOBAL_CONCURRENCY (T-921)', () => {
+    const base = loadConfig(ApiEnvSchema, { env: API_OK });
+    expect(base.VIDEO_LIMITS).toEqual({});
+    expect(base.RATE_VIDEO_GLOBAL_CONCURRENCY).toBeUndefined();
+    const env = loadConfig(ApiEnvSchema, {
+      env: {
+        ...API_OK,
+        VIDEO_LIMITS: '{"tein:magi-2":{"concurrency":10,"perMin":60},"gemini:gemini-omni-1.1-flash":{"perMin":8}}',
+        RATE_VIDEO_GLOBAL_CONCURRENCY: '12',
+      },
+    });
+    expect(env.VIDEO_LIMITS['tein:magi-2']).toEqual({ concurrency: 10, perMin: 60 });
+    expect(env.VIDEO_LIMITS['gemini:gemini-omni-1.1-flash']).toEqual({ perMin: 8 });
+    expect(env.RATE_VIDEO_GLOBAL_CONCURRENCY).toBe(12);
+    expect(loadConfig(ApiEnvSchema, { env: { ...API_OK, VIDEO_LIMITS: '', RATE_VIDEO_GLOBAL_CONCURRENCY: '' } })).toMatchObject({
+      VIDEO_LIMITS: {},
+    });
+    expect(() => loadConfig(ApiEnvSchema, { env: { ...API_OK, VIDEO_LIMITS: '{oops' } })).toThrow(/VIDEO_LIMITS is not valid JSON/);
+    expect(() => loadConfig(ApiEnvSchema, { env: { ...API_OK, VIDEO_LIMITS: '{"tein:magi-2":{}}' } })).toThrow(ConfigError);
+    expect(() => loadConfig(ApiEnvSchema, { env: { ...API_OK, VIDEO_LIMITS: '{"tein:magi-2":{"concurrency":0}}' } })).toThrow(ConfigError);
+    expect(() => loadConfig(ApiEnvSchema, { env: { ...API_OK, RATE_VIDEO_GLOBAL_CONCURRENCY: '0' } })).toThrow(ConfigError);
+  });
+
   it('ADMIN_ORIGIN is optional (T-909): unset/empty = undefined, set = parsed URL, bad = ConfigError', () => {
     expect(loadConfig(ApiEnvSchema, { env: API_OK }).ADMIN_ORIGIN).toBeUndefined();
     expect(loadConfig(ApiEnvSchema, { env: { ...API_OK, ADMIN_ORIGIN: '' } }).ADMIN_ORIGIN).toBeUndefined();
