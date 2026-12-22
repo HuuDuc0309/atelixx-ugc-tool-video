@@ -1,0 +1,58 @@
+---
+id: T-922
+title: "Contract-change (nền tảng): giọng đọc ElevenLabs + service video (ghép VO) — contracts, core, db"
+phase: P2
+track: backend
+type: contract-change
+status: in_progress
+assignee: subagent (opus)
+depends_on: [T-921]
+contracts: [06-internal-api, 07-queue-jobs, 09-agent-mcp-tools, 10-video-provider, 11-env-and-compose, 12-repo-layout]
+estimate: 4h
+started: 2026-12-22
+---
+
+## Bối cảnh (người dùng chốt)
+Model gen video nói tiếng Việt ngọng → template loại mới **V2**: video **chỉ có nhạc nền, không ai mở miệng nói**; lời thoại (VO) do agent viết và **tạo giọng bằng ElevenLabs** qua backend; một **service video mới** (ffmpeg) ghép VO vào video. Âm thanh model vẫn bật (nhạc nền giữ, hạ nhạc khi có VO). Template cũ giữ nguyên.
+
+Đây là task **nền tảng (làm trước, một mình)**: contracts + `@ugc/core` + `@ugc/db` + env example. Sau khi xong, 4 task chạy song song dựa vào nó: T-923 (ElevenLabs + api), T-924 (service video), T-925 (admin UI), T-926 (nội dung V2); rồi T-927 (nối luồng). **Không viết logic nghiệp vụ** — chỉ schema, hằng, interface, test schema, tài liệu.
+
+## Thiết kế chung (đây là nguồn sự thật cho cả bộ T-922…T-927)
+
+### Luồng
+1. Agent (skill V2) viết kịch bản có cột VO → skill nhạc nền ra prompt **không thoại** → gọi **2 tool độc lập**: `generate_voice` (đồng bộ, vài giây) và `generate_video` (bất đồng bộ, như T-920). **Thứ tự nào cũng được**; khuyến nghị gọi `generate_voice` trước.
+2. api giữ khoá ElevenLabs, gọi TTS (retry tối đa 3 lần), lưu mp3 vào MinIO, ghi `voice_clips`, trả cho agent `{ ok, audioId, durationSec, characters, costUsd }`.
+3. Video xong (worker `media.video`) và voice đã có → api (bước "join") đẩy job **`video.compose`** vào Redis cho **video-service**; service ghép (VO đè lên nhạc nền video, hạ nhạc khi có VO), nếu VO dài hơn video thì chạy hàm `fitAudio` (cắt bớt các đoạn im lặng, chia đều mức cắt cho các khoảng lặng), rồi đẩy kết quả vào queue **`video.compose.result`**.
+4. api nhận kết quả → chốt run (như T-920 nhưng sau bước ghép). **Fallback:** nếu voice lỗi (sau 3 lần retry) hoặc ghép lỗi → khách vẫn nhận **video gốc không VO**; ghi `warnings[]` (mã `VOICE_FAILED` / `COMPOSE_FAILED`, chỉ admin/debug thấy, không lộ cho khách).
+5. Template không bật voice (`voice` vắng) → luồng hiện tại, không đổi.
+
+### Tên và hình dạng (core định nghĩa chính xác, subagent chi tiết hoá cho khớp zod style hiện có)
+- **Tool** `generate_voice` (hằng `TOOL_GENERATE_VOICE`, MCP `mcp__app__generate_voice`): input `{ segments: { text: string(1–500), pauseAfterSec?: number(0–5) }[] (1–20) }` (giọng/model lấy từ template, **agent không chọn**). Output `{ ok: true, audioId, durationSec, characters, costUsd } | { error: ToolError }`. Chỉ 1 lần mỗi run; cho gọi lại tối đa 3 lần khi `INVALID_PARAMS` (như video).
+- **Template** (`template.json`): trường tuỳ chọn `voice?: { provider: 'elevenlabs', voiceId: string, modelId?: string, stability?: number, similarityBoost?: number, style?: number, speed?: number }`. Có `voice` ⇒ template là loại VO: agent phải gọi `generate_voice`. Admin chọn giọng ở editor (T-925).
+- **Queues** (BullMQ/Redis): `video.compose` (api → video-service) payload `{ generationId, runId, projectId, videoKey, voiceKey, outputKey, mix: { videoVolume, duckedVideoVolume, voiceVolume }, fit: { mode: 'trim-silence', maxDurationSec } }`; `video.compose.result` (video-service → api) payload `{ generationId, runId, status: 'succeeded'|'failed', outputKey?, durationSec?, fitApplied?: { removedSec, gaps }, error?: { code, message } }`. Tên hằng + schema zod trong core.
+- **Dữ liệu**: collection `voice_clips` `{ _id(audioId), projectId, runId, key, mime, durationSec, characters, costUsd, voiceId, modelId, segments, status: 'succeeded'|'failed', error?, createdAt }`; `generations` thêm (tuỳ chọn, tương thích ngược): `costs: { videoUsd, voiceUsd, totalUsd }`, `warnings: { code, message }[]`, `compose?: { status: 'pending'|'succeeded'|'failed'|'skipped', outputKey?, error? }`, `rawOutput?` (video gốc khi có bản ghép).
+- **Chi phí (người dùng chốt):** mọi chi phí AI/voice **quy hết ra USD**. ElevenLabs: `costUsd = characters × ELEVENLABS_USD_PER_1K_CHARS / 1000` (env, mặc định 0.22 — gói Creator xấp xỉ; người dùng sẽ chỉnh); video giữ `providerCost` USD như hiện nay. Chi phí voice được cộng vào `costs.totalUsd` và vào credit khi chốt (`× CREDIT_PER_USD`), hoàn cùng generation nếu thất bại hoàn toàn.
+- **Admin API**: `GET /api/admin/voices` (danh sách giọng ElevenLabs: `{ voiceId, name, labels?, previewUrl? }[]`, api cache ngắn); `GET /api/admin/debug/runs/:runId/voice` (stream mp3 của run debug, hỗ trợ Range). Debug events dùng kind `step` sẵn có (`voice_*`, `compose_*`) — nếu cần kind mới thì thêm.
+- **Env**: api — `ELEVENLABS_API_KEY`, `ELEVENLABS_USD_PER_1K_CHARS`, `ELEVENLABS_DEFAULT_MODEL` (mặc định `eleven_multilingual_v2`), `ELEVENLABS_MAX_RETRIES=3`; video-service — `env/video.env.example`: Redis, MinIO (đủ để đọc/ghi), `FFMPEG_BIN`, `COMPOSE_CONCURRENCY`, `HEALTH_PORT`. **video-service không có khoá provider nào; agent-service không có `ELEVENLABS_*`**.
+- **Service video**: `apps/video-service` (Node 22 + ffmpeg trong image), nhận job từ Redis, có cổng health nội bộ (không publish ra host), nằm trong `docker-compose.yml` (service `video`), phụ thuộc redis/minio. Ghi vào contract 11/12 (`apps/video-service`, quy tắc import: chỉ `packages/*`, không import api/agent).
+- **Hàm `fitAudio`** (T-924): khi VO dài hơn video: đo các khoảng im lặng (`silencedetect`), tính tổng thời gian cần cắt, **chia đều mức cắt cho mọi khoảng lặng** (mỗi khoảng giữ tối thiểu ~0.12s), cắt, nối lại; nếu cắt hết mức cho phép mà vẫn dài hơn: tăng tốc nhẹ (`atempo` ≤ 1.1) rồi cắt cứng cuối. Thiết kế dạng module thay thế được (sẽ sửa logic sau).
+
+## Việc của T-922
+1. Viết/cập nhật contracts: **mới** `contracts/14-voice-and-video-service.md` (toàn bộ thiết kế trên, dạng contract) + sửa 06 (route internal voice: `POST /internal/voice` body = tool input + `projectId/runId`), 07 (2 queue mới), 09 (tool mới), 10 (chi phí USD), 11 (env + service compose), 12 (repo layout `apps/video-service`), README changelog; `CONTRACT_VERSION` +1.
+2. `@ugc/core`: hằng (tên queue, tool, giới hạn), zod schema (tool in/out, `VoiceConfigSchema` + `TemplateSchema.voice`, `VideoComposeJob`/`Result`, `VoiceClip`, `VoiceDto`/`ListVoicesRes`, `GenerationCosts`, `GenerationWarning`, field mới của generation), kiểu `VoiceProvider` (interface: `listVoices()`, `synthesize({segments, voice}) → { data, mime, durationSec|null, characters }`) tương tự `VideoProvider`, test schema.
+3. `@ugc/db`: collection + index `voice_clips`, field tuỳ chọn mới của `generations` (repo methods tối thiểu để T-923/T-927 dùng: `voiceClips.insert/get/getByRunId`, `generations.setCompose/setCosts/addWarning`), test (skip Mongo nếu không có).
+4. `env/api.env.example` thêm biến ElevenLabs; không tạo `env/*.env` thật (người dùng đã tự đặt `ELEVENLABS_API_KEY` trong `env/api.env`).
+5. Tương thích ngược: template/generation cũ parse bình thường.
+
+## Phạm vi
+`contracts/**`, `source/packages/core/src/**`, `source/packages/db/src/**`, `env/api.env.example`, `tasks/T-922*.md`. Không đụng apps/*, providers, docker.
+
+## Definition of Done
+- [ ] Contract 14 + các contract liên quan cập nhật; version +1; changelog.
+- [ ] Core + db build/typecheck/test pass; schema cũ tương thích.
+- [ ] Mọi tên/hình dạng ở "Thiết kế chung" có trong core đúng như mô tả (hoặc ghi rõ khác biệt trong task + contract để các task sau theo).
+- [ ] Đức duyệt contract-change.
+
+## Ghi chú
+- Chỉ một mình task này chạy ở giai đoạn 1; không commit (PM commit); không đụng `CLAUDE.md`, `.gitignore`, `work_space/**`. Không đọc/sửa `env/*.env` thật. KHÔNG docker compose up/restart. Giữ LF (file CRLF giữ CRLF). Không kill hàng loạt tiến trình.
+- Sau task này, **core/db/contracts đóng băng** cho các task song song (họ không sửa chúng; cần đổi thì ghi vào Ghi chú để PM xử lý).
