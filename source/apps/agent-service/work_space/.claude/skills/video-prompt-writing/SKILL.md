@@ -126,7 +126,7 @@ Start from this and add the template's extras. Keep it one line.
 - [ ] Template coverage requirements met (see the template instructions).
 - [ ] Rules respected; anything from the note that breaks them is left out.
 
-## 13. Symptom → fix (for tuning)
+## 13.. Symptom → fix (for tuning)
 
 | Symptom in the video | Usual cause | Fix in the prompt |
 |---|---|---|

@@ -11,7 +11,6 @@
       {
         "key": "shopName",
         "label": "Tên cửa hàng",
-        "type": "text",
         "placeholder": "Để trống nếu không muốn nhắc tên",
         "required": false,
         "maxLength": 60,
@@ -20,7 +19,6 @@
       {
         "key": "deal",
         "label": "Ưu đãi muốn nhắc",
-        "type": "text",
         "placeholder": "Ví dụ: giảm năm mươi nghìn",
         "required": false,
         "maxLength": 100,
@@ -30,7 +28,6 @@
         "key": "focus",
         "label": "Điểm muốn nhấn",
         "type": "select",
-        "placeholder": "Để shop tự chọn",
         "options": [
           {
             "value": "citrat_20",
@@ -45,6 +42,7 @@
             "label": "Trí não"
           }
         ],
+        "placeholder": "Để shop tự chọn",
         "required": false,
         "maxLength": 40,
         "multiline": false
@@ -63,13 +61,6 @@
         "label": "Ảnh nhân viên",
         "hint": "Nửa người hoặc toàn thân, đúng đồng phục.",
         "min": 1,
-        "max": 1
-      },
-      {
-        "key": "mother",
-        "label": "Ảnh mẹ khách",
-        "hint": "Áo sáng màu, khác màu đồng phục nhân viên. Không bắt buộc.",
-        "min": 0,
         "max": 1
       },
       {
@@ -93,6 +84,12 @@
       "file": "ref-hand_pack.jpg",
       "label": "Tay cầm lốc 4 (mốc tỉ lệ)",
       "role": "size reference: the 4-pack in a real adult hand"
+    },
+    {
+      "key": "mother_fixed",
+      "file": "ref-mother_fixed.jpg",
+      "label": "Ảnh mẹ khách",
+      "role": "A mother enters the store to buy milk."
     }
   ],
   "video": {

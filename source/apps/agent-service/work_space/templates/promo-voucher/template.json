@@ -11,7 +11,6 @@
       {
         "key": "amount",
         "label": "Mức giảm của voucher",
-        "type": "text",
         "placeholder": "Ví dụ: giảm năm mươi nghìn (để trống nếu chỉ nói voucher ưu đãi)",
         "required": false,
         "maxLength": 60,
@@ -20,7 +19,6 @@
       {
         "key": "shopName",
         "label": "Tên cửa hàng",
-        "type": "text",
         "placeholder": "Để trống nếu không muốn nhắc tên",
         "required": false,
         "maxLength": 60,
@@ -41,13 +39,6 @@
         "hint": "Nửa người hoặc toàn thân, đúng đồng phục.",
         "min": 1,
         "max": 1
-      },
-      {
-        "key": "mother",
-        "label": "Ảnh mẹ khách",
-        "hint": "Áo sáng màu, khác màu đồng phục nhân viên. Không bắt buộc.",
-        "min": 0,
-        "max": 1
       }
     ]
   },
@@ -63,16 +54,22 @@
       "file": "ref-hand_pack.jpg",
       "label": "Tay cầm lốc 4 (mốc tỉ lệ)",
       "role": "size reference: the 4-pack in a real adult hand"
+    },
+    {
+      "key": "mother_fixed",
+      "file": "ref-mother_fixed.jpg",
+      "label": "Ảnh mẹ khách",
+      "role": "ảnh mẹ vào quầy mua sữa"
     }
   ],
   "video": {
-    "provider": "tein",
-    "model": "magi-2",
+    "provider": "higgsfield",
+    "model": "alibaba/happy-wan/reference-to-video",
     "params": {
-      "durationSec": 12,
+      "durationSec": 15,
       "aspectRatio": "9:16"
     },
-    "resolution": "1080p"
+    "resolution": "480p"
   },
   "agent": {
     "model": null

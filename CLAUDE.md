@@ -34,7 +34,8 @@
 
 | Service | Vai trò |
 |---|---|
-| `web` (Next.js) | Màn khách + `/admin` |
+| `web` (Next.js, port 3000) | Màn khách |
+| `admin` (Next.js, port 3001) | Màn quản trị cho anh Thiện (template, agent, files, generations, credit) — service riêng, không nằm trong `web` |
 | `api` (Fastify) | REST, SSE, admin API, internal API, media worker, credit, rate limit |
 | `agent-service` (Node) | Consume `agent.run`, chạy Claude Agent SDK qua 9router, MCP tools |
 | `mongo` | MongoDB 7 |
@@ -52,7 +53,7 @@ flow_gen_video/
 ├─ docker/                 # docker-compose.yml, Dockerfile.*
 ├─ env/                    # *.env.example (commit) · *.env (KHÔNG commit, không đọc)
 └─ source/
-   ├─ apps/web · apps/api · apps/agent-service (+ work_space/)
+   ├─ apps/web · apps/admin · apps/api · apps/agent-service (+ work_space/)
    └─ packages/core · db · shared · providers
 ```
 
@@ -73,7 +74,6 @@ Chi tiết ownership + import rules: `contracts/12-repo-layout.md`.
 - Mọi dữ liệu qua ranh giới (HTTP, queue, event, tool, file template) **validate bằng zod schema trong `@ugc/core`**.
 - `apps/api` và `apps/agent-service` **không import lẫn nhau**; chỉ dùng chung `packages/*`.
 - Không hard-code secret; đọc env qua module config của từng app (`contracts/11-env-and-compose.md`).
-- Không đọc/ghi file `env/*.env` thật. Không commit secret.
 - UI và thông báo cho khách: **tiếng Việt**. Log/code/comment: tiếng Anh.
 - **UI tối giản, ít chữ, khách non-tech dùng được**: mỗi màn chỉ hiện thứ khách cần để làm bước tiếp theo, mỗi màn 1 nút chính. Không hiện thông tin kỹ thuật (model, prompt, thông số, ID, log) cho khách. Màu/font/bố cục theo `contracts/13-ui-ux.md` (bắt buộc với mọi task web).
 - Mỗi task tự viết test cho phần mình (vitest); build + test pass mới chuyển `review`.
@@ -83,9 +83,12 @@ Chi tiết ownership + import rules: `contracts/12-repo-layout.md`.
 - `pnpm install` · `pnpm -r build` · `pnpm -r test`
 - `docker compose -f docker/docker-compose.yml --env-file env/infra.env up -d --build`
   (bắt buộc `--env-file`: compose lấy mongo/minio/9router secret từ `env/infra.env`, không tự đọc từ `docker/`)
+- Địa chỉ local: web `http://localhost:3000` · admin `http://localhost:3001` · api `http://localhost:4000`
 - 9router dashboard: `http://localhost:20128/dashboard` · MinIO console: `http://localhost:9001`
 
 ## 9. Phong cách tài liệu
 
 - Tiếng Việt, ngắn gọn, gạch đầu dòng, tập trung ý chính, không viết thừa.
 - Không viết test cho frontend + admin nếu không thực sự cần thiết, để tiết kiệm token và thời gian
+- Bạn sẽ đóng vai PM của dự án khi có task liên quan đến code hoặc research sâu, hãy để subagent làm tránh bị đầy context window.
+- Khi có task liên quan đến coding sửa code, bạn hãy tạo ra 1 file .md trong task list. Trường hợp là sửa đổi logic code cũ trong task đã có thì note vào task đã có không cần tạo mới task cũng được.
