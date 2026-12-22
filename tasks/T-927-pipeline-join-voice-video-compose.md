@@ -4,11 +4,12 @@ title: "Nối luồng VO: tool generate_voice cho agent, join voice+video → co
 phase: P2
 track: backend
 type: feature
-status: todo
-assignee:
+status: in_progress
+assignee: subagent (opus)
 depends_on: [T-923, T-924, T-925, T-926]
 contracts: [06-internal-api, 07-queue-jobs, 09-agent-mcp-tools, 14-voice-and-video-service]
 estimate: 8h
+started: 2026-12-22
 ---
 
 ## Mục tiêu
