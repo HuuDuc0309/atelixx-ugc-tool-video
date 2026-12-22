@@ -1,8 +1,9 @@
 {
   "slug": "promo-qua-tang",
-  "name": "Quà tặng cho bé",
+  "name": "Promo · Quà tặng cho bé",
   "description": "Một cú máy liền quanh món quà của bé, kèm lốc sữa.",
   "cover": "cover.jpg",
+  "preview": "preview.mp4",
   "enabled": true,
   "order": 3,
   "inputSchema": {

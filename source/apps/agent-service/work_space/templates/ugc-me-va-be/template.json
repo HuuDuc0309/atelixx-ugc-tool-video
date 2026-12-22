@@ -1,6 +1,6 @@
 {
   "slug": "ugc-me-va-be",
-  "name": "Mẹ và bé kể chuyện",
+  "name": "UGC · Mẹ và bé kể chuyện",
   "description": "Mẹ nói chuyện với camera về một ngày của bé, xen cảnh bé uống sữa, đi học, đi chơi.",
   "cover": "cover.jpg",
   "enabled": true,
@@ -11,7 +11,6 @@
         "key": "usecase",
         "label": "Cảnh bé muốn có",
         "type": "select",
-        "placeholder": "Để shop tự chọn",
         "options": [
           {
             "value": "use_school_gate",
@@ -30,6 +29,7 @@
             "label": "Uống sữa ở nhà"
           }
         ],
+        "placeholder": "Để shop tự chọn",
         "required": false,
         "maxLength": 60,
         "multiline": false
@@ -38,7 +38,6 @@
         "key": "focus",
         "label": "Điểm muốn nhấn",
         "type": "select",
-        "placeholder": "Để shop tự chọn",
         "options": [
           {
             "value": "citrat_20",
@@ -53,6 +52,7 @@
             "label": "Trí não"
           }
         ],
+        "placeholder": "Để shop tự chọn",
         "required": false,
         "maxLength": 40,
         "multiline": false
@@ -96,8 +96,8 @@
     }
   ],
   "video": {
-    "provider": "tein",
-    "model": "magi-2",
+    "provider": "higgsfield",
+    "model": "alibaba/happy-wan/reference-to-video",
     "params": {
       "durationSec": 15,
       "aspectRatio": "9:16"

@@ -1,8 +1,9 @@
 {
   "slug": "retailer-tu-van-quay",
-  "name": "Tư vấn tại quầy",
+  "name": "Retailer · Tư vấn tại quầy",
   "description": "Nhân viên cửa hàng tư vấn cho mẹ tại quầy, xen cảnh bé vui chơi.",
   "cover": "cover.jpg",
+  "preview": "preview.mp4",
   "enabled": true,
   "order": 1,
   "inputSchema": {

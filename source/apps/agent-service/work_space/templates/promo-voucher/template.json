@@ -1,8 +1,9 @@
 {
   "slug": "promo-voucher",
-  "name": "Voucher tại cửa hàng",
+  "name": "Promo · Voucher tại cửa hàng",
   "description": "Một cú máy liền tại quầy: nhân viên giới thiệu sữa và voucher ưu đãi.",
   "cover": "cover.jpg",
+  "preview": "preview.mp4",
   "enabled": true,
   "order": 4,
   "inputSchema": {
