@@ -47,8 +47,11 @@ describe('ApiEnvSchema', () => {
     const base = loadConfig(ApiEnvSchema, { env: API_OK });
     expect(base.ELEVENLABS_API_KEY).toBeUndefined();
     expect(base.ELEVENLABS_USD_PER_1K_CHARS).toBe(0.22);
-    expect(base.ELEVENLABS_DEFAULT_MODEL).toBe('eleven_multilingual_v2');
+    expect(base.ELEVENLABS_DEFAULT_MODEL).toBe('eleven_v4');
     expect(base.ELEVENLABS_MAX_RETRIES).toBe(3);
+    expect(base.ELEVENLABS_LANGUAGE_CODE).toBe('vi');
+    expect(base.ELEVENLABS_CONCURRENCY).toBe(2);
+    expect(base.VOICE_GENERATE_TIMEOUT_MS).toBe(180_000);
     const blank = loadConfig(ApiEnvSchema, {
       env: { ...API_OK, ELEVENLABS_API_KEY: '', ELEVENLABS_USD_PER_1K_CHARS: '', ELEVENLABS_DEFAULT_MODEL: '', ELEVENLABS_MAX_RETRIES: '' },
     });
@@ -69,6 +72,12 @@ describe('ApiEnvSchema', () => {
       ELEVENLABS_DEFAULT_MODEL: 'eleven_flash_v2_5',
       ELEVENLABS_MAX_RETRIES: 1,
     });
+    const tuned = loadConfig(ApiEnvSchema, {
+      env: { ...API_OK, ELEVENLABS_LANGUAGE_CODE: 'off', ELEVENLABS_CONCURRENCY: '4', VOICE_GENERATE_TIMEOUT_MS: '60000' },
+    });
+    expect(tuned).toMatchObject({ ELEVENLABS_LANGUAGE_CODE: 'off', ELEVENLABS_CONCURRENCY: 4, VOICE_GENERATE_TIMEOUT_MS: 60_000 });
+    expect(() => loadConfig(ApiEnvSchema, { env: { ...API_OK, ELEVENLABS_CONCURRENCY: '0' } })).toThrow(ConfigError);
+    expect(() => loadConfig(ApiEnvSchema, { env: { ...API_OK, VOICE_GENERATE_TIMEOUT_MS: '100' } })).toThrow(ConfigError);
     expect(() => loadConfig(ApiEnvSchema, { env: { ...API_OK, ELEVENLABS_USD_PER_1K_CHARS: '-1' } })).toThrow(ConfigError);
     expect(() => loadConfig(ApiEnvSchema, { env: { ...API_OK, ELEVENLABS_MAX_RETRIES: '1.5' } })).toThrow(ConfigError);
   });

@@ -41,6 +41,29 @@ describe('AgentConsole with a voice-over run', () => {
     expect(screen.getByText('Video gốc (không VO)')).toBeTruthy();
   });
 
+  it('T-928: the timeline shows the async voice steps with the model and voice really used', async () => {
+    const { status, events } = await statusAndEvents('');
+    render(<AgentConsole events={events} status={status} running={false} />);
+    expect(screen.getByText(/Đã nhận lời đọc, đưa vào hàng đợi/)).toBeTruthy();
+    expect(screen.getByText(/agent không chờ kết quả/)).toBeTruthy();
+    expect(screen.getByText('Bắt đầu tạo giọng đọc')).toBeTruthy();
+    expect(screen.getByText(/dùng cấu hình đã lưu của giọng/)).toBeTruthy();
+    expect(screen.getAllByText(/mock-voice-mai · eleven_v4/).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('T-928: a pending clip shows "đang tạo" and no player', async () => {
+    const { status, events } = await statusAndEvents('');
+    const pending: DebugRunStatusDto = {
+      ...status,
+      voiceUrl: null,
+      voice: { ...status.voice!, status: 'pending', durationSec: null, costUsd: 0 },
+    };
+    render(<AgentConsole events={events} status={pending} running />);
+    expect(screen.getAllByText('Đang tạo').length).toBeGreaterThan(0);
+    expect(screen.getByText(/Giọng đọc đang được tạo ở nền/)).toBeTruthy();
+    expect(screen.queryByLabelText('Nghe giọng đọc')).toBeNull();
+  });
+
   it('shows the admin-only warning when the voice failed', async () => {
     const { status, events } = await statusAndEvents('loi-voice');
     render(<AgentConsole events={events} status={status} running={false} />);

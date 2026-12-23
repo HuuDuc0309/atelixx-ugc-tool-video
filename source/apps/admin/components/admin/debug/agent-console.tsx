@@ -316,6 +316,37 @@ function StepBlock({ block }: { block: Extract<ConsoleBlock, { type: 'step' }> }
         </>
       );
       break;
+    case 'voice_queued':
+      label = (
+        <>
+          <AudioLines className="mr-1.5 inline size-3.5 text-primary" aria-hidden />
+          Đã nhận lời đọc, đưa vào hàng đợi
+          <Chip tone="primary" className="ml-2">Đang chờ</Chip>
+          <span className="text-muted">
+            {' '}
+            · {fmtNum(typeof data.characters === 'number' ? data.characters : null)} ký tự · agent không chờ kết quả
+          </span>
+        </>
+      );
+      break;
+    case 'voice_started':
+      label = (
+        <>
+          <AudioLines className="mr-1.5 inline size-3.5 text-primary" aria-hidden />
+          Bắt đầu tạo giọng đọc
+          <Chip tone="primary" className="ml-2">Đang tạo</Chip>
+          <span className="text-muted">
+            {' '}
+            · {voiceModelText(data)}
+            {typeof data.languageCode === 'string' && ` · ngôn ngữ ${data.languageCode}`}
+            {Array.isArray(data.voiceSettingsSent) &&
+              (data.voiceSettingsSent.length > 0
+                ? ` · ghi đè: ${data.voiceSettingsSent.join(', ')}`
+                : ' · dùng cấu hình đã lưu của giọng')}
+          </span>
+        </>
+      );
+      break;
     case 'voice_generated':
       label = (
         <>
@@ -324,10 +355,30 @@ function StepBlock({ block }: { block: Extract<ConsoleBlock, { type: 'step' }> }
           <Chip tone="success" className="ml-2">Xong</Chip>
           <span className="text-muted">
             {' '}
-            · {fmtSeconds(typeof data.durationSec === 'number' ? data.durationSec : null)} ·{' '}
+            · {voiceModelText(data)} · {fmtSeconds(typeof data.durationSec === 'number' ? data.durationSec : null)} ·{' '}
             {fmtNum(typeof data.characters === 'number' ? data.characters : null)} ký tự ·{' '}
             {fmtUsdAmount(typeof data.costUsd === 'number' ? data.costUsd : null)}
+            {typeof data.costMultiplier === 'number' && data.costMultiplier !== 1 && ` (×${data.costMultiplier})`}
           </span>
+        </>
+      );
+      break;
+    case 'voice_late':
+      label = (
+        <>
+          <AudioLines className="mr-1.5 inline size-3.5 text-danger" aria-hidden />
+          Giọng đọc xong quá muộn, bỏ qua (video đã giao không VO)
+          <Chip tone="danger" className="ml-2">Muộn</Chip>
+          <span className="text-muted"> · đã tốn {fmtUsdAmount(typeof data.costUsd === 'number' ? data.costUsd : null)}</span>
+        </>
+      );
+      break;
+    case 'compose_waiting_voice':
+      label = (
+        <>
+          <AudioLines className="mr-1.5 inline size-3.5 text-primary" aria-hidden />
+          Video xong, đang chờ giọng đọc
+          <Chip tone="primary" className="ml-2">Chờ giọng</Chip>
         </>
       );
       break;
@@ -401,6 +452,13 @@ function StepBlock({ block }: { block: Extract<ConsoleBlock, { type: 'step' }> }
       );
   }
   return <p className="flex flex-wrap items-center gap-y-1 text-small text-muted">{label}</p>;
+}
+
+/** "giọng · model" of a `voice_started` / `voice_generated` step (the voice and model really used). */
+function voiceModelText(data: Record<string, unknown>): string {
+  const voice = typeof data.voiceId === 'string' ? data.voiceId : '—';
+  const model = typeof data.modelId === 'string' ? data.modelId : '—';
+  return `${voice} · ${model}`;
 }
 
 function ErrorBlock({ block }: { block: Extract<ConsoleBlock, { type: 'error' }> }) {

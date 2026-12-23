@@ -81,7 +81,7 @@ type CreateMediaJobRes = { jobId: string /* = generationId */; estimatedCost: nu
 
 ## `POST /internal/voice` (v10, T-922)
 
-Đồng bộ (vài giây). Chi tiết: `14-voice-and-video-service.md`.
+**v11 (T-928): BẤT ĐỒNG BỘ**, giống `POST /internal/media/jobs` — api nhận + enqueue `voice.generate` rồi trả **202** ngay; worker trong api gọi ElevenLabs sau. Chi tiết: `14-voice-and-video-service.md`.
 
 Body:
 ```ts
@@ -92,14 +92,15 @@ type GenerateVoiceReq = {
 ```
 Giọng/model/thông số lấy từ `template.voice` của project (agent không chọn).
 
-Thứ tự kiểm tra: token → schema (`400 INVALID_PARAMS`) → run `running` & khớp project (`409 RUN_NOT_ACTIVE`) → template có `voice` (không → `400 INVALID_PARAMS`) và `voiceId` không phải placeholder (`422 TEMPLATE_INVALID`) → text không rỗng/khoảng trắng (`400 INVALID_PARAMS`) → run chưa có clip (`409 GENERATION_EXISTS`) → gọi ElevenLabs (retry ≤ `ELEVENLABS_MAX_RETRIES`; chưa cấu hình khoá / lỗi sau retry → `502 PROVIDER_ERROR`, hết giờ → `504 TIMEOUT`) → lưu MinIO `projects/<projectId>/voice/<audioId>.mp3` → ghi `voice_clips` (cả khi `failed`, để audit).
+Thứ tự kiểm tra: token → schema (`400 INVALID_PARAMS`) → run `running` & khớp project (`409 RUN_NOT_ACTIVE`) → template có `voice` (không → `400 INVALID_PARAMS`) và `voiceId` không phải placeholder (`422 TEMPLATE_INVALID`) → text không rỗng/khoảng trắng (`400 INVALID_PARAMS`) → run chưa có clip (kể cả clip đang `pending`; `409 GENERATION_EXISTS`) → chưa cấu hình khoá (`502 PROVIDER_ERROR`, ghi clip `failed` để audit) → ghi `voice_clips` **`pending`** (unique `runId`) → enqueue `voice.generate` (jobId = `audioId`; enqueue lỗi → clip `failed`, `500 INTERNAL`).
 
-200:
+**202** (v11):
 ```ts
-type GenerateVoiceRes = { audioId: string; durationSec: number | null; characters: number; costUsd: number };
+type GenerateVoiceRes = { audioId: string; accepted: true };   // KHÔNG còn durationSec/characters/costUsd
 ```
-- `costUsd = characters × ELEVENLABS_USD_PER_1K_CHARS / 1000`. Project debug có `stub` → **không gọi ElevenLabs**, mp3 giả ngắn, `characters` thật, `costUsd = 0`.
-- Tool `generate_voice` (09) gói kết quả thành `{ ok: true, ...res }` hoặc `{ error }`. Không đụng credit/luồng video: cộng chi phí voice vào credit là bước join/settlement của api (14).
+- Sau đó (không liên quan agent): worker `voice.generate` chọn model/cấu hình khớp giọng, gọi ElevenLabs (retry ≤ `ELEVENLABS_MAX_RETRIES`), lưu MinIO `projects/<projectId>/voice/<audioId>.mp3`, chốt `voice_clips` `succeeded|failed` rồi đánh thức join. Lỗi ElevenLabs (`PROVIDER_ERROR`/`TIMEOUT`) chỉ làm clip `failed`, **không** trả về cho agent.
+- `costUsd = characters × multiplier × ELEVENLABS_USD_PER_1K_CHARS / 1000` (ghi trên clip khi worker xong). Project debug có `stub` → **không gọi ElevenLabs**, mp3 giả ngắn, `characters` thật, `costUsd = 0`.
+- Tool `generate_voice` (09) trả `{ ok: true, accepted: true, audioId }` hoặc `{ error }`. Không đụng credit/luồng video: cộng chi phí voice vào credit là bước join/settlement của api (14).
 - Không phát `run_events` cho khách; debug event `step voice_*` khi project `debug`.
 
 ## `GET /internal/media/jobs/:jobId`

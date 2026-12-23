@@ -94,11 +94,11 @@ describe('createInternalClient', () => {
     expect(res.result?.videoUrl).toBe('/api/projects/p1/video');
   });
 
-  it('generateVoice posts the segments to /internal/voice and validates the clip facts (T-927)', async () => {
-    const fetch = mockFetch(200, { audioId: 'a1', durationSec: 6.5, characters: 30, costUsd: 0.0066 });
+  it('generateVoice posts the segments to /internal/voice and validates the accepted answer (T-927, async T-928)', async () => {
+    const fetch = mockFetch(202, { audioId: 'a1', accepted: true });
     const client = createInternalClient(opts(fetch));
     const res = await client.generateVoice({ runId, projectId, segments: [{ text: 'Xin chào' }] });
-    expect(res).toEqual({ audioId: 'a1', durationSec: 6.5, characters: 30, costUsd: 0.0066 });
+    expect(res).toEqual({ audioId: 'a1', accepted: true });
     const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('http://api:4000/internal/voice');
     expect(JSON.parse(init.body as string)).toEqual({ runId, projectId, segments: [{ text: 'Xin chào' }] });

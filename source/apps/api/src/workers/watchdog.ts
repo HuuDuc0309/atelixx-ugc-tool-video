@@ -217,7 +217,7 @@ export function createWatchdog(deps: WatchdogDeps): Watchdog {
     // T-927: settle voice-over runs stuck in the join/compose first (they complete with the raw video).
     if (deps.compose) {
       const reconciled = await deps.compose.reconcile();
-      if (reconciled.composeTimedOut > 0 || reconciled.voiceTimedOut > 0) logger.info({ ...reconciled }, 'watchdog settled voice-over runs');
+      if (reconciled.composeTimedOut > 0 || reconciled.voiceTimedOut > 0 || reconciled.voiceClipsExpired > 0) logger.info({ ...reconciled }, 'watchdog settled voice-over runs');
     }
 
     for (const run of await repos.runs.findStale(before)) {

@@ -4,9 +4,12 @@
 //   generate_video      — create ONE media job and return as soon as the api accepted it (T-920);
 //                         the agent session is then stopped (sdk.ts PostToolUse hook) and the api's
 //                         media worker closes the run. Never throws.
-//   generate_voice      — T-927, only for a template that has `voice`: ONE synchronous voice-over clip
-//                         through the api (the ElevenLabs key never leaves the api). Never throws. The
-//                         session ends once BOTH `generate_voice` is settled and `generate_video` accepted.
+//   generate_voice      — T-927, only for a template that has `voice`: hands the voice-over lines to the api
+//                         (the ElevenLabs key never leaves the api). T-928: ASYNCHRONOUS like generate_video —
+//                         the tool returns `{ ok, accepted, audioId }` right after the api accepted it (the api
+//                         queues `voice.generate`); it never returns or waits for audio facts. Never throws.
+//                         The session ends once BOTH `generate_voice` is settled (accepted, or a final error)
+//                         and `generate_video` accepted, in either order.
 // Both return JSON text; errors come back as `{ error: { code, message } }` so the agent can
 // relay a Vietnamese message instead of the run crashing.
 import {
@@ -236,7 +239,8 @@ export function createAppTools(params: CreateAppMcpServerParams): {
   /**
    * T-927 `generate_voice`: one clip per run; a retry is allowed only after INVALID_PARAMS (nothing was
    * created or paid), up to VOICE_MAX_INVALID_PARAMS_ATTEMPTS calls. Any other outcome settles the voice:
-   * success, or a final error after which the agent must STILL call generate_video (no voice-over).
+   * accepted (T-928: the api queued it), or a final error after which the agent must STILL call
+   * generate_video (no voice-over).
    */
   let voiceRequested = false;
   let voiceAttempts = 0;
@@ -244,7 +248,7 @@ export function createAppTools(params: CreateAppMcpServerParams): {
   const generateVoice = params.voice === true
     ? tool(
         TOOL_GENERATE_VOICE,
-        'Create the voice-over of this video from the lines you wrote. segments = the spoken lines in order (plain spoken text only, 1-500 characters each, optional pauseAfterSec). You do not choose the voice. Call this exactly once. Returns { ok: true, audioId, durationSec, characters, costUsd } or { error }. After an error you must still call generate_video (the video is delivered without voice-over).',
+        'Hand over the voice-over lines of this video. segments = the spoken lines in order (plain spoken text only, 1-500 characters each, optional pauseAfterSec). You do not choose the voice. Call this exactly once. It only ACCEPTS the lines and returns at once { ok: true, accepted: true, audioId } or { error }: the voice is made in the background and mixed into the video automatically, so there is nothing to wait for, read or use from it. After an error you must still call generate_video (the video is delivered without voice-over).',
         GenerateVoiceToolInputShape,
         async (input: GenerateVoiceToolInput) => {
           const output = await runGenerateVoice(input);
@@ -268,8 +272,9 @@ export function createAppTools(params: CreateAppMcpServerParams): {
     });
     try {
       const res = await client.generateVoice({ runId: jobCtx.runId, projectId: jobCtx.projectId, segments: input.segments });
+      // T-928: accepted = the api stored a pending clip and queued `voice.generate`; nothing else comes back.
       jobCtx.voice = { status: 'succeeded', audioId: res.audioId };
-      return { ok: true, audioId: res.audioId, durationSec: res.durationSec, characters: res.characters, costUsd: res.costUsd };
+      return { ok: true, accepted: true, audioId: res.audioId };
     } catch (err) {
       const error = toToolError(err);
       log.warn({ err, code: error.code }, 'generate_voice failed');
@@ -359,7 +364,8 @@ export function createAppMcp(params: CreateAppMcpServerParams): AgentMcp {
     ],
     // T-920: the session ends as soon as `generate_video` has accepted the job (set by the tool only).
     // T-927: with a voice-over the session ends only once BOTH tools are done, in either order:
-    // video accepted AND voice settled (a clip, or a final error -> the run goes on without voice).
+    // video accepted AND voice settled (T-928: `generate_voice` accepted, or a final error -> the run goes on
+    // without voice). The agent never waits for the audio itself.
     stopAfter:
       params.voice === true
         ? {

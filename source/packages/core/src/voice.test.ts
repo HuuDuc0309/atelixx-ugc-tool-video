@@ -4,7 +4,10 @@ import {
   AGENT_ALLOWED_TOOLS,
   AdminApiPaths,
   DEFAULT_ELEVENLABS_USD_PER_1K_CHARS,
+  ELEVENLABS_DEFAULT_MODEL_ID,
   FIT_AUDIO_DEFAULTS,
+  QUEUE_VOICE_GENERATE,
+  VOICE_GENERATE_JOB_OPTIONS,
   QUEUE_VIDEO_COMPOSE,
   QUEUE_VIDEO_COMPOSE_RESULT,
   TOOL_GENERATE_VOICE,
@@ -25,6 +28,7 @@ import {
   ComposeMixSchema,
   VideoComposeJobSchema,
   VideoComposeResultSchema,
+  VoiceGenerateJobSchema,
 } from './jobs.js';
 import { TemplateSchema, toPublicTemplateDto, type TemplateJsonInput } from './template.js';
 import {
@@ -35,8 +39,11 @@ import {
 import {
   VoiceConfigSchema,
   VoiceDtoSchema,
+  VoicePreviewReqSchema,
   VoiceSegmentSchema,
   composedVideoKey,
+  pickVoiceModel,
+  staticVoiceCostMultiplier,
   countVoiceCharacters,
   isVoicePlaceholder,
   voiceClipKey,
@@ -103,14 +110,20 @@ describe('generate_voice tool', () => {
       GenerateVoiceToolOutputSchema.safeParse({ error: { code: 'GENERATION_EXISTS', message: 'Đã có giọng đọc.' } }).success,
     ).toBe(true);
     expect(GenerateVoiceToolOutputSchema.safeParse({ ok: true, audioId: UUID }).success).toBe(false);
+    // T-928: the real tool answers with the accepted branch only (no audio facts).
+    expect(GenerateVoiceToolOutputSchema.safeParse({ ok: true, accepted: true, audioId: UUID }).success).toBe(true);
+    const accepted = GenerateVoiceToolOutputSchema.parse({ ok: true, accepted: true, audioId: UUID });
+    expect('durationSec' in accepted).toBe(false);
   });
 
   it('internal request/response', () => {
     expect(GenerateVoiceReqSchema.safeParse({ runId: UUID, projectId: UUID2, ...ok }).success).toBe(true);
     expect(GenerateVoiceReqSchema.safeParse({ runId: 'x', projectId: UUID2, ...ok }).success).toBe(false);
+    expect(GenerateVoiceResSchema.safeParse({ audioId: UUID, accepted: true }).success).toBe(true);
+    // The T-927 synchronous body is no longer a valid answer (no `accepted`).
     expect(
       GenerateVoiceResSchema.safeParse({ audioId: UUID, durationSec: 3, characters: 10, costUsd: 0.0022 }).success,
-    ).toBe(true);
+    ).toBe(false);
   });
 });
 
@@ -233,7 +246,7 @@ describe('models: voice_clips and generation fields', () => {
         error: { code: 'PROVIDER_ERROR', message: 'ElevenLabs 503' },
       }).success,
     ).toBe(true);
-    expect(VoiceClipSchema.safeParse({ ...clip, status: 'pending' }).success).toBe(false);
+    expect(VoiceClipSchema.safeParse({ ...clip, status: 'queued' }).success).toBe(false);
     expect(VoiceClipSchema.safeParse({ ...clip, createdAt: now.toISOString() }).success).toBe(false);
   });
 
@@ -298,6 +311,16 @@ describe('costs and voice helpers', () => {
     expect(voiceCostUsd(240, 0.22)).toBe(0.0528);
     expect(voiceCostUsd(0, 0.22)).toBe(0);
     expect(voiceCostUsd(1, DEFAULT_ELEVENLABS_USD_PER_1K_CHARS)).toBe(0.00022);
+  });
+
+  it('voiceCostUsd multiplies by the model character_cost_multiplier (T-928)', () => {
+    expect(voiceCostUsd(1000, 0.22, 0.5)).toBe(0.11);
+    expect(voiceCostUsd(240, 0.22, 1)).toBe(0.0528);
+    expect(voiceCostUsd(240, 0.22)).toBe(0.0528);
+    expect(staticVoiceCostMultiplier('eleven_v4')).toBe(1);
+    expect(staticVoiceCostMultiplier('eleven_v4_turbo')).toBe(0.5);
+    expect(staticVoiceCostMultiplier('eleven_flash_v2_5')).toBe(0.5);
+    expect(staticVoiceCostMultiplier('some_future_model')).toBe(1);
   });
 
   it('countVoiceCharacters counts code points of every segment', () => {
@@ -401,5 +424,98 @@ describe('voice DTOs', () => {
         compose: { status: 'skipped' },
       }).success,
     ).toBe(true);
+  });
+});
+
+describe('T-928: model choice, async job, preview request', () => {
+  const defaultModelId = ELEVENLABS_DEFAULT_MODEL_ID;
+  const viVerified = ['eleven_v4_eval', 'eleven_v4', 'eleven_v4_exp', 'eleven_v4_hq', 'eleven_v4_turbo', 'eleven_v4_turbo_exp'];
+  const publicVi = ['eleven_v4', 'eleven_v4_turbo', 'eleven_v3', 'eleven_flash_v2_5'];
+
+  it('the default model is eleven_v4 (eleven_multilingual_v2 has no Vietnamese)', () => {
+    expect(ELEVENLABS_DEFAULT_MODEL_ID).toBe('eleven_v4');
+  });
+
+  it('template modelId wins, whatever the voice is verified with', () => {
+    expect(pickVoiceModel({ templateModelId: 'eleven_v3', verifiedModels: viVerified, supportedModels: publicVi, defaultModelId })).toEqual({
+      modelId: 'eleven_v3',
+      source: 'template',
+    });
+  });
+
+  it('then the voice verified model: eleven_v4, then eleven_v4_turbo, then any public one; _eval/_exp/_hq are ignored', () => {
+    expect(pickVoiceModel({ verifiedModels: viVerified, supportedModels: publicVi, defaultModelId })).toEqual({
+      modelId: 'eleven_v4',
+      source: 'voice_verified',
+    });
+    expect(
+      pickVoiceModel({ verifiedModels: ['eleven_v4_eval', 'eleven_v4_turbo'], supportedModels: publicVi, defaultModelId }),
+    ).toEqual({ modelId: 'eleven_v4_turbo', source: 'voice_verified' });
+    expect(
+      pickVoiceModel({ verifiedModels: ['eleven_v4_eval', 'eleven_flash_v2_5', 'eleven_v3'], supportedModels: publicVi, defaultModelId }),
+    ).toEqual({ modelId: 'eleven_flash_v2_5', source: 'voice_verified' });
+  });
+
+  it('falls back to the default model when nothing verified is usable', () => {
+    expect(pickVoiceModel({ verifiedModels: [], supportedModels: publicVi, defaultModelId })).toEqual({
+      modelId: 'eleven_v4',
+      source: 'default',
+    });
+    expect(pickVoiceModel({ verifiedModels: ['eleven_v4_eval', 'eleven_v4_hq'], supportedModels: publicVi, defaultModelId: 'eleven_v4' })).toEqual({
+      modelId: 'eleven_v4',
+      source: 'default',
+    });
+    expect(pickVoiceModel({ defaultModelId: 'eleven_v3' })).toEqual({ modelId: 'eleven_v3', source: 'default' });
+    // Without a public model list the verified list is trusted as is.
+    expect(pickVoiceModel({ verifiedModels: ['eleven_v4_turbo'], defaultModelId })).toEqual({
+      modelId: 'eleven_v4_turbo',
+      source: 'voice_verified',
+    });
+  });
+
+  it('voice.generate job + options (one attempt)', () => {
+    expect(QUEUE_VOICE_GENERATE).toBe('voice.generate');
+    expect(VOICE_GENERATE_JOB_OPTIONS.attempts).toBe(1);
+    const job = { audioId: UUID, runId: UUID, projectId: UUID2, voice: { provider: 'elevenlabs', voiceId: 'abc123' } };
+    expect(VoiceGenerateJobSchema.safeParse(job).success).toBe(true);
+    expect(VoiceGenerateJobSchema.safeParse({ ...job, voice: undefined }).success).toBe(false);
+  });
+
+  it('voice clips may be pending', () => {
+    const clip = {
+      _id: UUID,
+      projectId: UUID2,
+      runId: UUID,
+      key: null,
+      mime: 'audio/mpeg',
+      durationSec: null,
+      characters: 12,
+      costUsd: 0,
+      voiceId: 'abc123',
+      modelId: 'eleven_v4',
+      segments: [{ text: 'Xin chào' }],
+      status: 'pending',
+      createdAt: now,
+    };
+    expect(VoiceClipSchema.safeParse(clip).success).toBe(true);
+  });
+
+  it('preview request: text is at most 120 characters', () => {
+    const voice = { provider: 'elevenlabs', voiceId: 'abc123' };
+    expect(VoicePreviewReqSchema.safeParse({ voice }).success).toBe(true);
+    expect(VoicePreviewReqSchema.safeParse({ voice, text: 'x'.repeat(120) }).success).toBe(true);
+    expect(VoicePreviewReqSchema.safeParse({ voice, text: 'x'.repeat(121) }).success).toBe(false);
+    expect(VoicePreviewReqSchema.safeParse({ voice, text: '   ' }).success).toBe(false);
+  });
+
+  it('voice list carries verified models and the Vietnamese-capable model list', () => {
+    expect(
+      ListVoicesResSchema.safeParse({
+        voices: [{ voiceId: 'abc', name: 'Cuong', verifiedModels: ['eleven_v4'], suggestedModelId: 'eleven_v4' }],
+        models: [{ modelId: 'eleven_v4', name: 'Eleven v4', languages: ['vi'], costMultiplier: 1 }],
+        defaultModelId: 'eleven_v4',
+      }).success,
+    ).toBe(true);
+    expect(ListVoicesResSchema.safeParse({ voices: [] }).success).toBe(true);
   });
 });

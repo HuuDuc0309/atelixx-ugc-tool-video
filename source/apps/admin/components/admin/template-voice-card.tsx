@@ -1,17 +1,24 @@
 'use client';
 
-// "Giọng đọc (VO)" card of the template editor (T-922/T-925, contracts/14). Turns `template.json › voice`
+// "Giọng đọc (VO)" card of the template editor (T-922/T-925/T-928, contracts/14). Turns `template.json › voice`
 // on/off, picks an ElevenLabs voice from `GET /api/admin/voices` (with a preview button), and keeps the
 // model + fine-tuning under "Nâng cao". A load failure (key not configured…) falls back to typing the
 // `voiceId` by hand. The placeholder `voiceId` counts as "not chosen yet" (the editor blocks saving then).
+// T-928: picking a voice AUTO-FILLS the right `modelId` (the model the voice is verified with for Vietnamese,
+// `GET /api/admin/voices/:id`; still editable), the model suggestions only list models that speak Vietnamese,
+// and "Nghe thử đúng cấu hình" plays a real clip made through the exact production path (model, language,
+// only the overridden settings) so the admin can check it matches before running a video.
 import { useEffect, useRef, useState } from 'react';
 import { Play, Square } from 'lucide-react';
 import {
   ELEVENLABS_DEFAULT_MODEL_ID,
+  ELEVENLABS_VI_MODELS,
   VOICE_ID_PLACEHOLDER,
+  VOICE_PREVIEW_MAX_CHARS,
   isVoicePlaceholder,
   type VoiceConfig,
   type VoiceDto,
+  type VoiceModelInfo,
 } from '@ugc/core';
 import { api, mediaUrl } from '@/lib/api';
 import { errorMessage } from '@/lib/api-error';
@@ -24,7 +31,14 @@ import {
   AdminTextInput,
 } from './admin-controls';
 
-const MODEL_SUGGESTIONS = [ELEVENLABS_DEFAULT_MODEL_ID, 'eleven_turbo_v2_5', 'eleven_flash_v2_5'] as const;
+/** Used until the list loads (or when it cannot): the models that speak Vietnamese. `eleven_multilingual_v2` does not. */
+const FALLBACK_MODELS: VoiceModelInfo[] = ELEVENLABS_VI_MODELS.map((m) => ({
+  modelId: m.modelId,
+  name: m.name,
+  languages: ['vi'],
+  costMultiplier: m.costMultiplier,
+  maxChars: m.maxChars,
+}));
 
 /** Voice picked from a toggle: the placeholder until the admin chooses (the editor refuses to save it). */
 export function newVoiceConfig(): VoiceConfig {
@@ -81,6 +95,16 @@ export type TemplateVoiceCardProps = {
 export function TemplateVoiceCard({ voice, onChange, issueFor }: TemplateVoiceCardProps) {
   const enabled = voice !== undefined;
   const [voices, setVoices] = useState<VoiceDto[] | null>(null);
+  const [models, setModels] = useState<VoiceModelInfo[]>(FALLBACK_MODELS);
+  const [defaultModelId, setDefaultModelId] = useState<string>(ELEVENLABS_DEFAULT_MODEL_ID);
+  /** What the auto-fill decided for the current voice (shown under the model field). */
+  const [autoNote, setAutoNote] = useState<string | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+  const [previewText, setPreviewText] = useState('');
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewModel, setPreviewModel] = useState<string | null>(null);
+  const latestVoice = useRef<VoiceConfig | undefined>(voice);
+  latestVoice.current = voice;
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -97,7 +121,10 @@ export function TemplateVoiceCard({ voice, onChange, issueFor }: TemplateVoiceCa
     setVoices(null);
     api.admin.listVoices().then(
       (res) => {
-        if (active) setVoices(res.voices);
+        if (!active) return;
+        setVoices(res.voices);
+        if (res.models && res.models.length > 0) setModels(res.models);
+        if (res.defaultModelId) setDefaultModelId(res.defaultModelId);
       },
       (err) => {
         if (active) setLoadError(errorMessage(err));
@@ -126,6 +153,62 @@ export function TemplateVoiceCard({ voice, onChange, issueFor }: TemplateVoiceCa
   function patch(next: Partial<VoiceConfig>) {
     if (voice) onChange({ ...voice, ...next });
   }
+  /**
+   * After the admin picks/types a voice: ask the api which model the voice is verified with for Vietnamese and
+   * put it in `modelId` (still editable). A failed lookup changes nothing (the api falls back to the default).
+   */
+  function autoFillModel(nextVoiceId: string) {
+    setAutoNote(null);
+    api.admin.resolveVoice(nextVoiceId).then(
+      (res) => {
+        const current = latestVoice.current;
+        if (!current || current.voiceId !== nextVoiceId) return; // the admin moved on
+        onChange({ ...current, modelId: res.suggestedModelId });
+        setAutoNote(
+          res.source === 'voice_verified'
+            ? `Đã tự điền model ${res.suggestedModelId}: giọng này được xác nhận tiếng Việt với model đó.`
+            : `Đã điền model mặc định ${res.suggestedModelId} (chưa biết model riêng của giọng này).`,
+        );
+      },
+      () => setAutoNote(null),
+    );
+  }
+
+  /** "Nghe thử đúng cấu hình": a real clip through the production path with the config as typed now. */
+  async function previewExact() {
+    if (!voice || isVoicePlaceholder(voice) || previewing) return;
+    stopAudio();
+    setPreviewError(null);
+    setPreviewModel(null);
+    setPreviewing(true);
+    try {
+      const text = previewText.trim();
+      const { blob, modelId } = await api.admin.previewVoice({ voice, ...(text ? { text } : {}) });
+      setPreviewModel(modelId);
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      audioRef.current = audio;
+      const done = () => {
+        setPlaying(false);
+        URL.revokeObjectURL(url);
+      };
+      audio.onended = done;
+      audio.onerror = () => {
+        done();
+        setPreviewError('Không phát được bản nghe thử.');
+      };
+      setPlaying(true);
+      await audio.play().catch(() => {
+        done();
+        setPreviewError('Không phát được bản nghe thử.');
+      });
+    } catch (err) {
+      setPreviewError(errorMessage(err));
+    } finally {
+      setPreviewing(false);
+    }
+  }
+
   function patchNumber(key: 'stability' | 'similarityBoost' | 'style' | 'speed', value: number | undefined) {
     if (!voice) return;
     const { [key]: _drop, ...rest } = voice;
@@ -193,16 +276,18 @@ export function TemplateVoiceCard({ voice, onChange, issueFor }: TemplateVoiceCa
                   options={options}
                   onChange={(next) => {
                     setPlayError(null);
+                    setPreviewError(null);
                     patch({ voiceId: next });
+                    if (next) autoFillModel(next);
                   }}
                 />
                 <Button
                   icon={playing ? <Square className="size-4" aria-hidden /> : <Play className="size-4" aria-hidden />}
                   disabled={!previewUrl && !playing}
                   onClick={togglePreview}
-                  aria-label={playing ? 'Dừng nghe thử' : 'Nghe thử giọng'}
+                  aria-label={playing ? 'Dừng nghe thử' : 'Nghe mẫu của giọng'}
                 >
-                  {playing ? 'Dừng' : 'Nghe thử'}
+                  {playing ? 'Dừng' : 'Nghe mẫu'}
                 </Button>
               </div>
               {playError && (
@@ -236,11 +321,53 @@ export function TemplateVoiceCard({ voice, onChange, issueFor }: TemplateVoiceCa
                   maxLength={64}
                   placeholder="VD: 21m00Tcm4TlvDq8ikWAM"
                   onChange={(next) => patch({ voiceId: next.trim() === '' ? VOICE_ID_PLACEHOLDER : next.trim() })}
+                  onBlur={() => {
+                    const typed = latestVoice.current?.voiceId;
+                    if (typed && typed !== VOICE_ID_PLACEHOLDER) autoFillModel(typed);
+                  }}
                 />
               </AdminField>
               <Button variant="ghost" onClick={() => setAttempt((n) => n + 1)}>
                 Tải lại danh sách giọng
               </Button>
+            </div>
+          )}
+
+          {!placeholder && (
+            <div className="space-y-2 rounded-field border border-border bg-surface-2 px-3 py-3">
+              <AdminField
+                label="Câu nghe thử (tuỳ chọn)"
+                htmlFor="voice-preview-text"
+                hint={`Để trống = câu mẫu. Tối đa ${VOICE_PREVIEW_MAX_CHARS} ký tự.`}
+              >
+                <AdminTextInput
+                  id="voice-preview-text"
+                  value={previewText}
+                  maxLength={VOICE_PREVIEW_MAX_CHARS}
+                  placeholder="Xin chào, đây là giọng đọc thử…"
+                  onChange={setPreviewText}
+                />
+              </AdminField>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  disabled={previewing}
+                  onClick={() => void previewExact()}
+                  icon={<Play className="size-4" aria-hidden />}
+                >
+                  {previewing ? 'Đang tạo bản nghe thử…' : 'Nghe thử đúng cấu hình'}
+                </Button>
+                <span className="text-small text-muted/80">
+                  Tạo clip thật bằng đúng giọng, model và thông số đang chọn (mất một ít phí ElevenLabs).
+                </span>
+              </div>
+              {previewModel && !previewError && (
+                <p className="text-small text-muted">Bản nghe thử dùng model: {previewModel}</p>
+              )}
+              {previewError && (
+                <p role="alert" className="text-small text-danger">
+                  {previewError}
+                </p>
+              )}
             </div>
           )}
 
@@ -250,7 +377,7 @@ export function TemplateVoiceCard({ voice, onChange, issueFor }: TemplateVoiceCa
               <AdminField
                 label="Model giọng"
                 htmlFor="voice-model"
-                hint={`Để trống = mặc định (${ELEVENLABS_DEFAULT_MODEL_ID})`}
+                hint={`Tự điền khi chọn giọng. Để trống = api tự chọn theo giọng, cuối cùng là ${defaultModelId}. Chỉ gợi ý model có tiếng Việt.`}
                 error={issueFor('voice.modelId')}
                 className="sm:col-span-2"
               >
@@ -260,19 +387,23 @@ export function TemplateVoiceCard({ voice, onChange, issueFor }: TemplateVoiceCa
                   list="voice-model-options"
                   value={voice.modelId ?? ''}
                   maxLength={100}
-                  placeholder={ELEVENLABS_DEFAULT_MODEL_ID}
+                  placeholder={defaultModelId}
                   onChange={(event) => {
                     const next = event.target.value.trim();
+                    setAutoNote(null);
                     if (!voice) return;
                     const { modelId: _drop, ...rest } = voice;
                     onChange(next ? { ...rest, modelId: next } : rest);
                   }}
                 />
                 <datalist id="voice-model-options">
-                  {MODEL_SUGGESTIONS.map((model) => (
-                    <option key={model} value={model} />
+                  {models.map((model) => (
+                    <option key={model.modelId} value={model.modelId}>
+                      {`${model.name} (×${model.costMultiplier})`}
+                    </option>
                   ))}
                 </datalist>
+                {autoNote && <p className="mt-1 text-small text-muted">{autoNote}</p>}
               </AdminField>
               <AdminField label="Độ ổn định (0–1)" htmlFor="voice-stability" error={issueFor('voice.stability')}>
                 <OptionalNumber

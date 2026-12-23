@@ -1,4 +1,10 @@
-import { COMPOSE_STALE_MS, RUN_COMPLETED_MESSAGE, VOICE_WAIT_AFTER_VIDEO_MS, VideoComposeJobSchema } from '@ugc/core';
+import {
+  COMPOSE_STALE_MS,
+  RUN_COMPLETED_MESSAGE,
+  VOICE_GENERATE_TIMEOUT_MS,
+  VOICE_WAIT_AFTER_VIDEO_MS,
+  VideoComposeJobSchema,
+} from '@ugc/core';
 import { describe, expect, it } from 'vitest';
 import { createWorld } from './compose-harness.test-util.js';
 
@@ -162,16 +168,16 @@ describe('voice failed / missing → raw video with VOICE_FAILED, run closed at 
     await svc.onVideoSucceeded(w.videoSucceeded());
 
     w.now.t += VOICE_WAIT_AFTER_VIDEO_MS - 1_000;
-    expect(await svc.reconcile()).toEqual({ composeTimedOut: 0, voiceTimedOut: 0 });
+    expect(await svc.reconcile()).toEqual({ composeTimedOut: 0, voiceTimedOut: 0, voiceClipsExpired: 0 });
     expect(w.generation.compose).toBeUndefined();
 
     w.now.t += 2_000;
-    expect(await svc.reconcile()).toEqual({ composeTimedOut: 0, voiceTimedOut: 1 });
+    expect(await svc.reconcile()).toEqual({ composeTimedOut: 0, voiceTimedOut: 1, voiceClipsExpired: 0 });
     expect(w.generation.compose?.status).toBe('skipped');
     expect(w.generation.warnings?.[0]?.message).toContain('no voice clip');
     expect(w.finalized).toHaveLength(1);
     // a second sweep does nothing
-    expect(await svc.reconcile()).toEqual({ composeTimedOut: 0, voiceTimedOut: 0 });
+    expect(await svc.reconcile()).toEqual({ composeTimedOut: 0, voiceTimedOut: 0, voiceClipsExpired: 0 });
     expect(w.finalized).toHaveLength(1);
   });
 
@@ -365,9 +371,9 @@ describe('watchdog: compose deadline and races', () => {
     await svc.onVideoSucceeded(w.videoSucceeded());
 
     w.now.t += COMPOSE_STALE_MS - 1_000;
-    expect(await svc.reconcile()).toEqual({ composeTimedOut: 0, voiceTimedOut: 0 });
+    expect(await svc.reconcile()).toEqual({ composeTimedOut: 0, voiceTimedOut: 0, voiceClipsExpired: 0 });
     w.now.t += 2_000;
-    expect(await svc.reconcile()).toEqual({ composeTimedOut: 1, voiceTimedOut: 0 });
+    expect(await svc.reconcile()).toEqual({ composeTimedOut: 1, voiceTimedOut: 0, voiceClipsExpired: 0 });
 
     expect(w.generation.compose).toMatchObject({ status: 'failed', error: { code: 'COMPOSE_TIMEOUT' } });
     expect(w.generation.warnings?.[0]?.code).toBe('COMPOSE_FAILED');
@@ -515,5 +521,156 @@ describe('debug timeline', () => {
     await svc.handleResult(okResult(w));
     expect(w.debug).toEqual([]);
     expect(w.finalized).toHaveLength(1); // the customer flow itself is unaffected
+  });
+});
+
+// --- T-928: the voice is generated asynchronously; a `pending` clip is waited for --------------------
+
+describe('pending voice clip (voice.generate worker still running) - T-928', () => {
+  /** What the voice worker does when it finishes: pending -> succeeded/failed (conditional), then wake the join. */
+  async function workerFinishes(w: ReturnType<typeof createWorld>, outcome: 'succeeded' | 'failed') {
+    const settled = await w.repos.voiceClips.settle(
+      w.clip!._id,
+      outcome === 'succeeded'
+        ? { status: 'succeeded', key: `projects/${w.project._id}/voice/${w.clip!._id}.mp3`, durationSec: 6.5, costUsd: 0.022, modelId: 'eleven_v4' }
+        : { status: 'failed', key: null, durationSec: null, costUsd: 0, error: { code: 'PROVIDER_ERROR', message: 'ElevenLabs lỗi' } },
+    );
+    return settled;
+  }
+
+  it('video done while the clip is pending: waits (even if the agent already handed off), then the worker completes the join', async () => {
+    const w = createWorld({ runAgentFinished: true }); // the agent is gone: it only accepted the voice
+    const svc = w.service();
+    w.pendingVoiceClip();
+    await svc.onVideoSucceeded(w.videoSucceeded());
+
+    expect(w.generation.compose).toBeUndefined();
+    expect(w.jobs).toHaveLength(0);
+    expect(w.events).toHaveLength(0);
+    expect(w.finalized).toHaveLength(0);
+    expect(w.names()).toEqual(['compose_waiting_voice']);
+    expect(w.debug[0]!.output).toMatchObject({ audioId: w.clip!._id, maxWaitMs: VOICE_GENERATE_TIMEOUT_MS });
+    await svc.onAgentHandedOff(w.run._id); // a hand-off does not end the wait for a pending clip
+    expect(w.finalized).toHaveLength(0);
+
+    expect(await workerFinishes(w, 'succeeded')).not.toBeNull();
+    await svc.onVoiceSettled(w.run._id);
+    expect(w.generation.compose?.status).toBe('pending');
+    expect(w.jobs).toHaveLength(1);
+    expect(w.jobs[0]!.voiceKey).toBe(`projects/${w.project._id}/voice/${w.clip!._id}.mp3`);
+    expect(w.finalized).toHaveLength(0); // the run closes after the compose result
+  });
+
+  it('voice accepted before the video: the worker finishing first does nothing yet; the video then joins', async () => {
+    const w = createWorld();
+    const svc = w.service();
+    w.pendingVoiceClip();
+    await workerFinishes(w, 'succeeded');
+    await svc.onVoiceSettled(w.run._id); // no video yet
+    expect(w.jobs).toHaveLength(0);
+    await svc.onVideoSucceeded(w.videoSucceeded());
+    expect(w.jobs).toHaveLength(1);
+  });
+
+  it('the worker fails the clip after the video finished: raw video + VOICE_FAILED, no voice credit', async () => {
+    const w = createWorld();
+    const svc = w.service();
+    w.pendingVoiceClip();
+    await svc.onVideoSucceeded(w.videoSucceeded());
+    await workerFinishes(w, 'failed');
+    await svc.onVoiceSettled(w.run._id);
+    expect(w.generation.compose?.status).toBe('skipped');
+    expect(w.generation.warnings?.map((x) => x.code)).toEqual(['VOICE_FAILED']);
+    expect(w.finalized).toHaveLength(1);
+    expect(w.generation.costs).toEqual({ videoUsd: 0.2, voiceUsd: 0, totalUsd: 0.2 });
+    expect(w.charges).toHaveLength(0);
+  });
+
+  it('video finishes after the clip deadline: the pending clip is failed (TIMEOUT, no cost) and the raw video is delivered', async () => {
+    const w = createWorld();
+    const svc = w.service();
+    w.pendingVoiceClip();
+    w.now.t += VOICE_GENERATE_TIMEOUT_MS + 1_000; // the video took longer than the voice deadline
+    await svc.onVideoSucceeded(w.videoSucceeded());
+
+    expect(w.clip).toMatchObject({ status: 'failed', key: null, costUsd: 0, error: { code: 'TIMEOUT' } });
+    expect(w.generation.compose?.status).toBe('skipped');
+    expect(w.generation.warnings?.[0]).toMatchObject({ code: 'VOICE_FAILED', message: expect.stringContaining('timed out') });
+    expect(w.finalized).toEqual([{ runId: w.run._id, status: 'completed', error: null, assistantMessage: RUN_COMPLETED_MESSAGE }]);
+    expect(w.jobs).toHaveLength(0);
+    expect(w.generation.output).toEqual(w.rawOutput);
+    expect(w.names()).toEqual(['voice_failed', 'compose_fallback', 'run_finished']);
+    // the worker answering after that is too late: the conditional settle loses
+    expect(await workerFinishes(w, 'succeeded')).toBeNull();
+    expect(w.clip!.status).toBe('failed');
+  });
+
+  it('just inside the deadline the join still waits; the watchdog sweep fails it once the deadline passes', async () => {
+    const w = createWorld();
+    const svc = w.service();
+    w.pendingVoiceClip();
+    await svc.onVideoSucceeded(w.videoSucceeded());
+    w.now.t += VOICE_GENERATE_TIMEOUT_MS - 1_000;
+    expect(await svc.reconcile()).toEqual({ composeTimedOut: 0, voiceTimedOut: 0, voiceClipsExpired: 0 });
+    expect(w.finalized).toHaveLength(0);
+    w.run.agentFinishedAt = new Date(w.now.t);
+
+    w.now.t += 2_000;
+    // the clip sweep fails the clip AND joins (raw video delivered), so the voice-wait sweep has nothing left
+    expect(await svc.reconcile()).toEqual({ composeTimedOut: 0, voiceTimedOut: 0, voiceClipsExpired: 1 });
+    expect(w.clip!.status).toBe('failed');
+    expect(w.generation.compose?.status).toBe('skipped');
+    expect(w.finalized).toHaveLength(1);
+    // idempotent
+    expect(await svc.reconcile()).toEqual({ composeTimedOut: 0, voiceTimedOut: 0, voiceClipsExpired: 0 });
+    expect(w.finalized).toHaveLength(1);
+  });
+
+  it('the watchdog fails a stuck pending clip even when the video has not finished (no cost recorded)', async () => {
+    const w = createWorld();
+    const svc = w.service();
+    w.pendingVoiceClip();
+    w.now.t += VOICE_GENERATE_TIMEOUT_MS + 1_000;
+    expect((await svc.reconcile()).voiceClipsExpired).toBe(1);
+    expect(w.clip).toMatchObject({ status: 'failed', costUsd: 0 });
+    expect(w.names()).toEqual(['voice_failed']);
+    // the video arrives later: the clip is already failed -> raw video straight away
+    await svc.onVideoSucceeded(w.videoSucceeded());
+    expect(w.generation.compose?.status).toBe('skipped');
+    expect(w.finalized).toHaveLength(1);
+  });
+
+  it('a run past RUN_STALE_MS with a pending clip: the clip is failed and the video delivered (rescueRun)', async () => {
+    const w = createWorld();
+    const svc = w.service();
+    w.pendingVoiceClip();
+    await svc.onVideoSucceeded(w.videoSucceeded());
+    expect(w.finalized).toHaveLength(0);
+    expect(await svc.rescueRun({ ...w.run })).toBe(true);
+    expect(w.clip!.status).toBe('failed');
+    expect(w.generation.compose?.status).toBe('skipped');
+    expect(w.generation.warnings?.map((x) => x.code)).toEqual(['VOICE_FAILED']);
+    expect(w.finalized).toHaveLength(1);
+  });
+
+  it('video failed, then the pending clip succeeds: the voice cost is recorded, nothing charged', async () => {
+    const w = createWorld();
+    const svc = w.service();
+    w.pendingVoiceClip();
+    await svc.onVideoFailed(w.videoFailed());
+    expect(w.generation.costs).toBeUndefined(); // the clip has not produced anything yet
+    await workerFinishes(w, 'succeeded');
+    await svc.onVoiceSettled(w.run._id);
+    expect(w.generation.costs).toEqual({ videoUsd: 0, voiceUsd: 0.022, totalUsd: 0.022 });
+    expect(w.names()).toContain('voice_unused');
+    expect(w.charges).toHaveLength(0);
+  });
+
+  it('a template without voice never looks at clips (old behaviour)', async () => {
+    const w = createWorld({ templateHasVoice: false });
+    const svc = w.service();
+    await svc.onVideoSucceeded(w.videoSucceeded());
+    expect(w.generation.compose).toBeUndefined();
+    expect(w.names()).toEqual([]);
   });
 });

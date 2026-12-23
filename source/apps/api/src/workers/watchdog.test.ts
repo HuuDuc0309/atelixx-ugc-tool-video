@@ -507,7 +507,7 @@ describe('watchdog scheduling', () => {
 
 describe('watchdog with the compose service (T-927)', () => {
   const composeMock = (rescue = false) => ({
-    reconcile: vi.fn(async () => ({ composeTimedOut: 0, voiceTimedOut: 0 })),
+    reconcile: vi.fn(async () => ({ composeTimedOut: 0, voiceTimedOut: 0, voiceClipsExpired: 0 })),
     rescueRun: vi.fn(async () => rescue),
     onVideoFailed: vi.fn(async () => undefined),
   });
@@ -519,7 +519,7 @@ describe('watchdog with the compose service (T-927)', () => {
     const order: string[] = [];
     compose.reconcile.mockImplementation(async () => {
       order.push('reconcile');
-      return { composeTimedOut: 1, voiceTimedOut: 0 };
+      return { composeTimedOut: 1, voiceTimedOut: 0, voiceClipsExpired: 0 };
     });
     const findStale = w.repos.runs.findStale as ReturnType<typeof vi.fn>;
     findStale.mockImplementationOnce(async () => {
@@ -562,6 +562,16 @@ describe('watchdog with the compose service (T-927)', () => {
     const { watchdog } = setup(w, { compose });
     await watchdog.tick();
     expect(compose.onVideoFailed).toHaveBeenCalledWith(expect.objectContaining({ _id: generationId }));
+  });
+
+  it('T-928: a pass that expired stuck voice clips is logged (the clip sweep lives in compose.reconcile)', async () => {
+    const w = world();
+    const compose = composeMock();
+    compose.reconcile.mockImplementation(async () => ({ composeTimedOut: 0, voiceTimedOut: 0, voiceClipsExpired: 2 }));
+    const { watchdog, logger } = setup(w, { compose });
+    await watchdog.tick();
+    expect(compose.reconcile).toHaveBeenCalledOnce();
+    expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ voiceClipsExpired: 2 }), 'watchdog settled voice-over runs');
   });
 
   it('without the compose service nothing changes (old wiring)', async () => {

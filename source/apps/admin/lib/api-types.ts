@@ -23,6 +23,8 @@ import type {
   ListTemplateFilesRes,
   ListVideoModelsRes,
   ListVoicesRes,
+  VoicePreviewReq,
+  VoiceResolutionDto,
   ReadFileRes,
   RenameFileRes,
   RestoreFileRes,
@@ -31,6 +33,9 @@ import type {
 
 /** One reference image picked on the debug screen (multipart `images[<slot>]`, T-913). */
 export type DebugRunImage = { slot: string; file: Blob; fileName?: string };
+
+/** Result of the voice preview: the audio and the model that really spoke (response header), for the editor. */
+export type VoicePreviewResult = { blob: Blob; modelId: string | null };
 
 export type ListGenerationsParams = {
   templateSlug?: string;
@@ -74,6 +79,13 @@ export interface AdminApi {
   listVideoModels(): Promise<ListVideoModelsRes>;
   /** GET /api/admin/voices (T-922) — ElevenLabs voices; an unconfigured key comes back as an ApiError (PROVIDER_ERROR). */
   listVoices(): Promise<ListVoicesRes>;
+  /** GET /api/admin/voices/:voiceId (T-928) — the model to auto-fill for a voice (+ its saved settings). */
+  resolveVoice(voiceId: string): Promise<VoiceResolutionDto>;
+  /**
+   * POST /api/admin/voices/preview (T-928, "Nghe thử đúng cấu hình") — a short clip made through the SAME path as a
+   * real one (model order, language, only the overridden settings). Billed by ElevenLabs and rate limited.
+   */
+  previewVoice(req: VoicePreviewReq): Promise<VoicePreviewResult>;
   /** GET /api/admin/generations */
   listGenerations(params?: ListGenerationsParams): Promise<ListGenerationsRes>;
   /** GET /api/admin/generations/:id */

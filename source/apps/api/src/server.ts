@@ -16,7 +16,7 @@ import {
   type ErrorBody,
   type ErrorCode,
 } from '@ugc/core';
-import type { AgentRunJob, VideoComposeJob } from '@ugc/core';
+import type { AgentRunJob, VideoComposeJob, VoiceGenerateJob } from '@ugc/core';
 import type { getDb, Repositories } from '@ugc/db';
 import type { Logger, RedisClient, Storage } from '@ugc/shared';
 import cors from '@fastify/cors';
@@ -51,6 +51,8 @@ export type ApiContext = {
     mediaVideo: MediaVideoQueues;
     /** Producer for `video.compose` (jobId = generationId; T-927). Absent in unit tests of other routes. */
     videoCompose?: Queue<VideoComposeJob>;
+    /** Producer for `voice.generate` (jobId = audioId; T-928). Absent in unit tests of other routes. */
+    voiceGenerate?: Queue<VoiceGenerateJob>;
   };
   /** T-927: voice + video join (built in bootstrap); absent = templates with a voice are not joined. */
   compose?: ComposeService;
@@ -154,6 +156,8 @@ export function createServer(ctx: ApiContext): FastifyInstance {
   app.register(cors, {
     origin: allowedOrigins(ctx.config),
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    // T-928: the admin voice preview names the model that really spoke in this header.
+    exposedHeaders: ['x-voice-model'],
   });
 
   app.register(multipart, {

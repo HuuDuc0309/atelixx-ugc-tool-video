@@ -64,7 +64,7 @@ function makeClient(overrides: Partial<InternalClient> = {}): {
     getMediaJob: vi.fn(async (): Promise<GetMediaJobRes> => {
       throw new Error('generate_video must not poll the media job');
     }),
-    generateVoice: vi.fn(async () => ({ audioId: 'a1', durationSec: 6.5, characters: 30, costUsd: 0.0066 })),
+    generateVoice: vi.fn(async () => ({ audioId: 'a1', accepted: true as const })),
     ...overrides,
   };
   return { client, events, created };
@@ -368,15 +368,16 @@ describe('generate_voice (T-927)', () => {
     expect(mcp.allowedTools).not.toContain('mcp__app__generate_voice');
   });
 
-  it('calls the api with the run ids from the closure and returns the clip facts', async () => {
+  it('T-928: calls the api with the run ids from the closure and returns ONLY accepted + audioId (no audio facts)', async () => {
     const jobCtx = makeJobCtx();
-    const generateVoice = vi.fn(async () => ({ audioId: 'a1', durationSec: 6.5, characters: 30, costUsd: 0.0066 }));
+    const generateVoice = vi.fn(async () => ({ audioId: 'a1', accepted: true as const }));
     const { client } = makeClient({ generateVoice });
     const tools = createAppTools({ client, jobCtx, logger, voice: true });
 
     const out = await callGenerateVoice(tools);
 
-    expect(out).toEqual({ ok: true, audioId: 'a1', durationSec: 6.5, characters: 30, costUsd: 0.0066 });
+    expect(out).toEqual({ ok: true, accepted: true, audioId: 'a1' });
+    for (const field of ['durationSec', 'characters', 'costUsd']) expect(out).not.toHaveProperty(field);
     expect(generateVoice).toHaveBeenCalledWith({ runId, projectId, segments: voiceInput.segments });
     expect(jobCtx.voice).toEqual({ status: 'succeeded', audioId: 'a1' });
   });
@@ -445,7 +446,7 @@ describe('generate_voice (T-927)', () => {
   });
 
   it('refuses a second call after a success without touching the api (one clip per run)', async () => {
-    const generateVoice = vi.fn(async () => ({ audioId: 'a1', durationSec: 1, characters: 3, costUsd: 0 }));
+    const generateVoice = vi.fn(async () => ({ audioId: 'a1', accepted: true as const }));
     const { client } = makeClient({ generateVoice });
     const tools = createAppTools({ client, jobCtx: makeJobCtx(), logger, voice: true });
     await callGenerateVoice(tools);

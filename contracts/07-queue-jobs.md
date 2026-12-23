@@ -5,10 +5,11 @@
 | `agent.run` | api (submit) | agent-service | env `WORKER_CONCURRENCY` (M1 = 1) |
 | `media.video.<provider>.<model>` | api (internal media job) | api (media worker, **1 worker/model**) | v9: giới hạn hiệu dụng của model (`VIDEO_LIMITS` > catalog > mặc định, trừ 1) — concurrency + limiter `perMin`/phút |
 | `media.video` (cũ) | — (không enqueue nữa) | api (1 worker thoát hàng, concurrency 1) | v9: chỉ để xử lý job tồn từ trước T-921 |
+| `voice.generate` | api (`POST /internal/voice`) | api (worker voice, 1 worker) | v11 (T-928): env `ELEVENLABS_CONCURRENCY` (mặc định 2) + limiter `VOICE_GENERATE_LIMITER` (30 clip/phút) |
 | `video.compose` | api (bước join voice+video) | **video-service** | v10 (T-922): env `COMPOSE_CONCURRENCY` |
 | `video.compose.result` | video-service | api (worker nhận kết quả) | v10: 1 |
 
-Tên queue export từ `@ugc/core`: `QUEUE_VIDEO_COMPOSE = 'video.compose'`, `QUEUE_VIDEO_COMPOSE_RESULT = 'video.compose.result'` (v10), `QUEUE_AGENT_RUN = 'agent.run'`, `QUEUE_MEDIA_VIDEO = 'media.video'` (tên **cũ**, chỉ để thoát hàng) và hàm `mediaVideoQueueName(provider, model)` → `media.video.<provider>.<model>`.
+Tên queue export từ `@ugc/core`: `QUEUE_VOICE_GENERATE = 'voice.generate'` (v11), `QUEUE_VIDEO_COMPOSE = 'video.compose'`, `QUEUE_VIDEO_COMPOSE_RESULT = 'video.compose.result'` (v10), `QUEUE_AGENT_RUN = 'agent.run'`, `QUEUE_MEDIA_VIDEO = 'media.video'` (tên **cũ**, chỉ để thoát hàng) và hàm `mediaVideoQueueName(provider, model)` → `media.video.<provider>.<model>`.
 
 ### v9 (T-921): mỗi model video một queue + một worker
 
@@ -52,6 +53,19 @@ const MediaVideoJobSchema = z.object({
 
 - Run `running` quá `RUN_STALE_MS` (mặc định 20', tính từ `startedAt`) → set `failed` + `TIMEOUT`, project `failed`, refund generation chưa xong.
 - v8: áp dụng **cả run đã bàn giao** (`agentFinishedAt` đã ghi nhưng job không bao giờ xong — vd worker chết/kẹt hàng đợi). Run đã được worker đóng thì không bị đụng (điều kiện `queued|running`). Project debug: watchdog ghi thêm `media_job_status failed` + `run_finished {source:'watchdog'}` để console admin dừng. Không đổi `MEDIA_JOB_TIMEOUT_MS`.
+
+## `voice.generate` (v11, T-928)
+
+Chi tiết: `14-voice-and-video-service.md`. Chỉ có khi template bật `voice`. Giọng đọc sinh **bất đồng bộ**: tool `generate_voice` chỉ nhận + enqueue, worker trong api sinh.
+
+```ts
+// VoiceGenerateJobSchema — api → api worker, jobId = audioId (= voice_clips._id)
+{ audioId, runId, projectId,                      // uuid
+  voice: VoiceConfig }                            // snapshot template.voice lúc agent gọi (đổi template giữa chừng không ảnh hưởng clip đã xếp hàng)
+```
+- Options: `VOICE_GENERATE_JOB_OPTIONS` = `attempts: 1` (retry lỗi tạm nằm **trong adapter**, tối đa `ELEVENLABS_MAX_RETRIES` = 3; retry cấp job có thể trả tiền 2 lần cho cùng một clip), `removeOnComplete/Fail: 1000`. Worker: concurrency `ELEVENLABS_CONCURRENCY` + limiter `VOICE_GENERATE_LIMITER = { max: 30, duration: 60000 }`.
+- Worker **không throw** vì lỗi provider/MinIO: clip chuyển `failed` (join giao video không VO). Payload sai schema → bỏ (UnrecoverableError). Idempotent: clip không còn `pending` (giao trùng / đã quá hạn) → bỏ qua, không gọi ElevenLabs. Run không còn `running` → clip `failed` (`RUN_NOT_ACTIVE`), không tốn tiền.
+- Hạn: clip `pending` quá `VOICE_GENERATE_TIMEOUT_MS` (180 000) kể từ lúc enqueue → join/watchdog đánh `failed` (`TIMEOUT`); worker huỷ lời gọi ElevenLabs đúng hạn đó; kết quả đến muộn bị bỏ (`voice_late`). Sau khi clip chốt → worker gọi `onVoiceSettled` để join (T-927) chạy lại.
 
 ## `video.compose` và `video.compose.result` (v10, T-922)
 

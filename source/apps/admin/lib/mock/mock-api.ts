@@ -22,7 +22,9 @@ import {
   mockLlmModels,
   mockToneDataUri,
   mockVideoModels,
+  mockVoiceModels,
   mockVoices,
+  mockToneBlob,
 } from './data';
 
 const NOW = () => new Date().toISOString();
@@ -290,7 +292,24 @@ export function createMockApi(): ApiClient {
       },
 
       async listVoices() {
-        return { voices: mockVoices };
+        return { voices: mockVoices, models: mockVoiceModels, defaultModelId: 'eleven_v4' };
+      },
+
+      async resolveVoice(voiceId: string) {
+        const voice = mockVoices.find((v) => v.voiceId === voiceId);
+        return {
+          voiceId,
+          ...(voice ? { name: voice.name } : {}),
+          verifiedModels: voice?.verifiedModels ?? [],
+          suggestedModelId: voice?.suggestedModelId ?? 'eleven_v4',
+          source: voice?.verifiedModels?.length ? ('voice_verified' as const) : ('default' as const),
+          settings: voice ? { stability: 0.5, similarityBoost: 0.75, style: 0, speed: 1, useSpeakerBoost: true } : null,
+        };
+      },
+
+      async previewVoice(req: { voice: { voiceId: string; modelId?: string | undefined } }) {
+        const voice = mockVoices.find((v) => v.voiceId === req.voice.voiceId);
+        return { blob: mockToneBlob(330), modelId: req.voice.modelId ?? voice?.suggestedModelId ?? 'eleven_v4' };
       },
 
       async listGenerations(params: ListGenerationsParams = {}) {
@@ -424,27 +443,23 @@ function voiceEntries(scenario: Exclude<DebugScenario, 'plain'>): MockEntry[] {
       input: JSON.stringify({ segments: MOCK_VO_SEGMENTS }),
       toolUseId: 'toolu_mock_voice',
     },
-    voiceOk
-      ? { kind: 'step', name: 'voice_generated', output: '{"audioId":"mock-audio","durationSec":9.4,"characters":112,"costUsd":0.02464}' }
-      : { kind: 'step', name: 'voice_failed', output: '{"error":{"code":"PROVIDER_ERROR","message":"Chưa cấu hình giọng đọc."}}' },
-    voiceOk
-      ? {
-          kind: 'tool_result',
-          name: 'mcp__app__generate_voice',
-          output: '{"ok":true,"audioId":"mock-audio","durationSec":9.4,"characters":112,"costUsd":0.02464}',
-          toolUseId: 'toolu_mock_voice',
-        }
-      : {
-          kind: 'tool_result',
-          name: 'mcp__app__generate_voice',
-          output: '{"error":{"code":"PROVIDER_ERROR","message":"Chưa cấu hình giọng đọc."}}',
-          toolUseId: 'toolu_mock_voice',
-          isError: true,
-        },
+    // T-928: the tool only accepts; the api worker makes the clip afterwards (queued -> started -> generated|failed).
+    { kind: 'step', name: 'voice_queued', output: '{"audioId":"mock-audio","segments":3,"characters":112,"voiceId":"mock-voice-mai","templateModelId":null,"stub":true}' },
+    // Accepted in both scenarios: a failure shows up later as `voice_failed` from the worker.
+    {
+      kind: 'tool_result',
+      name: 'mcp__app__generate_voice',
+      output: '{"ok":true,"accepted":true,"audioId":"mock-audio"}',
+      toolUseId: 'toolu_mock_voice',
+    },
     { kind: 'tool_call', name: 'mcp__app__generate_video', input: '{"prompt":"Vertical UGC, background music only, nobody speaks…","referenceImageIds":["img-1"]}', toolUseId: 'toolu_mock_video' },
     { kind: 'step', name: 'media_job_created', output: '{"jobId":"gen1","estimatedCost":0,"stub":true}' },
     { kind: 'tool_result', name: 'mcp__app__generate_video', output: '{"ok":true,"status":"accepted"}', toolUseId: 'toolu_mock_video' },
     { kind: 'step', name: 'agent_finished', output: '{"error":false}' },
+    { kind: 'step', name: 'voice_started', output: '{"audioId":"mock-audio","characters":112,"stub":true,"voiceId":"mock-voice-mai","modelId":"eleven_v4","modelSource":"voice_verified","languageCode":"vi","voiceSettingsSent":[],"costMultiplier":1}' },
+    voiceOk
+      ? { kind: 'step', name: 'voice_generated', output: '{"audioId":"mock-audio","voiceId":"mock-voice-mai","modelId":"eleven_v4","durationSec":9.4,"characters":112,"costMultiplier":1,"costUsd":0.02464,"stub":true}' }
+      : { kind: 'step', name: 'voice_failed', output: '{"error":{"code":"PROVIDER_ERROR","message":"Chưa cấu hình giọng đọc."}}' },
     { kind: 'step', name: 'media_job_status', output: '{"jobId":"gen1","status":"succeeded","stub":true}' },
     ...(voiceOk
       ? ([
@@ -505,7 +520,7 @@ function mockVoiceRunStatus(runId: string, scenario: Exclude<DebugScenario, 'pla
       characters: voiceOk ? 112 : 0,
       costUsd: voiceOk ? 0.02464 : 0,
       voiceId: 'mock-voice-mai',
-      modelId: 'eleven_multilingual_v2',
+      modelId: 'eleven_v4',
       segments: MOCK_VO_SEGMENTS,
       error: voiceOk ? null : { code: 'PROVIDER_ERROR', message: 'Chưa cấu hình giọng đọc.' },
       stub: true,

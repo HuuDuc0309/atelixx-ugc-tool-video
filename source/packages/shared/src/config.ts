@@ -3,8 +3,11 @@
 // variable fails fast with a message that names the offending variables.
 import {
   DEFAULT_CREDIT_PER_USD,
+  DEFAULT_ELEVENLABS_CONCURRENCY,
+  DEFAULT_ELEVENLABS_LANGUAGE_CODE,
   DEFAULT_ELEVENLABS_MAX_RETRIES,
   DEFAULT_ELEVENLABS_USD_PER_1K_CHARS,
+  VOICE_GENERATE_TIMEOUT_MS,
   ELEVENLABS_DEFAULT_MODEL_ID,
   VideoLimitsSchema,
   VideoPricingSchema,
@@ -152,10 +155,28 @@ export const ApiEnvSchema = BaseEnvSchema.extend({
     (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
     z.coerce.number().nonnegative().default(DEFAULT_ELEVENLABS_USD_PER_1K_CHARS),
   ),
-  /** Model used when `template.voice` has no `modelId`. */
+  /**
+   * Model used last (T-928): template `modelId` -> the model the voice is verified with for Vietnamese ->
+   * this. Default `eleven_v4` (`eleven_multilingual_v2` has no Vietnamese).
+   */
   ELEVENLABS_DEFAULT_MODEL: z.preprocess(
     (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
     z.string().min(1).default(ELEVENLABS_DEFAULT_MODEL_ID),
+  ),
+  /** `language_code` sent when the model supports it (T-928); `off` = never send it. */
+  ELEVENLABS_LANGUAGE_CODE: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().min(1).default(DEFAULT_ELEVENLABS_LANGUAGE_CODE),
+  ),
+  /** Voice clips the `voice.generate` worker synthesizes at once (T-928). */
+  ELEVENLABS_CONCURRENCY: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.coerce.number().int().min(1).max(20).default(DEFAULT_ELEVENLABS_CONCURRENCY),
+  ),
+  /** A `pending` voice clip older than this is failed and the video is delivered without voice (T-928). */
+  VOICE_GENERATE_TIMEOUT_MS: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.coerce.number().int().min(10_000).default(VOICE_GENERATE_TIMEOUT_MS),
   ),
   /** Retries of a transient failure (429, 5xx, network, timeout) after the first attempt. */
   ELEVENLABS_MAX_RETRIES: z.preprocess(

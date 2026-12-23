@@ -42,7 +42,7 @@ import {
   TemplateSchema,
   type TemplateInputSchema,
 } from './template.js';
-import { VoiceDtoSchema, VoiceSegmentSchema, VoiceSegmentsSchema } from './voice.js';
+import { VoiceDtoSchema, VoiceModelInfoSchema, VoiceSegmentSchema, VoiceSegmentsSchema } from './voice.js';
 
 // =====================================================================================
 // Public (contracts/04-rest-api-public.md)
@@ -501,8 +501,14 @@ export const VoiceClipDtoSchema = z.object({
 });
 export type VoiceClipDto = z.infer<typeof VoiceClipDtoSchema>;
 
-// GET /api/admin/voices (T-922)
-export const ListVoicesResSchema = z.object({ voices: z.array(VoiceDtoSchema) });
+// GET /api/admin/voices (T-922; T-928: models that speak Vietnamese + the default model)
+export const ListVoicesResSchema = z.object({
+  voices: z.array(VoiceDtoSchema),
+  /** T-928: models the template editor may suggest — ONLY models that support Vietnamese. */
+  models: z.array(VoiceModelInfoSchema).optional(),
+  /** T-928: `ELEVENLABS_DEFAULT_MODEL`. */
+  defaultModelId: z.string().optional(),
+});
 export type ListVoicesRes = z.infer<typeof ListVoicesResSchema>;
 
 export const GenerationLogDtoSchema = z.object({
@@ -750,7 +756,7 @@ export const InternalEventReqSchema = z.discriminatedUnion('type', [
 ]);
 export type InternalEventReq = z.infer<typeof InternalEventReqSchema>;
 
-// POST /internal/voice (T-922) — synchronous; 200 `GenerateVoiceRes`, errors = standard error body.
+// POST /internal/voice (T-922, async since T-928) — 202 `GenerateVoiceRes`, errors = standard error body.
 export const GenerateVoiceReqSchema = z.object({
   runId: IdSchema,
   projectId: IdSchema,
@@ -759,12 +765,14 @@ export const GenerateVoiceReqSchema = z.object({
 });
 export type GenerateVoiceReq = z.infer<typeof GenerateVoiceReqSchema>;
 
+/**
+ * T-928: accepted, not finished — the clip is `pending` and synthesized on `voice.generate`; no audio facts
+ * (duration/characters/cost) are returned. Unknown extra keys of an older api are stripped by zod.
+ */
 export const GenerateVoiceResSchema = z.object({
   /** `voice_clips._id`. */
   audioId: z.string(),
-  durationSec: z.number().nonnegative().nullable(),
-  characters: z.number().int().nonnegative(),
-  costUsd: z.number().nonnegative(),
+  accepted: z.literal(true),
 });
 export type GenerateVoiceRes = z.infer<typeof GenerateVoiceResSchema>;
 

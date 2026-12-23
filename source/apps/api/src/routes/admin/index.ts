@@ -70,7 +70,8 @@ export function createAdminRoutes(ctx: ApiContext): FastifyPluginAsync {
     },
   });
   const debug = createAdminDebugService({ projects, runs, repos: ctx.repos, redis: ctx.redis });
-  // T-923: ElevenLabs voice list (cached) + the debug run's mp3. Never synthesizes from here.
+  // T-923/T-928: ElevenLabs voice list (cached), the model a voice should use, the debug run's mp3 and the
+  // admin "nghe thử đúng cấu hình" preview (the only synthesis done from here: short, rate limited).
   const voice = createVoiceService({
     repos: ctx.repos,
     workspace: ctx.workspace,
@@ -78,6 +79,8 @@ export function createAdminRoutes(ctx: ApiContext): FastifyPluginAsync {
     provider: createVoiceProvider(ctx.config),
     usdPer1kChars: ctx.config.ELEVENLABS_USD_PER_1K_CHARS,
     defaultModelId: ctx.config.ELEVENLABS_DEFAULT_MODEL,
+    languageCode: ctx.config.ELEVENLABS_LANGUAGE_CODE,
+    generateTimeoutMs: ctx.config.VOICE_GENERATE_TIMEOUT_MS,
     logger: {
       warn: (fields, message) => ctx.logger.warn(fields, message),
       error: (fields, message) => ctx.logger.error(fields, message),

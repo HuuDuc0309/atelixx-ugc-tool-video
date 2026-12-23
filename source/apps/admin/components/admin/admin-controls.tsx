@@ -44,6 +44,7 @@ export type AdminTextInputProps = {
   inputMode?: 'numeric' | 'text';
   className?: string;
   'aria-label'?: string;
+  onBlur?(): void;
 };
 
 export function AdminTextInput({

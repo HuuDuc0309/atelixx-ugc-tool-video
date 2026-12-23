@@ -62,7 +62,7 @@ It reads the VO column (after phonetic.py) and prints the JSON between `===== BE
 
 ## Step 5: Hand-off
 
-Next, as the template instructions say: write the music-only prompt with the skill `atelixx-growgold-nhac-nen` (same cut seconds, no VO in it), then call `generate_voice` with the printed segments and `generate_video` with the assembled prompt, each exactly once. Never put a spoken line into the video prompt.
+Next, as the template instructions say: write the music-only prompt with the skill `atelixx-growgold-nhac-nen` (same cut seconds, no VO in it), then call `generate_voice` with the printed segments and `generate_video` with the assembled prompt, each exactly once. Never put a spoken line into the video prompt. `generate_voice` is asynchronous: it only accepts the lines and returns `{ ok: true, accepted: true, audioId }` at once (no duration or cost); do not wait for it or use its result, and if it errors still call `generate_video`.
 
 ## Files
 

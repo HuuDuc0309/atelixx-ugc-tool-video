@@ -70,6 +70,15 @@ describe('voice-over rules (T-927)', () => {
     expect(VOICE_SYSTEM_PROMPT).toMatch(/does not choose the voice|do not choose the voice/i);
   });
 
+  it('T-928: generate_voice is async - the agent gets accepted + audioId only and must not wait for or use audio facts', () => {
+    expect(VOICE_SYSTEM_PROMPT).toMatch(/asynchronous, like `generate_video`/);
+    expect(VOICE_SYSTEM_PROMPT).toMatch(/`\{ ok: true, accepted: true, audioId \}`/);
+    expect(VOICE_SYSTEM_PROMPT).toMatch(/NO duration, length, character count or cost/);
+    expect(VOICE_SYSTEM_PROMPT).toMatch(/must not\s+wait for it/);
+    // the old synchronous wording is gone
+    expect(VOICE_SYSTEM_PROMPT).not.toMatch(/\{ ok: true, \.\.\. \}/);
+  });
+
   it('keeps the template extra system prompt last', () => {
     const ctx2 = voiceCtx();
     ctx2.agentConfig.extraSystemPrompt = 'Extra.';

@@ -2,7 +2,7 @@
 // Values are defaults; apps may override some via env (see contracts/11) — env may only
 // tighten limits, core schemas use these defaults as the hard upper bound.
 
-export const CONTRACT_VERSION = 10;
+export const CONTRACT_VERSION = 11;
 
 // --- Limits (00-glossary) ---
 /**
@@ -100,6 +100,32 @@ export const QUEUE_VIDEO_COMPOSE = 'video.compose';
 export const QUEUE_VIDEO_COMPOSE_RESULT = 'video.compose.result';
 
 /**
+ * T-928 (contracts/07 + 14): api -> api. The voice-over is generated asynchronously: `POST /internal/voice`
+ * stores a `pending` clip and enqueues `voice.generate` (jobId = audioId); an api worker calls ElevenLabs.
+ * Payload `VoiceGenerateJobSchema`.
+ */
+export const QUEUE_VOICE_GENERATE = 'voice.generate';
+/**
+ * `voice.generate` options: ONE attempt (retries of a transient provider error live inside the adapter,
+ * `ELEVENLABS_MAX_RETRIES`); a job-level retry could pay for the same clip twice.
+ */
+export const VOICE_GENERATE_JOB_OPTIONS = {
+  attempts: 1,
+  removeOnComplete: 1000,
+  removeOnFail: 1000,
+} as const;
+/** Safety limiter of the `voice.generate` worker (BullMQ): at most `max` clips per `duration` ms. */
+export const VOICE_GENERATE_LIMITER = { max: 30, duration: 60_000 } as const;
+/** Default env ELEVENLABS_CONCURRENCY: clips the api synthesizes at once. */
+export const DEFAULT_ELEVENLABS_CONCURRENCY = 2;
+/**
+ * Default env VOICE_GENERATE_TIMEOUT_MS: a `pending` voice clip older than this (since it was enqueued)
+ * is failed by the join/watchdog and the video is delivered without voice-over. Also the abort deadline
+ * of the worker's ElevenLabs call.
+ */
+export const VOICE_GENERATE_TIMEOUT_MS = 180_000;
+
+/**
  * BullMQ job options for `video.compose`. `attempts` covers transient failures only (MinIO download,
  * temp I/O); a broken input or an ffmpeg failure is reported as a `failed` result, not thrown.
  */
@@ -125,6 +151,9 @@ export const VIDEO_COMPOSE_RESULT_JOB_OPTIONS = {
  * before the watchdog falls back to the raw video.
  */
 export const VOICE_WAIT_AFTER_VIDEO_MS = 120_000;
+// T-928: the wait for the voice is now driven by the clip: a `pending` clip is waited for until
+// `VOICE_GENERATE_TIMEOUT_MS` after it was enqueued; with NO clip the join still waits while the agent has
+// not handed off, bounded by `VOICE_WAIT_AFTER_VIDEO_MS` (safety net).
 export const COMPOSE_STALE_MS = 600_000;
 
 // --- Credit (02-data-model) ---
@@ -192,7 +221,38 @@ export const VOICE_ID_REGEX = /^[A-Za-z0-9_-]{1,64}$/;
  * api refuses to synthesize with it (`TEMPLATE_INVALID`, "chưa chọn giọng").
  */
 export const VOICE_ID_PLACEHOLDER = 'CHON_GIONG_O_ADMIN';
-export const ELEVENLABS_DEFAULT_MODEL_ID = 'eleven_multilingual_v2';
+/**
+ * T-928: default model. `eleven_multilingual_v2` does NOT support Vietnamese (no `vi` in its 29 languages),
+ * so the default is `eleven_v4`, which does and is what the Vietnamese voices are verified with.
+ */
+export const ELEVENLABS_DEFAULT_MODEL_ID = 'eleven_v4';
+/** Default env ELEVENLABS_LANGUAGE_CODE: ISO 639-1 code sent as `language_code` when the model supports it. */
+export const DEFAULT_ELEVENLABS_LANGUAGE_CODE = 'vi';
+/** The language the voice-over is written in (voice `verified_languages` are looked up for it). */
+export const VOICE_LANGUAGE = 'vi';
+/** Admin "Nghe thử đúng cấu hình": the sample text is at most this long (and a default is used when absent). */
+export const VOICE_PREVIEW_MAX_CHARS = 120;
+export const VOICE_PREVIEW_DEFAULT_TEXT = 'Xin chào, đây là giọng đọc thử cho video quảng cáo của bạn.';
+/** Admin previews allowed per minute (each one is a billed ElevenLabs request). */
+export const VOICE_PREVIEW_PER_MIN = 6;
+/** How long the api caches the ElevenLabs voice detail / model list. */
+export const VOICE_DETAIL_CACHE_MS = 5 * 60_000;
+export const VOICE_MODELS_CACHE_MS = 10 * 60_000;
+/**
+ * Models that support Vietnamese (verified through `GET /v1/models`, `can_do_text_to_speech`), best first,
+ * with their `character_cost_multiplier` and text limit. Static FALLBACK for when `/v1/models` cannot be
+ * read; `eleven_multilingual_v2` is deliberately absent (no Vietnamese).
+ */
+export const ELEVENLABS_VI_MODELS = [
+  { modelId: 'eleven_v4', name: 'Eleven v4', costMultiplier: 1, maxChars: 100_000 },
+  { modelId: 'eleven_v4_turbo', name: 'Eleven v4 Turbo', costMultiplier: 0.5, maxChars: 100_000 },
+  { modelId: 'eleven_v3', name: 'Eleven v3', costMultiplier: 1, maxChars: 5_000 },
+  { modelId: 'eleven_v3_conversational', name: 'Eleven v3 Conversational', costMultiplier: 0.5, maxChars: 5_000 },
+  { modelId: 'eleven_flash_v2_5', name: 'Eleven Flash v2.5', costMultiplier: 0.5, maxChars: 40_000 },
+  { modelId: 'eleven_turbo_v2_5', name: 'Eleven Turbo v2.5', costMultiplier: 0.5, maxChars: 40_000 },
+] as const;
+/** Preference order when a voice is verified for Vietnamese with several models: v4, then v4 turbo, then any. */
+export const VOICE_MODEL_PREFERENCE = ['eleven_v4', 'eleven_v4_turbo'] as const;
 /** Default env ELEVENLABS_USD_PER_1K_CHARS: USD per 1000 characters (about the Creator plan; the owner tunes it). */
 export const DEFAULT_ELEVENLABS_USD_PER_1K_CHARS = 0.22;
 /** Default env ELEVENLABS_MAX_RETRIES: retries of a transient failure (429, 5xx, network, timeout). */
@@ -247,6 +307,10 @@ export const AdminApiPaths = {
   debugVoice: (runId: string): string => `/api/admin/debug/runs/${runId}/voice`,
   /** T-922: ElevenLabs voice list for the template editor. */
   voices: '/api/admin/voices',
+  /** T-928: the model a voice should use (+ its saved settings) — the editor auto-fills `modelId` from it. */
+  voice: (voiceId: string): string => `/api/admin/voices/${encodeURIComponent(voiceId)}`,
+  /** T-928: POST "Nghe thử đúng cấu hình" — body `VoicePreviewReq`, answers audio/mpeg. */
+  voicePreview: '/api/admin/voices/preview',
 } as const;
 
 export const ApiPaths = {

@@ -68,8 +68,11 @@ export const VoiceProviderId = ['elevenlabs'] as const;
 export type VoiceProviderId = (typeof VoiceProviderId)[number];
 export const VoiceProviderIdSchema = z.enum(VoiceProviderId);
 
-/** `voice_clips.status`: a failed clip is kept for audit (one clip per run). */
-export const VoiceClipStatus = ['succeeded', 'failed'] as const;
+/**
+ * `voice_clips.status`: a failed clip is kept for audit (one clip per run). T-928: `pending` = accepted and
+ * queued on `voice.generate` (an api worker is synthesizing it); the join waits for it.
+ */
+export const VoiceClipStatus = ['pending', 'succeeded', 'failed'] as const;
 export type VoiceClipStatus = (typeof VoiceClipStatus)[number];
 export const VoiceClipStatusSchema = z.enum(VoiceClipStatus);
 

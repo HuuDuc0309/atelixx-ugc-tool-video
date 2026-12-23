@@ -18,6 +18,20 @@ function collections() {
       async findOne(query: Partial<VoiceClip>) {
         return docs.find((d) => (query._id ? d._id === query._id : d.runId === query.runId)) ?? null;
       },
+      async findOneAndUpdate(
+        query: { _id: string; status: string },
+        update: { $set: Partial<VoiceClip> },
+      ) {
+        const doc = docs.find((d) => d._id === query._id && d.status === query.status);
+        if (!doc) return null;
+        Object.assign(doc, update.$set);
+        return doc;
+      },
+      find(query: { status: string; createdAt: { $lt: Date } }) {
+        return {
+          toArray: async () => docs.filter((d) => d.status === query.status && d.createdAt < query.createdAt.$lt),
+        };
+      },
     },
   };
   return { docs, c: c as unknown as DbCollections };
@@ -32,7 +46,7 @@ const input = (over: Partial<InsertVoiceClipInput> = {}): InsertVoiceClipInput =
   characters: 240,
   costUsd: 0.0528,
   voiceId: 'EXAVITQu4vr4xnSDxMaL',
-  modelId: 'eleven_multilingual_v2',
+  modelId: 'eleven_v4',
   segments: [{ text: 'Xin chào', pauseAfterSec: 0.4 }],
   status: 'succeeded',
   ...over,
@@ -85,5 +99,37 @@ describe('voiceClips repo (in-memory)', () => {
     await expect(repo.insert(input({ characters: -1 }))).rejects.toThrow();
     await expect(repo.insert(input({ segments: [{ text: '' }] }))).rejects.toThrow();
     expect(docs).toHaveLength(0);
+  });
+
+  it('T-928: settle moves pending -> succeeded/failed exactly once (conditional)', async () => {
+    const { c } = collections();
+    const repo = createVoiceClipsRepo(c);
+    const pending = await repo.insert(input({ status: 'pending', key: null, durationSec: null, costUsd: 0 }));
+    expect(pending.status).toBe('pending');
+    const done = await repo.settle(pending._id, {
+      status: 'succeeded',
+      key: 'projects/p/voice/a.mp3',
+      durationSec: 4.2,
+      costUsd: 0.0264,
+      modelId: 'eleven_v4_turbo',
+    });
+    expect(done?.status).toBe('succeeded');
+    expect(done?.modelId).toBe('eleven_v4_turbo');
+    expect(done?.durationSec).toBe(4.2);
+    // The loser of the race (watchdog / join timeout) gets null and changes nothing.
+    expect(await repo.settle(pending._id, { status: 'failed', key: null, durationSec: null, costUsd: 0, error: { code: 'TIMEOUT', message: 'x' } })).toBeNull();
+    expect((await repo.get(pending._id))?.status).toBe('succeeded');
+    expect(await repo.settle('missing', { status: 'failed', key: null, durationSec: null, costUsd: 0 })).toBeNull();
+  });
+
+  it('T-928: listPendingBefore only returns old pending clips', async () => {
+    const { c, docs } = collections();
+    const repo = createVoiceClipsRepo(c);
+    const old = await repo.insert(input({ status: 'pending', key: null, durationSec: null, costUsd: 0 }));
+    await repo.insert(input({ status: 'pending', key: null, durationSec: null, costUsd: 0 }));
+    await repo.insert(input());
+    docs.find((d) => d._id === old._id)!.createdAt = new Date(Date.now() - 600_000);
+    const list = await repo.listPendingBefore(new Date(Date.now() - 180_000));
+    expect(list.map((d) => d._id)).toEqual([old._id]);
   });
 });

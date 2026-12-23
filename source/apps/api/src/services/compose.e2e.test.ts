@@ -1,5 +1,6 @@
-// End-to-end of the voice-over tail (T-927), with the real pieces wherever they are cheap:
-//   agent tool `generate_voice` → real voice service + real ElevenLabs adapter (fake `fetch`, a real mp3)
+// End-to-end of the voice-over tail (T-927, async voice T-928), with the real pieces wherever they are cheap:
+//   agent tool `generate_voice` → real voice service accepts + queues `voice.generate`; the worker body
+//   (`processJob`) runs the real ElevenLabs adapter (fake `fetch`, a real mp3)
 //   media worker (`runMediaVideoJob`) → a "provider" returning a real mp4 with background music, real ffprobe
 //   join → `video.compose` job → the REAL video-service processor (built dist) with real ffmpeg
 //   result → compose service → run closed, costs, credit
@@ -13,7 +14,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Readable } from 'node:stream';
-import { RUN_COMPLETED_MESSAGE, type Generation, type GenerationOutput, type VideoComposeJob, type VideoComposeResult } from '@ugc/core';
+import {
+  RUN_COMPLETED_MESSAGE,
+  type Generation,
+  type GenerationOutput,
+  type VideoComposeJob,
+  type VideoComposeResult,
+  type VoiceGenerateJob,
+} from '@ugc/core';
 import { ElevenLabsVoiceProvider, probeVideo, type VideoProvider } from '@ugc/providers';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { runMediaVideoJob, type Deps as MediaDeps } from '../workers/media-video.js';
@@ -97,34 +105,55 @@ describe.skipIf(!READY)('voice-over run end to end (fake ElevenLabs + fake video
     w.deps.storage = storage as never;
 
     // --- ElevenLabs: a fake `fetch` answering with a real tone mp3 -----------------------------
-    vi.stubGlobal('fetch', async () => new Response(opts.corruptVoice ? Buffer.from('not an mp3 at all') : toneMp3, { status: 200, headers: { 'content-type': 'audio/mpeg' } }));
+    const ttsBodies: Record<string, unknown>[] = [];
+    vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/text-to-speech/')) {
+        ttsBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return new Response(opts.corruptVoice ? Buffer.from('not an mp3 at all') : toneMp3, { status: 200, headers: { 'content-type': 'audio/mpeg' } });
+      }
+      if (url.endsWith('/v1/models')) {
+        return Response.json([{ model_id: 'eleven_v4', name: 'v4', can_do_text_to_speech: true, character_cost_multiplier: 1, languages: [{ language_id: 'vi' }] }]);
+      }
+      return Response.json({ voice_id: 'voice_real', name: 'Giọng', settings: null, verified_languages: [{ language: 'vi', model_id: 'eleven_v4' }] });
+    });
+    const queued: VoiceGenerateJob[] = [];
     const voice = createVoiceService({
       repos: {
         projects: { ...w.repos.projects, getOrThrow: async (id: string) => w.repos.projects.get(id) as never } as never,
         runs: w.repos.runs as never,
         voiceClips: {
           getByRunId: async (rid: string) => w.repos.voiceClips.getByRunId(rid),
+          get: async (id: string) => (w.clip?._id === id ? w.clip : null),
+          settle: w.repos.voiceClips.settle,
           insert: async (input: Record<string, unknown>) => {
-            w.clip = { ...input, createdAt: new Date() } as never;
+            w.clip = { ...input, createdAt: new Date(w.now.t) } as never;
             return w.clip as never;
           },
         } as never,
       },
       workspace: { getTemplate: async () => ({ slug: 'ugc-v2', voice: { provider: 'elevenlabs', voiceId: 'voice_real' } }) as never },
       storage: storage as never,
-      provider: new ElevenLabsVoiceProvider({ apiKey: 'xi-test-key', maxRetries: 0, defaultModelId: 'eleven_multilingual_v2' }),
+      provider: new ElevenLabsVoiceProvider({ apiKey: 'xi-test-key', maxRetries: 0, defaultModelId: 'eleven_v4' }),
       usdPer1kChars: 0.22,
-      defaultModelId: 'eleven_multilingual_v2',
+      defaultModelId: 'eleven_v4',
+      languageCode: 'vi',
+      enqueueVoice: async (job) => {
+        queued.push(job);
+      },
       debugStep: w.deps.debugStep!,
       onClipSettled: (runId) => svc.onVoiceSettled(runId),
       logger: { warn: vi.fn(), error: vi.fn() },
     });
+    /** The agent tool: accepted at once, nothing synthesized yet (the clip is `pending`). */
     const callVoice = () =>
       voice.generateVoice({
         projectId: w.project._id,
         runId: w.run._id,
         segments: Array.from({ length: opts.segments }, (_, i) => ({ text: `Câu số ${i + 1} của lời đọc`, ...(opts.pauseSec ? { pauseAfterSec: opts.pauseSec } : {}) })),
       });
+    /** The `voice.generate` worker takes the queued job. */
+    const runVoiceWorker = () => voice.processJob(queued.at(-1));
 
     // --- media worker with a provider returning the real mp4 ---------------------------------------
     const provider: VideoProvider = {
@@ -202,7 +231,7 @@ describe.skipIf(!READY)('voice-over run end to end (fake ElevenLabs + fake video
       });
       return outcome.result!;
     };
-    return { w, svc, objects, callVoice, runVideo, runVideoService, ledger };
+    return { w, svc, objects, callVoice, runVoiceWorker, ttsBodies, queued, runVideo, runVideoService, ledger };
   }
 
   async function dump(objects: Map<string, Buffer>, key: string): Promise<string> {
@@ -215,9 +244,18 @@ describe.skipIf(!READY)('voice-over run end to end (fake ElevenLabs + fake video
     const t = await setup({ segments: 2, pauseSec: 0.3, order: 'voice-first' });
     const { w } = t;
 
-    const voiceRes = await t.callVoice();
+    const accepted = await t.callVoice();
+    expect(accepted).toEqual({ audioId: expect.any(String), accepted: true }); // no audio facts for the agent
+    expect(w.clip?.status).toBe('pending');
+    expect(t.ttsBodies).toHaveLength(0); // nothing synthesized inside the tool call
+    expect((await t.runVoiceWorker()).status).toBe('succeeded');
+    const voiceRes = { characters: w.clip!.characters, costUsd: w.clip!.costUsd };
     expect(voiceRes.characters).toBe('Câu số 1 của lời đọc'.length * 2);
     expect(voiceRes.costUsd).toBeCloseTo((voiceRes.characters * 0.22) / 1000, 6);
+    // the exact request: the resolved model + language, and NO voice_settings (the voice's saved ones apply)
+    expect(t.ttsBodies[0]).toMatchObject({ model_id: 'eleven_v4', language_code: 'vi' });
+    expect(t.ttsBodies[0]).not.toHaveProperty('voice_settings');
+    expect(w.clip?.modelId).toBe('eleven_v4');
     expect(w.jobs).toHaveLength(0); // video not ready: join waits
 
     await t.runVideo();
@@ -255,7 +293,7 @@ describe.skipIf(!READY)('voice-over run end to end (fake ElevenLabs + fake video
     expect(w.charges).toEqual([{ amount: Math.round(voiceRes.costUsd * 1000 * 1e6) / 1e6, note: 'voice-over' }]);
     // debug timeline the admin console reads
     expect(w.names()).toEqual([
-      'voice_started', 'voice_generated', 'media_job_status', 'media_job_status', 'compose_started', 'compose_succeeded', 'voice_charged', 'run_finished',
+      'voice_queued', 'voice_started', 'voice_generated', 'media_job_status', 'media_job_status', 'compose_started', 'compose_succeeded', 'voice_charged', 'run_finished',
     ]);
   });
 
@@ -268,7 +306,10 @@ describe.skipIf(!READY)('voice-over run end to end (fake ElevenLabs + fake video
     expect(w.names()).toContain('compose_waiting_voice');
 
     await t.callVoice();
-    expect(w.jobs).toHaveLength(1);
+    expect(w.jobs).toHaveLength(0); // accepted but still `pending`: the join keeps waiting for the worker
+    expect(w.finalized).toHaveLength(0);
+    expect((await t.runVoiceWorker()).status).toBe('succeeded');
+    expect(w.jobs).toHaveLength(1); // the worker settling the clip wakes the join
     expect(w.generation.compose?.status).toBe('pending');
 
     expect(await t.svc.handleResult(await t.runVideoService())).toEqual({ handled: 'succeeded' });
@@ -276,11 +317,32 @@ describe.skipIf(!READY)('voice-over run end to end (fake ElevenLabs + fake video
     expect(w.generation.output?.key).toBe(w.composedKey);
   });
 
+  it('video done while the clip is pending: waits, never delivers the raw video early; deadline -> raw video + VOICE_FAILED', async () => {
+    const t = await setup({ segments: 1, order: 'video-first' });
+    const { w } = t;
+    await t.callVoice();
+    await t.runVideo();
+    expect(w.finalized).toHaveLength(0);
+    expect(w.names()).toContain('compose_waiting_voice');
+    // The worker never answers: the watchdog tick past the deadline fails the clip and delivers the video.
+    w.now.t += 181_000;
+    await t.svc.reconcile();
+    expect(w.clip?.status).toBe('failed');
+    expect(w.generation.compose?.status).toBe('skipped');
+    expect(w.generation.warnings?.map((x) => x.code)).toEqual(['VOICE_FAILED']);
+    expect(w.finalized).toHaveLength(1);
+    expect(w.generation.output?.key).toContain('/video.mp4');
+    // a worker that wakes up later changes nothing
+    expect((await t.runVoiceWorker()).status).toBe('skipped');
+    expect(t.ttsBodies).toHaveLength(0);
+  });
+
   it('a voice longer than the video is fitted by the real fitAudio; the result keeps the video length', async () => {
     // 5 x 1.2 s tone + 5 x 0.4 s pauses = 8 s of voice for a 4 s video
     const t = await setup({ segments: 5, pauseSec: 0.4, order: 'voice-first' });
     const { w } = t;
     await t.callVoice();
+    await t.runVoiceWorker();
     await t.runVideo();
     expect(w.jobs[0]!.fit.maxDurationSec).toBeCloseTo(4, 0);
     const result = await t.runVideoService();
@@ -298,6 +360,7 @@ describe.skipIf(!READY)('voice-over run end to end (fake ElevenLabs + fake video
     const t = await setup({ segments: 1, order: 'voice-first' });
     const { w } = t;
     await t.callVoice();
+    await t.runVoiceWorker();
     // the stored clip turned out unreadable by ffmpeg (storage corruption)
     t.objects.set(w.clip!.key!, Buffer.from('definitely not audio'));
     await t.runVideo();
@@ -318,8 +381,9 @@ describe.skipIf(!READY)('voice-over run end to end (fake ElevenLabs + fake video
     const t = await setup({ segments: 1, order: 'voice-first' });
     const { w } = t;
     vi.stubGlobal('fetch', async () => new Response('upstream error', { status: 500 }));
-    await expect(t.callVoice()).rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
-    expect(w.clip?.status).toBe('failed');
+    await t.callVoice(); // accepted: the failure happens in the worker, the agent never hears about it
+    expect((await t.runVoiceWorker()).status).toBe('failed');
+    expect(w.clip).toMatchObject({ status: 'failed', error: { code: 'PROVIDER_ERROR' } });
     await t.runVideo();
     expect(w.jobs).toHaveLength(0);
     expect(w.generation.compose?.status).toBe('skipped');

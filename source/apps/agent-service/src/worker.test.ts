@@ -91,7 +91,7 @@ function fakeClient(options: {
       calls.mediaJob.push(id);
       throw new Error('agent-service must not poll media jobs');
     },
-    generateVoice: async () => ({ audioId: 'a1', durationSec: 5, characters: 10, costUsd: 0.01 }),
+    generateVoice: async () => ({ audioId: 'a1', accepted: true as const }),
   };
   return { client, calls };
 }

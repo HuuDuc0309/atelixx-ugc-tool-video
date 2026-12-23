@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { countVoiceCharacters, voiceCostUsd, type VoiceConfig } from '@ugc/core';
 import { isProviderError, ProviderError } from '../errors.js';
-import { ElevenLabsVoiceProvider, groupSegments } from './elevenlabs.js';
+import { ElevenLabsVoiceProvider, buildTtsBody, groupSegments, verifiedModelsFor, verifiedLanguagesOf } from './elevenlabs.js';
 import { parseMp3, parseMp3Header, silenceFrameCount, silentMp3Frames } from './mp3.js';
 import { estimateSpeechSec, synthesizeStubVoice } from './stub.js';
 
@@ -155,7 +155,7 @@ describe('ElevenLabsVoiceProvider.synthesize', () => {
     expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ text: 'a', model_id: 'eleven_flash_v2_5' });
     const dflt = makeFetch([() => audio(10)]);
     await provider(dflt.fn).p.synthesize({ voice: VOICE, segments: [{ text: 'a' }] });
-    expect(JSON.parse(String(dflt.calls[0]!.init.body)).model_id).toBe('eleven_multilingual_v2');
+    expect(JSON.parse(String(dflt.calls[0]!.init.body)).model_id).toBe('eleven_v4');
   });
 
   it('builds ONE mp3 from several segments with frame-exact pauses and drops the trailing pause', async () => {
@@ -348,5 +348,139 @@ describe('stub voice', () => {
     expect(estimateSpeechSec([{ text: 'a' }])).toBe(0.5);
     expect(estimateSpeechSec([{ text: 'x'.repeat(140), pauseAfterSec: 2 }, { text: 'y'.repeat(14) }])).toBeCloseTo(13, 5);
     expect(estimateSpeechSec(Array.from({ length: 20 }, () => ({ text: 'x'.repeat(500) })))).toBe(30);
+  });
+});
+
+// --- T-928: exact voice fidelity (payload, voice detail, models) ---------------------------------
+
+const CUONG = 'oDwTDN34TJi6YiaJ8uzb';
+
+describe('T-928: TTS payload', () => {
+  it('sends language_code only when given, and voice_settings only with the overridden fields', async () => {
+    const { fn, calls } = makeFetch([() => audio(10)]);
+    const { p } = provider(fn);
+    await p.synthesize({ voice: { ...VOICE, voiceId: CUONG, modelId: 'eleven_v4' }, languageCode: 'vi', segments: [{ text: 'Xin chào' }] });
+    // No override at all: voice_settings is absent (ElevenLabs uses the voice's saved settings).
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ text: 'Xin chào', model_id: 'eleven_v4', language_code: 'vi' });
+    expect(Object.keys(JSON.parse(String(calls[0]!.init.body)))).not.toContain('voice_settings');
+  });
+
+  it('a partial override sends only the overridden fields', async () => {
+    const { fn, calls } = makeFetch([() => audio(10)]);
+    const { p } = provider(fn);
+    await p.synthesize({ voice: { ...VOICE, modelId: 'eleven_v4', speed: 1.1 }, languageCode: 'vi', segments: [{ text: 'a' }] });
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({
+      text: 'a',
+      model_id: 'eleven_v4',
+      language_code: 'vi',
+      voice_settings: { speed: 1.1 },
+    });
+    const both = makeFetch([() => audio(10)]);
+    await provider(both.fn).p.synthesize({ voice: { ...VOICE, modelId: 'eleven_v4', stability: 0.3, style: 0 }, segments: [{ text: 'a' }] });
+    expect(JSON.parse(String(both.calls[0]!.init.body))).toEqual({
+      text: 'a',
+      model_id: 'eleven_v4',
+      voice_settings: { stability: 0.3, style: 0 },
+    });
+  });
+
+  it('buildTtsBody keeps a falsy override (0) and omits language_code when absent', () => {
+    expect(buildTtsBody('x', { style: 0 }, 'eleven_v4')).toEqual({ text: 'x', model_id: 'eleven_v4', voice_settings: { style: 0 } });
+    expect(buildTtsBody('x', {}, 'eleven_v4', '')).toEqual({ text: 'x', model_id: 'eleven_v4' });
+  });
+
+  it('every request of a multi-group clip carries the same model and language', async () => {
+    const { fn, calls } = makeFetch([() => audio(10)]);
+    const { p } = provider(fn);
+    await p.synthesize({
+      voice: { ...VOICE, modelId: 'eleven_v4' },
+      languageCode: 'vi',
+      segments: [{ text: 'a', pauseAfterSec: 0.5 }, { text: 'b' }],
+    });
+    expect(calls).toHaveLength(2);
+    for (const call of calls) {
+      const body = JSON.parse(String(call.init.body));
+      expect(body.model_id).toBe('eleven_v4');
+      expect(body.language_code).toBe('vi');
+    }
+  });
+});
+
+const VOICE_DETAIL = {
+  voice_id: CUONG,
+  name: 'Cuong - Southern Vietnamese Cinematic',
+  settings: { stability: 0.5, similarity_boost: 0.75, style: 0, speed: 1, use_speaker_boost: true },
+  verified_languages: [
+    { language: 'vi', model_id: 'eleven_v4', preview_url: 'https://x/v4.mp3' },
+    { language: 'vi', model_id: 'eleven_v4_eval' },
+    { language: 'vi', model_id: 'eleven_v4_turbo' },
+    { language: 'vi', model_id: 'eleven_v4_exp' },
+    { language: 'en', model_id: 'eleven_multilingual_v2' },
+    { language: 'vi', model_id: 'eleven_v4' },
+  ],
+};
+
+describe('T-928: voice detail and models', () => {
+  it('getVoiceDetail reads the saved settings and the verified languages', async () => {
+    const { fn, calls } = makeFetch([() => jsonRes(VOICE_DETAIL, 200)]);
+    const detail = await provider(fn).p.getVoiceDetail(CUONG);
+    expect(calls[0]!.url).toBe(`https://api.elevenlabs.io/v1/voices/${CUONG}?with_settings=true`);
+    expect(calls[0]!.init.method).toBe('GET');
+    expect(detail.name).toBe('Cuong - Southern Vietnamese Cinematic');
+    expect(detail.settings).toEqual({ stability: 0.5, similarityBoost: 0.75, style: 0, speed: 1, useSpeakerBoost: true });
+    expect(verifiedModelsFor(detail.verifiedLanguages)).toEqual(['eleven_v4', 'eleven_v4_eval', 'eleven_v4_turbo', 'eleven_v4_exp']);
+    expect(verifiedModelsFor(detail.verifiedLanguages, 'en')).toEqual(['eleven_multilingual_v2']);
+  });
+
+  it('getVoiceDetail: unknown voice (404) is not retried; bad id is refused without a request', async () => {
+    const notFound = makeFetch([() => jsonRes({ detail: { status: 'voice_not_found', message: 'nope' } }, 404)]);
+    await expect(provider(notFound.fn).p.getVoiceDetail(CUONG)).rejects.toMatchObject({ retryable: false });
+    expect(notFound.calls).toHaveLength(1);
+    const none = makeFetch([() => jsonRes({}, 200)]);
+    await expect(provider(none.fn).p.getVoiceDetail('bad id/../x')).rejects.toMatchObject({ code: 'INVALID_PARAMS' });
+    expect(none.calls).toHaveLength(0);
+  });
+
+  it('getVoiceDetail tolerates a voice without settings or verified languages', async () => {
+    const { fn } = makeFetch([() => jsonRes({ voice_id: 'v1', name: '' }, 200)]);
+    expect(await provider(fn).p.getVoiceDetail('v1')).toEqual({ voiceId: 'v1', name: 'v1', settings: null, verifiedLanguages: [] });
+    expect(verifiedLanguagesOf(null)).toEqual([]);
+  });
+
+  it('listModels keeps TTS models, their languages and character_cost_multiplier', async () => {
+    const { fn, calls } = makeFetch([
+      () =>
+        jsonRes(
+          [
+            { model_id: 'eleven_v4', name: 'Eleven v4', can_do_text_to_speech: true, character_cost_multiplier: 1, maximum_text_length_per_request: 100000, languages: [{ language_id: 'vi', name: 'Vietnamese' }, { language_id: 'en', name: 'English' }] },
+            { model_id: 'eleven_v4_turbo', name: 'Eleven v4 Turbo', can_do_text_to_speech: true, character_cost_multiplier: 0.5, languages: [{ language_id: 'vi' }] },
+            { model_id: 'eleven_multilingual_v2', name: 'Multilingual v2', can_do_text_to_speech: true, character_cost_multiplier: 1, languages: [{ language_id: 'en' }] },
+            { model_id: 'eleven_multilingual_sts_v2', name: 'STS', can_do_text_to_speech: false, languages: [] },
+            { name: 'broken' },
+          ],
+          200,
+        ),
+    ]);
+    const models = await provider(fn).p.listModels();
+    expect(calls[0]!.url).toBe('https://api.elevenlabs.io/v1/models');
+    expect(models.map((m) => m.modelId)).toEqual(['eleven_v4', 'eleven_v4_turbo', 'eleven_multilingual_v2']);
+    expect(models[0]).toEqual({ modelId: 'eleven_v4', name: 'Eleven v4', languages: ['vi', 'en'], costMultiplier: 1, maxChars: 100000 });
+    expect(models[1]!.costMultiplier).toBe(0.5);
+    expect(models[2]!.languages).toEqual(['en']);
+  });
+
+  it('listVoices carries the Vietnamese verified models of each voice', async () => {
+    const { fn } = makeFetch([() => jsonRes({ voices: [VOICE_DETAIL, { voice_id: 'v2', name: 'x' }] }, 200)]);
+    const voices = await provider(fn).p.listVoices();
+    expect(voices[0]).toMatchObject({ voiceId: CUONG, verifiedModels: ['eleven_v4', 'eleven_v4_eval', 'eleven_v4_turbo', 'eleven_v4_exp'] });
+    expect(voices[1]).not.toHaveProperty('verifiedModels');
+  });
+
+  it('detail/models need a key', async () => {
+    const { fn, calls } = makeFetch([() => jsonRes({}, 200)]);
+    const p = new ElevenLabsVoiceProvider({ fetch: fn });
+    await expect(p.getVoiceDetail(CUONG)).rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
+    await expect(p.listModels()).rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
+    expect(calls).toHaveLength(0);
   });
 });

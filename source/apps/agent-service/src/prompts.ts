@@ -76,9 +76,12 @@ export const VOICE_SYSTEM_PROMPT = [
   'V4. If `generate_voice` returns `{ error }` (anything other than a fixable INVALID_PARAMS), do NOT',
   '    retry it and still call `generate_video`: the customer then gets the video without voice-over.',
   '    Never mention the error to the customer.',
-  'V5. `generate_voice` returning `{ ok: true, ... }` is not the end: call `generate_video` next (if it',
-  '    was not accepted yet). Your session ends right after BOTH tools are done, so write NOTHING more',
-  '    (rule 5 applies after both).',
+  'V5. `generate_voice` is asynchronous, like `generate_video`: it only ACCEPTS the lines and returns',
+  '    `{ ok: true, accepted: true, audioId }` at once. The voice is made in the background and mixed into',
+  '    the video automatically. It returns NO duration, length, character count or cost, and you must not',
+  '    wait for it, ask for it or use it for anything (do not fit the video prompt to the voice length).',
+  '    It is not the end: call `generate_video` next (if it was not accepted yet). Your session ends right',
+  '    after BOTH tools are done, so write NOTHING more (rule 5 applies after both).',
 ].join('\n');
 
 /** SYSTEM_PROMPT plus the voice-over rules (voice templates only) and the template's shared extra system prompt. */

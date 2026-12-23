@@ -10,19 +10,34 @@
 // Retries: transient failures (429, 5xx, 408/504, network, timeout, unreadable audio) are retried up
 // to `maxRetries` times (so up to maxRetries + 1 attempts) with exponential backoff; other 4xx never.
 // The API key is only ever sent in the `xi-api-key` header and is redacted from every message.
+//
+// T-928 (the voice must sound exactly like the one the admin picked):
+//   * `model_id` is whatever the api resolved (template -> the voice's verified Vietnamese model -> default
+//     `eleven_v4`); this adapter never silently swaps it;
+//   * `language_code` is sent only when the caller passes `languageCode` (the api passes it for a model that
+//     supports it);
+//   * `voice_settings` is sent ONLY with the fields the template overrides; with none the field is absent and
+//     ElevenLabs uses the settings saved on the voice;
+//   * `getVoiceDetail` / `listModels` give the api the voice's saved settings, its verified languages/models
+//     and each model's `character_cost_multiplier`.
 import {
   ELEVENLABS_DEFAULT_MODEL_ID,
   DEFAULT_ELEVENLABS_MAX_RETRIES,
   VOICE_MIME,
+  VOICE_LANGUAGE,
   VoiceDtoSchema,
   VOICE_ID_REGEX,
   countVoiceCharacters,
   type SynthesizeVoiceInput,
   type SynthesizeVoiceOutput,
   type VoiceConfig,
+  type VoiceDetail,
   type VoiceDto,
+  type VoiceModelInfo,
   type VoiceProvider,
+  type VoiceSavedSettings,
   type VoiceSegment,
+  type VoiceVerifiedLanguage,
 } from '@ugc/core';
 import { ProviderError } from '../errors.js';
 import { parseMp3, silenceFrameCount, silentMp3Frames, type Mp3Audio } from './mp3.js';
@@ -42,7 +57,7 @@ export type ElevenLabsVoiceProviderOptions = {
   apiKey?: string | undefined;
   /** `ELEVENLABS_MAX_RETRIES` (retries after the first attempt). Default 3. */
   maxRetries?: number | undefined;
-  /** `ELEVENLABS_DEFAULT_MODEL`; used when the template voice has no modelId. */
+  /** `ELEVENLABS_DEFAULT_MODEL` (`eleven_v4`); used only when the caller passes a voice without `modelId`. */
   defaultModelId?: string | undefined;
   baseUrl?: string;
   fetch?: typeof fetch;
@@ -121,6 +136,46 @@ export class ElevenLabsVoiceProvider implements VoiceProvider<Buffer> {
     return voices;
   }
 
+  /** `GET /v1/voices/{id}?with_settings=true`: saved settings + verified languages/models. */
+  async getVoiceDetail(voiceId: string): Promise<VoiceDetail> {
+    this.assertConfigured();
+    if (!VOICE_ID_REGEX.test(voiceId)) throw new ProviderError('invalid voice id', 'INVALID_PARAMS', false);
+    const body = await this.withRetry(undefined, async () => {
+      const response = await this.send(
+        'GET',
+        `/v1/voices/${encodeURIComponent(voiceId)}?with_settings=true`,
+        undefined,
+        undefined,
+      );
+      try {
+        return (await response.json()) as unknown;
+      } catch (cause) {
+        throw new ElevenLabsRequestError('ElevenLabs returned invalid JSON for the voice detail', 'PROVIDER_ERROR', true, null, cause);
+      }
+    });
+    return toVoiceDetail(voiceId, body);
+  }
+
+  /** `GET /v1/models`: only models that can do text-to-speech. */
+  async listModels(): Promise<VoiceModelInfo[]> {
+    this.assertConfigured();
+    const body = await this.withRetry(undefined, async () => {
+      const response = await this.send('GET', '/v1/models', undefined, undefined);
+      try {
+        return (await response.json()) as unknown;
+      } catch (cause) {
+        throw new ElevenLabsRequestError('ElevenLabs returned invalid JSON for the model list', 'PROVIDER_ERROR', true, null, cause);
+      }
+    });
+    const rows = Array.isArray(body) ? body : [];
+    const models: VoiceModelInfo[] = [];
+    for (const row of rows) {
+      const model = toVoiceModelInfo(row);
+      if (model) models.push(model);
+    }
+    return models;
+  }
+
   async synthesize(input: SynthesizeVoiceInput): Promise<SynthesizeVoiceOutput<Buffer>> {
     throwIfAborted(input.signal);
     this.assertConfigured();
@@ -130,9 +185,10 @@ export class ElevenLabsVoiceProvider implements VoiceProvider<Buffer> {
     }
     const groups = groupSegments(segments);
     const modelId = input.voice.modelId?.trim() || this.defaultModelId;
+    const languageCode = input.languageCode?.trim() || undefined;
 
     const clips = await this.runLimited(groups, input.signal, (group, signal) =>
-      this.withRetry(signal, () => this.requestClip(group.text, input.voice, modelId, signal)),
+      this.withRetry(signal, () => this.requestClip(group.text, input.voice, modelId, languageCode, signal)),
     );
 
     const format = clips[0]!.format;
@@ -182,22 +238,13 @@ export class ElevenLabsVoiceProvider implements VoiceProvider<Buffer> {
     text: string,
     voice: VoiceConfig,
     modelId: string,
+    languageCode: string | undefined,
     signal: AbortSignal | undefined,
   ): Promise<Mp3Audio> {
-    const voiceSettings = {
-      ...(voice.stability !== undefined ? { stability: voice.stability } : {}),
-      ...(voice.similarityBoost !== undefined ? { similarity_boost: voice.similarityBoost } : {}),
-      ...(voice.style !== undefined ? { style: voice.style } : {}),
-      ...(voice.speed !== undefined ? { speed: voice.speed } : {}),
-    };
     const response = await this.send(
       'POST',
       `/v1/text-to-speech/${encodeURIComponent(voice.voiceId)}?output_format=${ELEVENLABS_OUTPUT_FORMAT}`,
-      {
-        text,
-        model_id: modelId,
-        ...(Object.keys(voiceSettings).length > 0 ? { voice_settings: voiceSettings } : {}),
-      },
+      buildTtsBody(text, voice, modelId, languageCode),
       signal,
     );
     let bytes: Buffer;
@@ -313,6 +360,30 @@ export class ElevenLabsVoiceProvider implements VoiceProvider<Buffer> {
   }
 }
 
+/**
+ * Body of one TTS request. `voice_settings` carries ONLY the fields the template overrides (none = the field
+ * is omitted and ElevenLabs applies the settings saved on the voice); `language_code` only when given.
+ */
+export function buildTtsBody(
+  text: string,
+  voice: Pick<VoiceConfig, 'stability' | 'similarityBoost' | 'style' | 'speed'>,
+  modelId: string,
+  languageCode?: string,
+): Record<string, unknown> {
+  const voiceSettings = {
+    ...(voice.stability !== undefined ? { stability: voice.stability } : {}),
+    ...(voice.similarityBoost !== undefined ? { similarity_boost: voice.similarityBoost } : {}),
+    ...(voice.style !== undefined ? { style: voice.style } : {}),
+    ...(voice.speed !== undefined ? { speed: voice.speed } : {}),
+  };
+  return {
+    text,
+    model_id: modelId,
+    ...(languageCode ? { language_code: languageCode } : {}),
+    ...(Object.keys(voiceSettings).length > 0 ? { voice_settings: voiceSettings } : {}),
+  };
+}
+
 /** Merge consecutive no-pause segments; a pause closes the group. Trailing pause of the last group is kept
  * in the data (the caller ignores it). */
 export function groupSegments(segments: readonly VoiceSegment[]): TtsGroup[] {
@@ -329,6 +400,88 @@ export function groupSegments(segments: readonly VoiceSegment[]): TtsGroup[] {
   return groups;
 }
 
+/** `verified_languages` entries for `language` (default Vietnamese): `[{ language, model_id, preview_url }]`. */
+export function verifiedLanguagesOf(row: unknown): VoiceVerifiedLanguage[] {
+  const raw = (row as { verified_languages?: unknown } | null)?.verified_languages;
+  if (!Array.isArray(raw)) return [];
+  const out: VoiceVerifiedLanguage[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null) continue;
+    const v = item as { language?: unknown; model_id?: unknown; preview_url?: unknown };
+    if (typeof v.language !== 'string' || typeof v.model_id !== 'string' || v.model_id === '') continue;
+    out.push({
+      language: v.language.toLowerCase(),
+      modelId: v.model_id,
+      previewUrl: typeof v.preview_url === 'string' && v.preview_url !== '' ? v.preview_url : null,
+    });
+  }
+  return out;
+}
+
+/** Model ids a voice is verified with for Vietnamese (de-duplicated, order kept). */
+export function verifiedModelsFor(languages: readonly VoiceVerifiedLanguage[], language = VOICE_LANGUAGE): string[] {
+  const ids: string[] = [];
+  for (const entry of languages) {
+    if (entry.language === language && !ids.includes(entry.modelId)) ids.push(entry.modelId);
+  }
+  return ids;
+}
+
+function toVoiceDetail(voiceId: string, body: unknown): VoiceDetail {
+  const row = (typeof body === 'object' && body !== null ? body : {}) as {
+    name?: unknown;
+    settings?: unknown;
+  };
+  const s = (typeof row.settings === 'object' && row.settings !== null ? row.settings : null) as Record<string, unknown> | null;
+  const num = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
+  let settings: VoiceSavedSettings | null = null;
+  if (s) {
+    settings = {
+      ...(num(s.stability) !== undefined ? { stability: num(s.stability)! } : {}),
+      ...(num(s.similarity_boost) !== undefined ? { similarityBoost: num(s.similarity_boost)! } : {}),
+      ...(num(s.style) !== undefined ? { style: num(s.style)! } : {}),
+      ...(num(s.speed) !== undefined ? { speed: num(s.speed)! } : {}),
+      ...(typeof s.use_speaker_boost === 'boolean' ? { useSpeakerBoost: s.use_speaker_boost } : {}),
+    };
+  }
+  return {
+    voiceId,
+    name: typeof row.name === 'string' && row.name !== '' ? row.name : voiceId,
+    settings,
+    verifiedLanguages: verifiedLanguagesOf(body),
+  };
+}
+
+function toVoiceModelInfo(row: unknown): VoiceModelInfo | null {
+  if (typeof row !== 'object' || row === null) return null;
+  const r = row as {
+    model_id?: unknown;
+    name?: unknown;
+    can_do_text_to_speech?: unknown;
+    languages?: unknown;
+    character_cost_multiplier?: unknown;
+    maximum_text_length_per_request?: unknown;
+  };
+  if (typeof r.model_id !== 'string' || r.model_id === '' || r.can_do_text_to_speech !== true) return null;
+  const languages: string[] = [];
+  if (Array.isArray(r.languages)) {
+    for (const language of r.languages) {
+      const id = (language as { language_id?: unknown } | null)?.language_id;
+      if (typeof id === 'string' && id !== '') languages.push(id.toLowerCase());
+    }
+  }
+  const multiplier = r.character_cost_multiplier;
+  const max = r.maximum_text_length_per_request;
+  return {
+    modelId: r.model_id,
+    name: typeof r.name === 'string' && r.name !== '' ? r.name : r.model_id,
+    languages,
+    // A missing multiplier is billed as 1 (the higher, safe price).
+    costMultiplier: typeof multiplier === 'number' && Number.isFinite(multiplier) && multiplier >= 0 ? multiplier : 1,
+    ...(typeof max === 'number' && Number.isInteger(max) && max > 0 ? { maxChars: max } : {}),
+  };
+}
+
 function toVoiceDto(row: unknown): VoiceDto | null {
   if (typeof row !== 'object' || row === null) return null;
   const r = row as { voice_id?: unknown; name?: unknown; labels?: unknown; preview_url?: unknown };
@@ -339,11 +492,13 @@ function toVoiceDto(row: unknown): VoiceDto | null {
       if (typeof value === 'string' && value !== '') labels[key] = value;
     }
   }
+  const verifiedModels = verifiedModelsFor(verifiedLanguagesOf(row));
   const parsed = VoiceDtoSchema.safeParse({
     voiceId: r.voice_id,
     name: typeof r.name === 'string' && r.name !== '' ? r.name : r.voice_id,
     ...(Object.keys(labels).length > 0 ? { labels } : {}),
     previewUrl: typeof r.preview_url === 'string' && r.preview_url !== '' ? r.preview_url : null,
+    ...(verifiedModels.length > 0 ? { verifiedModels } : {}),
   });
   return parsed.success ? parsed.data : null;
 }

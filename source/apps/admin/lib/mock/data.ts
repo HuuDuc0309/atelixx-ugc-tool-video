@@ -8,6 +8,7 @@ import type {
   LlmModelDto,
   PublicTemplateDto,
   VoiceDto,
+  VoiceModelInfo,
 } from '@ugc/core';
 
 /** Public CC0 sample clip (MDN). Real api serves /api/projects/:id/video instead. */
@@ -50,12 +51,29 @@ export function mockToneDataUri(frequency = 440, seconds = 0.5): string {
   return `data:audio/wav;base64,${btoa(binary)}`;
 }
 
-/** Mock `GET /api/admin/voices` (ElevenLabs-shaped; the last one has no sample). */
+/** The same tone as a Blob (the mock of the voice preview, which answers audio). */
+export function mockToneBlob(frequency = 440, seconds = 0.5): Blob {
+  const base64 = mockToneDataUri(frequency, seconds).split(',')[1] ?? '';
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type: 'audio/wav' });
+}
+
+/** Mock `GET /api/admin/voices` (ElevenLabs-shaped; the last one has no sample). T-928: Vietnamese models + suggestion. */
 export const mockVoices: VoiceDto[] = [
-  { voiceId: 'mock-voice-mai', name: 'Mai', labels: { gender: 'female', accent: 'vietnamese' }, previewUrl: mockToneDataUri(330) },
-  { voiceId: 'mock-voice-lan', name: 'Lan', labels: { gender: 'female', age: 'young' }, previewUrl: mockToneDataUri(392) },
-  { voiceId: 'mock-voice-nam', name: 'Nam', labels: { gender: 'male', accent: 'vietnamese' }, previewUrl: mockToneDataUri(220) },
-  { voiceId: 'mock-voice-silent', name: 'Giọng không mẫu', previewUrl: null },
+  { voiceId: 'mock-voice-mai', name: 'Mai', labels: { gender: 'female', accent: 'vietnamese' }, previewUrl: mockToneDataUri(330), verifiedModels: ['eleven_v4', 'eleven_v4_turbo'], suggestedModelId: 'eleven_v4' },
+  { voiceId: 'mock-voice-lan', name: 'Lan', labels: { gender: 'female', age: 'young' }, previewUrl: mockToneDataUri(392), verifiedModels: ['eleven_v4_turbo'], suggestedModelId: 'eleven_v4_turbo' },
+  { voiceId: 'mock-voice-nam', name: 'Nam', labels: { gender: 'male', accent: 'vietnamese' }, previewUrl: mockToneDataUri(220), suggestedModelId: 'eleven_v4' },
+  { voiceId: 'mock-voice-silent', name: 'Giọng không mẫu', previewUrl: null, suggestedModelId: 'eleven_v4' },
+];
+
+/** Mock models that speak Vietnamese (the editor only suggests these). */
+export const mockVoiceModels: VoiceModelInfo[] = [
+  { modelId: 'eleven_v4', name: 'Eleven v4', languages: ['vi'], costMultiplier: 1, maxChars: 100000 },
+  { modelId: 'eleven_v4_turbo', name: 'Eleven v4 Turbo', languages: ['vi'], costMultiplier: 0.5, maxChars: 100000 },
+  { modelId: 'eleven_v3', name: 'Eleven v3', languages: ['vi'], costMultiplier: 1, maxChars: 5000 },
+  { modelId: 'eleven_flash_v2_5', name: 'Eleven Flash v2.5', languages: ['vi'], costMultiplier: 0.5, maxChars: 40000 },
 ];
 
 const mockTemplates: PublicTemplateDto[] = [

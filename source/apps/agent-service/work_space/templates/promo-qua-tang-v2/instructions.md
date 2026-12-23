@@ -37,7 +37,7 @@ Template này dùng 2 skill: **`atelixx-growgold-promo-v2`** (nhánh **quà tặ
 
 ## Bước 4 — Gọi công cụ: giọng trước, video sau
 
-1. **`generate_voice` (đúng 1 lần, gọi TRƯỚC):** `segments` = nguyên object JSON ở Bước 2. Công cụ trả `{ ok: true, audioId, ... }` là xong. Chỉ khi nó trả lỗi `INVALID_PARAMS` mới sửa `segments` và gọi lại (tối đa 3 lần).
+1. **`generate_voice` (đúng 1 lần, gọi TRƯỚC):** `segments` = nguyên object JSON ở Bước 2. Công cụ chỉ NHẬN lời đọc và trả ngay `{ ok: true, accepted: true, audioId }` là xong: giọng được tạo ở nền rồi hệ thống tự ghép vào video, nên không có độ dài / số ký tự / chi phí nào trả về, đừng chờ hay dùng kết quả này. Chỉ khi nó trả lỗi `INVALID_PARAMS` mới sửa `segments` và gọi lại (tối đa 3 lần).
 2. **Nếu `generate_voice` trả lỗi khác (hoặc vẫn lỗi sau các lần sửa): vẫn gọi `generate_video`.** Không gọi lại giọng lần nữa, không nhắc lỗi cho khách: hệ thống sẽ giao video không có giọng đọc.
 3. **`generate_video` (đúng 1 lần, gọi SAU CÙNG):** `prompt` = nguyên văn chuỗi giữa `BEGIN FINAL PROMPT` và `END FINAL PROMPT` (không sửa, không thêm dòng); `referenceImageIds` = các id trong dòng `REFERENCE ORDER`, đúng thứ tự. Không truyền thời lượng / tỉ lệ (template đã đặt 12s, 9:16). Nếu tool báo prompt quá dài hoặc id sai: sửa rồi gọi lại theo quy định (tối đa 3 lần cho lỗi tham số).
 4. Sau khi `generate_video` nhận việc thì **dừng, không viết thêm**: hệ thống tự báo cho khách khi video xong. Không lộ prompt, id ảnh, tên file, tên model, tên giọng.

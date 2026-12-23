@@ -141,6 +141,7 @@ export function WarningsBanner({ warnings }: { warnings: readonly GenerationWarn
 
 export function VoicePanel({ voice, audioUrl }: { voice: VoiceClipDto; audioUrl: string | null }) {
   const failed = voice.status === 'failed';
+  const pending = voice.status === 'pending'; // T-928: queued/being made by the api worker
   return (
     <Panel
       icon={<AudioLines className="size-3.5" aria-hidden />}
@@ -149,11 +150,12 @@ export function VoicePanel({ voice, audioUrl }: { voice: VoiceClipDto; audioUrl:
       aside={
         <span className="flex items-center gap-1">
           {voice.stub && <Chip tone="primary">Stub</Chip>}
-          <Chip tone={failed ? 'danger' : 'success'}>{failed ? 'Lỗi' : 'Đã tạo'}</Chip>
+          <Chip tone={failed ? 'danger' : pending ? 'primary' : 'success'}>{failed ? 'Lỗi' : pending ? 'Đang tạo' : 'Đã tạo'}</Chip>
         </span>
       }
     >
-      {audioUrl && !failed && (
+      {pending && <p className="mb-3 animate-pulse text-body text-muted">Giọng đọc đang được tạo ở nền…</p>}
+      {audioUrl && !failed && !pending && (
         // eslint-disable-next-line jsx-a11y/media-has-caption -- admin-only VO preview, the lines are listed below
         <audio controls preload="metadata" src={audioUrl} aria-label="Nghe giọng đọc" className="mb-3 w-full" />
       )}

@@ -23,13 +23,18 @@
 //   none → skipped   (voice failed / not created / video-service absent in a stub run)
 //   pending → succeeded (`markComposed`) | pending → failed (`setCompose(..., ['pending'])`)
 //
-// WHEN DOES THE JOIN WAIT FOR A VOICE CLIP? (the video is done, no clip row yet)
-//   Simple and reliable rule: wait ONLY while the agent session can still call `generate_voice`, i.e. the
-//   run is `running` AND the agent has not handed off (`agentFinishedAt` empty), and never longer than
-//   VOICE_WAIT_AFTER_VIDEO_MS after the video finished. The clip arriving (`onVoiceSettled`), the hand-off
-//   (`onAgentHandedOff`) or the watchdog tick (`reconcile`) each re-run the join, so a wait never needs a
-//   timer in this process. An agent that handed off without a clip, a closed run, or the deadline
-//   → deliver the raw video with a `VOICE_FAILED` warning.
+// WHEN DOES THE JOIN WAIT FOR THE VOICE? (the video is done, the voice clip is not `succeeded` yet)
+//   T-928: the voice is generated asynchronously (`voice.generate`), so the clip row says what is going on:
+//   * clip `pending`  -> WAIT (a worker is synthesizing it), at most `VOICE_GENERATE_TIMEOUT_MS` counted from
+//                        the moment it was enqueued (`clip.createdAt`); past that the clip is failed
+//                        (`pending → failed`, no cost) and the raw video is delivered with `VOICE_FAILED`;
+//   * clip `failed`   -> raw video + `VOICE_FAILED` at once;
+//   * no clip yet     -> wait ONLY while the agent can still call `generate_voice` (run `running` AND no
+//                        hand-off, `agentFinishedAt` empty), never longer than VOICE_WAIT_AFTER_VIDEO_MS after
+//                        the video finished; an agent that handed off without a clip, a closed run or that
+//                        deadline -> raw video + `VOICE_FAILED`.
+//   The clip settling (`onVoiceSettled`), the hand-off (`onAgentHandedOff`) or the watchdog tick (`reconcile`)
+//   each re-run the join, so a wait never needs a timer in this process.
 //
 // Credit: the video credit is settled by the media worker as before (`deduct`: never more than the
 // reservation). The voice is charged on top (`credit.charge`) only when the voice REALLY reached the
@@ -44,6 +49,7 @@ import {
   RUN_COMPLETED_MESSAGE,
   RunEventSchema,
   VIDEO_COMPOSE_MIX_DEFAULTS,
+  VOICE_GENERATE_TIMEOUT_MS,
   VOICE_WAIT_AFTER_VIDEO_MS,
   VideoComposeJobSchema,
   VideoComposeResultSchema,
@@ -85,7 +91,7 @@ export type ComposeRepos = {
   };
   runs: Pick<Repositories['runs'], 'get'>;
   projects: Pick<Repositories['projects'], 'get'>;
-  voiceClips: Pick<Repositories['voiceClips'], 'getByRunId'>;
+  voiceClips: Pick<Repositories['voiceClips'], 'getByRunId' | 'settle' | 'listPendingBefore'>;
   events: Pick<Repositories['events'], 'insert'>;
 };
 
@@ -139,8 +145,10 @@ export type ComposeServiceDeps = {
   debugStep?: DebugStepWriter;
   logger: Logger;
   mix?: ComposeMix;
-  /** Default VOICE_WAIT_AFTER_VIDEO_MS. */
+  /** Default VOICE_WAIT_AFTER_VIDEO_MS (no clip yet, agent still running). */
   voiceWaitMs?: number;
+  /** Default VOICE_GENERATE_TIMEOUT_MS (a `pending` clip is failed after this, counted from its enqueue). */
+  voiceGenerateTimeoutMs?: number;
   /** Default COMPOSE_STALE_MS. */
   composeStaleMs?: number;
   now?: () => Date;
@@ -165,7 +173,7 @@ export type ComposeService = {
   /** One `video.compose.result` (idempotent). Throws only for a transient problem worth a BullMQ retry. */
   handleResult(raw: unknown): Promise<ComposeResultOutcome>;
   /** Watchdog: compose pending too long, voice waited too long. Never throws. */
-  reconcile(): Promise<{ composeTimedOut: number; voiceTimedOut: number }>;
+  reconcile(): Promise<{ composeTimedOut: number; voiceTimedOut: number; voiceClipsExpired: number }>;
   /**
    * Watchdog, for a run past RUN_STALE_MS: when its generation already has a video, deliver it instead of
    * failing the run. True = the generation was taken care of (the watchdog must not fail the run).
@@ -195,6 +203,7 @@ export function createComposeService(deps: ComposeServiceDeps): ComposeService {
   const now = deps.now ?? (() => new Date());
   const creditPerUsd = deps.creditPerUsd ?? DEFAULT_CREDIT_PER_USD;
   const voiceWaitMs = deps.voiceWaitMs ?? VOICE_WAIT_AFTER_VIDEO_MS;
+  const voiceGenerateTimeoutMs = deps.voiceGenerateTimeoutMs ?? VOICE_GENERATE_TIMEOUT_MS;
   const composeStaleMs = deps.composeStaleMs ?? COMPOSE_STALE_MS;
   const mix: ComposeMix = deps.mix ?? { ...VIDEO_COMPOSE_MIX_DEFAULTS };
 
@@ -385,6 +394,35 @@ export function createComposeService(deps: ComposeServiceDeps): ComposeService {
     });
   }
 
+  // --- pending voice clips -------------------------------------------------------------------------
+
+  const VOICE_TIMEOUT_ERROR = { code: 'TIMEOUT', message: 'Giọng đọc quá thời gian cho phép.' } as const;
+
+  /**
+   * A `pending` clip that waited longer than VOICE_GENERATE_TIMEOUT_MS: fail it (no cost, the late worker
+   * result is dropped). Returns the failed clip, or null when somebody settled it first (the caller re-reads).
+   */
+  async function expirePendingClip(clip: VoiceClip): Promise<VoiceClip | null> {
+    const failed = await repos.voiceClips.settle(clip._id, {
+      status: 'failed',
+      key: null,
+      durationSec: null,
+      costUsd: 0,
+      error: { ...VOICE_TIMEOUT_ERROR },
+    });
+    if (failed) {
+      await note(clip, 'voice_failed', {
+        code: VOICE_TIMEOUT_ERROR.code,
+        message: VOICE_TIMEOUT_ERROR.message,
+        reason: `clip still pending ${Math.round((now().getTime() - clip.createdAt.getTime()) / 1000)}s after it was queued`,
+        characters: clip.characters,
+      });
+    }
+    return failed;
+  }
+
+  const isOverdue = (clip: VoiceClip): boolean => now().getTime() - clip.createdAt.getTime() >= voiceGenerateTimeoutMs;
+
   // --- the join ----------------------------------------------------------------------------------
 
   async function startCompose(generation: Generation, clip: VoiceClip & { key: string }): Promise<void> {
@@ -455,6 +493,21 @@ export function createComposeService(deps: ComposeServiceDeps): ComposeService {
     const clip = await repos.voiceClips.getByRunId(generation.runId);
     if (clip?.status === 'succeeded' && clip.key) {
       await startCompose(generation, { ...clip, key: clip.key });
+      return;
+    }
+    if (clip?.status === 'pending') {
+      // The voice worker is on it. Wait, but never past the clip's own deadline.
+      if (isOverdue(clip)) {
+        const failed = await expirePendingClip(clip);
+        if (failed) await fallbackVoice(generation, failed, 'voice clip timed out while pending');
+        else await join(generationId); // settled meanwhile: decide again (succeeded or failed now)
+      } else if (announce) {
+        await note(generation, 'compose_waiting_voice', {
+          reason: 'video is ready, the voice-over is still being generated',
+          audioId: clip._id,
+          maxWaitMs: voiceGenerateTimeoutMs,
+        });
+      }
       return;
     }
     if (clip) {
@@ -552,9 +605,20 @@ export function createComposeService(deps: ComposeServiceDeps): ComposeService {
 
   // --- watchdog ------------------------------------------------------------------------------------
 
-  async function reconcile(): Promise<{ composeTimedOut: number; voiceTimedOut: number }> {
-    const stats = { composeTimedOut: 0, voiceTimedOut: 0 };
+  async function reconcile(): Promise<{ composeTimedOut: number; voiceTimedOut: number; voiceClipsExpired: number }> {
+    const stats = { composeTimedOut: 0, voiceTimedOut: 0, voiceClipsExpired: 0 };
     try {
+      // T-928: clips stuck `pending` (worker crashed / queue lost) are failed; their run then joins below or
+      // in `onVoiceSettled` (no cost: nothing was stored).
+      const clipsBefore = new Date(now().getTime() - voiceGenerateTimeoutMs);
+      for (const clip of await repos.voiceClips.listPendingBefore(clipsBefore)) {
+        await safely('voice clip timeout', { audioId: clip._id, runId: clip.runId }, async () => {
+          if (!(await expirePendingClip(clip))) return;
+          stats.voiceClipsExpired += 1;
+          const generation = await repos.generations.getByRunId(clip.runId);
+          if (generation) await join(generation._id);
+        });
+      }
       const before = new Date(now().getTime() - composeStaleMs);
       for (const generation of await repos.generations.listComposePendingBefore(before)) {
         await safely('compose timeout', { generationId: generation._id }, async () => {
@@ -585,8 +649,9 @@ export function createComposeService(deps: ComposeServiceDeps): ComposeService {
       if (!generation.compose && !(await isVoiceTemplate(generation))) return false;
       switch (generation.compose?.status) {
         case undefined: {
-          // Past the run deadline there is no point in waiting any longer for a voice.
-          const clip = await repos.voiceClips.getByRunId(generation.runId);
+          // Past the run deadline there is no point in waiting any longer for a voice (a pending clip too).
+          let clip = await repos.voiceClips.getByRunId(generation.runId);
+          if (clip?.status === 'pending') clip = (await expirePendingClip(clip)) ?? (await repos.voiceClips.getByRunId(generation.runId));
           if (clip?.status === 'succeeded' && clip.key) {
             // A clip exists but the join never ran: nothing was enqueued, go straight to the raw video.
             await failCompose(

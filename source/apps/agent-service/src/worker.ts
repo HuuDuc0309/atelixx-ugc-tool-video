@@ -49,7 +49,7 @@ export type JobContext = {
     error?: ErrorInfo;
   };
   /**
-   * T-927: set by `generate_voice` once the voice is SETTLED (a clip exists, or a final error). Absent =
+   * T-927: set by `generate_voice` once the voice is SETTLED (T-928: accepted by the api, or a final error). Absent =
    * not requested yet, or only a fixable INVALID_PARAMS so far.
    */
   voice?: { status: 'succeeded' | 'failed'; audioId?: string; error?: ErrorInfo };

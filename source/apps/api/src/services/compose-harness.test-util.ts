@@ -127,7 +127,25 @@ export function createWorld(opts: WorldOptions = {}) {
     generations,
     runs: { async get(id) { return id === runId ? { ...run } : null; } },
     projects: { async get(id) { return id === projectId ? project : null; } },
-    voiceClips: { async getByRunId(rid) { return rid === runId ? w.clip : null; } },
+    voiceClips: {
+      async getByRunId(rid) { return rid === runId ? w.clip : null; },
+      // Same guard as the real repo: only a `pending` clip can be settled, exactly once.
+      async settle(id, input) {
+        if (!w.clip || w.clip._id !== id || w.clip.status !== 'pending') return null;
+        w.clip = {
+          ...w.clip, status: input.status, key: input.key, durationSec: input.durationSec, costUsd: input.costUsd,
+          error: input.error ?? null,
+          ...(input.mime !== undefined ? { mime: input.mime } : {}),
+          ...(input.characters !== undefined ? { characters: input.characters } : {}),
+          ...(input.modelId !== undefined ? { modelId: input.modelId } : {}),
+        };
+        w.order.push(`clip.${input.status}`);
+        return w.clip;
+      },
+      async listPendingBefore(before) {
+        return w.clip?.status === 'pending' && w.clip.createdAt < before ? [w.clip] : [];
+      },
+    },
     events: {
       async insert(input) {
         const doc = { ...input, _id: randomUUID(), seq: w.events.length + 1, createdAt: new Date(now.t) } as RunEventDoc;
@@ -203,6 +221,10 @@ export function createWorld(opts: WorldOptions = {}) {
     };
     return w.clip;
   }
+  /** T-928: the clip was accepted and queued on `voice.generate`; a worker has not finished it. */
+  function pendingVoiceClip(patch: Partial<VoiceClip> = {}): VoiceClip {
+    return voiceClip({ key: null, durationSec: null, costUsd: 0, status: 'pending', ...patch });
+  }
   function failedVoiceClip(): VoiceClip {
     return voiceClip({ key: null, durationSec: null, costUsd: 0, status: 'failed', error: { code: 'PROVIDER_ERROR', message: 'ElevenLabs lỗi' } });
   }
@@ -211,5 +233,5 @@ export function createWorld(opts: WorldOptions = {}) {
   }
   const composedKey = `projects/${projectId}/generations/${generationId}/composed.mp4`;
   const names = () => w.debug.map((d) => d.name);
-  return Object.assign(w, { generations, repos, deps, videoSucceeded, videoFailed, voiceClip, failedVoiceClip, service, composedKey, names });
+  return Object.assign(w, { generations, repos, deps, videoSucceeded, videoFailed, voiceClip, pendingVoiceClip, failedVoiceClip, service, composedKey, names });
 }

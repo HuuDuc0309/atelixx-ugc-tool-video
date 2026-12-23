@@ -60,10 +60,12 @@ export type GenerateVideoToolOutput = z.infer<typeof GenerateVideoToolOutputSche
 
 // --- generate_voice (T-922) ---
 /**
- * Synthesize the voice-over of a template that has `voice`. The voice/model/settings come from the
- * template (the agent does not choose them); `projectId`/`runId` come from the tool closure.
- * Synchronous (a few seconds): the clip is stored and its facts returned. Once per run; may be
- * called again (≤ `VOICE_MAX_INVALID_PARAMS_ATTEMPTS` calls) only after `INVALID_PARAMS`.
+ * Voice-over of a template that has `voice`. The voice/model/settings come from the template (the agent
+ * does not choose them); `projectId`/`runId` come from the tool closure.
+ * T-928: ASYNCHRONOUS like `generate_video`. The input is validated at once and the tool returns
+ * `{ ok, accepted, audioId }`; the api synthesizes the clip on the `voice.generate` queue and mixes it into
+ * the video. The agent never receives (or waits for) audio facts. Once per run; may be called again
+ * (≤ `VOICE_MAX_INVALID_PARAMS_ATTEMPTS` calls) only after `INVALID_PARAMS`.
  */
 export const GenerateVoiceToolInputShape = {
   segments: VoiceSegmentsSchema,
@@ -71,8 +73,18 @@ export const GenerateVoiceToolInputShape = {
 export const GenerateVoiceToolInputSchema = z.object(GenerateVoiceToolInputShape);
 export type GenerateVoiceToolInput = z.infer<typeof GenerateVoiceToolInputSchema>;
 
-/** generate_voice result (JSON text; the tool never throws). `durationSec` is null when it could not be measured. */
+/**
+ * generate_voice result (JSON text; the tool never throws). T-928: the real tool returns only the
+ * `accepted` branch. The `{ ok, audioId, durationSec, characters, costUsd }` branch is the T-927
+ * synchronous result, kept so old fakes/tests still parse; the real tool no longer produces it.
+ */
 export const GenerateVoiceToolOutputSchema = z.union([
+  z.object({
+    ok: z.literal(true),
+    accepted: z.literal(true),
+    /** `voice_clips._id` (pending until the worker finishes). */
+    audioId: z.string(),
+  }),
   z.object({
     ok: z.literal(true),
     /** `voice_clips._id`. */

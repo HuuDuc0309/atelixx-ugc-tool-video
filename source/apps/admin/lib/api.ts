@@ -25,6 +25,7 @@ import {
   ListVideoModelsResSchema,
   ListVoicesResSchema,
   ReadFileResSchema,
+  VoiceResolutionDtoSchema,
   RenameFileResSchema,
   RestoreFileResSchema,
   WriteFileResSchema,
@@ -32,13 +33,14 @@ import {
   type CreateDebugRunReq,
   type CreateTemplateReq,
   type DebugEventDto,
+  type VoicePreviewReq,
 } from '@ugc/core';
 import { ApiError, NETWORK_ERROR_MESSAGE, apiErrorFromResponse } from './api-error';
-import type { ApiClient, DebugRunImage, ListGenerationsParams } from './api-types';
+import type { ApiClient, DebugRunImage, ListGenerationsParams, VoicePreviewResult } from './api-types';
 import { API_URL, USE_MOCK } from './env';
 import { createMockApi } from './mock/mock-api';
 
-export type { ApiClient, AdminApi, DebugRunImage, ListGenerationsParams } from './api-types';
+export type { ApiClient, AdminApi, DebugRunImage, ListGenerationsParams, VoicePreviewResult } from './api-types';
 export { ApiError, isApiError, errorMessage } from './api-error';
 
 type FetchLike = typeof fetch;
@@ -136,6 +138,25 @@ export function createHttpApi(baseUrl: string = API_URL, fetchImpl?: FetchLike):
 
   const enc = encodeURIComponent;
 
+  /** POST /api/admin/voices/preview answers audio, not JSON: read it as a Blob (errors are the usual JSON body). */
+  async function previewVoice(req: VoicePreviewReq): Promise<VoicePreviewResult> {
+    let res: Response;
+    try {
+      res = await doFetch(`${baseUrl}${AdminApiPaths.voicePreview}`, {
+        method: 'POST',
+        headers: { Accept: 'audio/mpeg, application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify(req),
+      });
+    } catch {
+      throw new ApiError('INTERNAL', NETWORK_ERROR_MESSAGE, 0);
+    }
+    if (!res.ok) {
+      const json: unknown = await res.json().catch(() => undefined);
+      throw apiErrorFromResponse(res.status, json);
+    }
+    return { blob: await res.blob(), modelId: res.headers.get('x-voice-model') };
+  }
+
   return {
     getCredit: () => request('GET', '/api/credit', GetCreditResSchema),
 
@@ -170,6 +191,8 @@ export function createHttpApi(baseUrl: string = API_URL, fetchImpl?: FetchLike):
       listLlmModels: () => request('GET', '/api/admin/llm-models', ListLlmModelsResSchema),
       listVideoModels: () => request('GET', '/api/admin/video-models', ListVideoModelsResSchema),
       listVoices: () => request('GET', AdminApiPaths.voices, ListVoicesResSchema),
+      resolveVoice: (voiceId) => request('GET', AdminApiPaths.voice(voiceId), VoiceResolutionDtoSchema),
+      previewVoice: (req: VoicePreviewReq) => previewVoice(req),
       listGenerations: (params: ListGenerationsParams = {}) =>
         request(
           'GET',

@@ -5,7 +5,7 @@ description: Writes the ONE MUSIC-ONLY video prompt for the Abbott Grow Gold 180
 
 # Atelixx Grow Gold · Music-only video prompt (V2: no VO, no SFX, no dialogue)
 
-Produces the single video prompt for a clip that carries **only instrumental background music**. Nobody speaks, nobody mouths words, no voice-over, no sound effects, no ambience. The words are generated elsewhere (`generate_voice`) and laid over the video by the system, so every cut lands on the same second as in the script. The system lowers the music under the voice.
+Produces the single video prompt for a clip that carries **only instrumental background music**. Nobody speaks, nobody mouths words, no voice-over, no sound effects, no ambience. The words are generated elsewhere (`generate_voice`) and laid over the video by the system, so every cut lands on the same second as in the script. The system lowers the music under the voice. The voice is made asynchronously after `generate_voice` accepts the lines (it returns no duration), so this prompt never depends on the voice length: it only keeps the script's cut seconds.
 
 Replies are Vietnamese; the video prompt is English (Vietnamese only inside printed packaging text, never a spoken line).
 

@@ -9,6 +9,7 @@ import {
   type AgentRunJob,
   type MediaVideoJob,
   type VideoComposeResult,
+  type VoiceGenerateJob,
 } from '@ugc/core';
 import { closeDb, connectDb, createRepositories, seed } from '@ugc/db';
 import { getVideoProvider, listVideoModels, probeVideo } from '@ugc/providers';
@@ -27,6 +28,7 @@ import { loadApiConfigOrExit, type ApiConfig } from './config.js';
 import { createComposeRepos, createComposeService } from './services/compose.js';
 import { createCreditService } from './services/credit.js';
 import { createRunFinalizer } from './services/runs.js';
+import { createVoiceProvider, createVoiceService } from './services/voice.js';
 import { createServer, type ApiContext } from './server.js';
 import { createDebugStepWriter, createMediaVideoRepos, createMediaVideoWorker } from './workers/media-video.js';
 import {
@@ -35,6 +37,7 @@ import {
   enqueueVideoCompose,
   hasVideoComposeWorker,
 } from './workers/compose-result.js';
+import { createVoiceGenerateQueue, createVoiceGenerateWorker } from './workers/voice-generate.js';
 import { createMediaVideoQueues, describePlan, mediaWorkerSpecs, planVideoQueues } from './workers/video-queues.js';
 import { createWatchdog, createWatchdogRepos, type Watchdog } from './workers/watchdog.js';
 import { createWorkspace } from './workspace/index.js';
@@ -47,6 +50,8 @@ export type BootedApi = {
   workers: Worker<MediaVideoJob, void>[];
   /** T-927: consumer of `video.compose.result` (the video-service's answers). */
   composeResultWorker: Worker<VideoComposeResult, void>;
+  /** T-928: consumer of `voice.generate` (ElevenLabs synthesis, `ELEVENLABS_CONCURRENCY` at a time). */
+  voiceWorker: Worker<VoiceGenerateJob, void>;
   queues: ApiContext['queues'];
   watchdog: Watchdog;
   close(): Promise<void>;
@@ -97,6 +102,7 @@ export async function bootstrap(
     agentRun: new Queue<AgentRunJob>(QUEUE_AGENT_RUN, { connection }),
     mediaVideo: createMediaVideoQueues(connection),
     videoCompose: createVideoComposeQueue(connection),
+    voiceGenerate: createVoiceGenerateQueue(connection),
   };
   const workspace = createWorkspace(config.WORK_SPACE_DIR);
   // T-920: the media worker closes the run when the generation is final (the agent session ends right
@@ -130,12 +136,42 @@ export async function bootstrap(
     publisher,
     finalizeRun,
     debugStep,
+    voiceGenerateTimeoutMs: config.VOICE_GENERATE_TIMEOUT_MS,
     logger: {
       info: (fields, message) => logger.info(fields, message),
       warn: (fields, message) => logger.warn(fields, message),
       error: (fields, message) => logger.error(fields, message),
     },
   });
+  // T-928: the voice-over is generated asynchronously (`voice.generate`). This service instance owns the
+  // worker: resolve model -> ElevenLabs -> MinIO -> settle the clip -> wake the join.
+  const voice = createVoiceService({
+    repos,
+    workspace,
+    storage,
+    provider: createVoiceProvider(config),
+    usdPer1kChars: config.ELEVENLABS_USD_PER_1K_CHARS,
+    defaultModelId: config.ELEVENLABS_DEFAULT_MODEL,
+    languageCode: config.ELEVENLABS_LANGUAGE_CODE,
+    generateTimeoutMs: config.VOICE_GENERATE_TIMEOUT_MS,
+    debugStep,
+    onClipSettled: (runId) => compose.onVoiceSettled(runId),
+    logger: {
+      warn: (fields, message) => logger.warn(fields, message),
+      error: (fields, message) => logger.error(fields, message),
+    },
+  });
+  const voiceWorker = createVoiceGenerateWorker(
+    {
+      voice,
+      logger: {
+        info: (fields, message) => logger.info(fields, message),
+        warn: (fields, message) => logger.warn(fields, message),
+        error: (fields, message) => logger.error(fields, message),
+      },
+    },
+    { connection, concurrency: config.ELEVENLABS_CONCURRENCY },
+  );
   const composeResultWorker = createComposeResultWorker(
     {
       compose,
@@ -247,9 +283,11 @@ export async function bootstrap(
         ),
       );
       await composeResultWorker.close().catch((err: unknown) => logger.warn({ err }, 'compose result worker close failed'));
+      await voiceWorker.close().catch((err: unknown) => logger.warn({ err }, 'voice worker close failed'));
       await queues.agentRun.close().catch((err: unknown) => logger.warn({ err }, 'agent.run queue close failed'));
       await queues.mediaVideo.close().catch((err: unknown) => logger.warn({ err }, 'media.video queues close failed'));
       await queues.videoCompose?.close().catch((err: unknown) => logger.warn({ err }, 'video.compose queue close failed'));
+      await queues.voiceGenerate?.close().catch((err: unknown) => logger.warn({ err }, 'voice.generate queue close failed'));
       await closeRedis().catch((err: unknown) => logger.warn({ err }, 'redis close failed'));
       await closeDb().catch((err: unknown) => logger.warn({ err }, 'mongo close failed'));
       logger.info('api stopped');
@@ -269,5 +307,5 @@ export async function bootstrap(
   // After listen: a tick must never be the reason the health check cannot answer.
   watchdog.start();
 
-  return { config, logger, server, workers, composeResultWorker, queues, watchdog, close };
+  return { config, logger, server, workers, composeResultWorker, voiceWorker, queues, watchdog, close };
 }

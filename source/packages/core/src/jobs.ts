@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { IdSchema } from './common.js';
 import { PROJECT_DEBUG_NOTE } from './constants.js';
 import { ComposeFitModeSchema } from './enums.js';
+import { VoiceConfigSchema } from './voice.js';
 
 /** Queue `agent.run` — BullMQ jobId = runId. */
 export const AgentRunJobSchema = z.object({
@@ -23,6 +24,19 @@ export const MediaVideoJobSchema = z.object({
   stub: z.boolean().optional(),
 });
 export type MediaVideoJob = z.infer<typeof MediaVideoJobSchema>;
+
+/**
+ * Queue `voice.generate` (api -> api worker, T-928) — BullMQ jobId = audioId (= `voice_clips._id`).
+ * The clip row (`pending`) holds the lines; the job carries the template's voice config as it was when the
+ * agent asked, so a template edit in between cannot change a clip that is already queued.
+ */
+export const VoiceGenerateJobSchema = z.object({
+  audioId: IdSchema,
+  runId: IdSchema,
+  projectId: IdSchema,
+  voice: VoiceConfigSchema,
+});
+export type VoiceGenerateJob = z.infer<typeof VoiceGenerateJobSchema>;
 
 // --- video.compose / video.compose.result (T-922, contracts/07 + 14) ---
 

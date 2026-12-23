@@ -68,7 +68,13 @@
 ## Giọng đọc (v10, T-922)
 
 ### `GET /api/admin/voices`
-- 200 `ListVoicesRes = { voices: { voiceId: string; name: string; labels?: Record<string,string>; previewUrl?: string | null }[] }` — danh sách giọng ElevenLabs cho editor template (api cache vài phút). Chưa cấu hình `ELEVENLABS_API_KEY` / ElevenLabs lỗi → lỗi chuẩn `502 PROVIDER_ERROR` (message tiếng Việt) — UI báo ngắn và cho nhập tay `voiceId`. Chi tiết: `14-voice-and-video-service.md`.
+- 200 `ListVoicesRes = { voices: { voiceId: string; name: string; labels?: Record<string,string>; previewUrl?: string | null; verifiedModels?: string[]; suggestedModelId?: string }[]; models?: { modelId: string; name: string; languages: string[]; costMultiplier: number; maxChars?: number }[]; defaultModelId?: string }` (v11, T-928: `verifiedModels` = model công khai mà giọng xác nhận cho `vi`; `suggestedModelId` = model api sẽ dùng; `models` **chỉ gồm model hỗ trợ `vi`**) — danh sách giọng ElevenLabs cho editor template (api cache vài phút). Chưa cấu hình `ELEVENLABS_API_KEY` / ElevenLabs lỗi → lỗi chuẩn `502 PROVIDER_ERROR` (message tiếng Việt) — UI báo ngắn và cho nhập tay `voiceId`. Chi tiết: `14-voice-and-video-service.md`.
+
+### `GET /api/admin/voices/:voiceId` (v11, T-928)
+- 200 `VoiceResolutionDto = { voiceId; name?; verifiedModels: string[]; suggestedModelId: string; source: 'voice_verified' | 'default'; settings: { stability?; similarityBoost?; style?; speed?; useSpeakerBoost? } | null }` — editor tự điền `modelId` đúng khi chọn/nhập giọng (admin vẫn sửa được). Giọng lạ / tra cứu lỗi → `source: 'default'`; `voiceId` sai định dạng → `400 INVALID_PARAMS`; chưa có khoá → `502 PROVIDER_ERROR`.
+
+### `POST /api/admin/voices/preview` (v11, T-928) — "Nghe thử đúng cấu hình"
+- Body `VoicePreviewReq = { voice: VoiceConfig; text?: string /* ≤ 120 ký tự, mặc định câu mẫu */ }` → 200 `audio/mpeg` (+ header `x-voice-model` = model thực dùng, được CORS expose). Dùng **đúng đường sinh giọng thật** (thứ tự chọn model, `language_code`, chỉ gửi `voice_settings` ghi đè). Giới hạn 6 lần/phút (`429 RATE_LIMITED` + `Retry-After`); text > 120 → `400`; `voiceId` placeholder → `422 TEMPLATE_INVALID`; chưa có khoá → `502`. Có tính phí ElevenLabs; không lưu gì. Chi tiết: `14-voice-and-video-service.md`.
 
 ## Log
 
@@ -122,7 +128,7 @@ Xử lý (cả hai dạng): tạo project `debug: true` (note có tiền tố `[
                 warnings?: { code: 'VOICE_FAILED' | 'COMPOSE_FAILED'; message }[];
                 compose?: { status; error?; fitApplied? } } | null;
   voiceUrl?: string | null;                         // v10: /api/admin/debug/runs/:id/voice khi có clip succeeded
-  voice?: { id /* audioId */; status; durationSec; characters; costUsd; voiceId; modelId; segments; error; stub } | null;   // v10: VoiceClipDto
+  voice?: { id /* audioId */; status /* v11: 'pending' | 'succeeded' | 'failed' */; durationSec; characters; costUsd; voiceId; modelId /* v11: model thực dùng */; segments; error; stub } | null;   // v10: VoiceClipDto
 }
 ```
 - 404 nếu run/project không phải debug.
