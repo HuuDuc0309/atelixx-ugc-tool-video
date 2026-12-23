@@ -39,6 +39,7 @@ function makeContext(overrides: Partial<ProjectContextDto> = {}): ProjectContext
     referenceImages: [{ id: 'img1', slot: 'product', slotLabel: 'Ảnh sản phẩm', mime: 'image/jpeg' }],
     fixedReferences: [],
     videoLimits: null,
+    recentScripts: [],
     agentModel: 'chang-chanh',
     agentConfig: { defaultModel: 'chang-chanh', maxTurns: 20, extraSystemPrompt: '' },
   };

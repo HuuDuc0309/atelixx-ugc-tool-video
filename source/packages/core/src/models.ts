@@ -20,6 +20,11 @@ import {
 import { ErrorInfoSchema } from './errors.js';
 import { RunEventTypeSchema } from './events.js';
 import { ComposeErrorSchema, FitAppliedSchema } from './jobs.js';
+import {
+  SCRIPT_META_MAX_CHAIN,
+  SCRIPT_META_MAX_CLAIMS,
+  SCRIPT_META_MAX_LINES,
+} from './constants.js';
 import { ProviderCostSchema } from './provider.js';
 import { VoiceSegmentSchema } from './voice.js';
 
@@ -39,6 +44,12 @@ export const Collections = {
   workspaceVersions: 'workspace_versions',
   /** Voice-over clips (T-922): one per run, kept even when failed. */
   voiceClips: 'voice_clips',
+  /** Google sign-in accounts (T-933). */
+  users: 'users',
+  /** Login sessions (T-933): `_id` = HMAC of the cookie token, TTL index on `expiresAt`. */
+  sessions: 'sessions',
+  /** Per-customer short-term script memory (T-934): ids/hashes of what a customer's latest videos used. */
+  scriptUsages: 'script_usages',
 } as const;
 export type CollectionName = (typeof Collections)[keyof typeof Collections];
 
@@ -71,6 +82,11 @@ export const ProjectSchema = z.object({
   referenceImages: z.array(ReferenceImageSchema),
   /** M1 = 'default'. */
   creditAccountId: z.string(),
+  /**
+   * T-933: owner (`users._id`). Absent/null = legacy project created before login existed: only the
+   * admin API sees it, no customer does.
+   */
+  userId: z.string().nullable().optional(),
   activeRunId: z.string().nullable(),
   /** T-911: admin debug run (hidden from the customer history, emits debug events). */
   debug: z.boolean().default(false),
@@ -224,6 +240,39 @@ export const VoiceClipSchema = z.object({
 });
 export type VoiceClip = z.infer<typeof VoiceClipSchema>;
 
+// --- script_usages (T-934) ---
+/** An opaque id / hash (shot id, claim id, line hash). Never free text. */
+const ScriptIdSchema = z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/);
+/**
+ * What one composed script used, as ids only (the `META:` line `compose.py` prints, minus the spoken text):
+ * `template` = the composer's template key ("A"), `chain` = shot ids, `claims` = claim ids, `lineIds` = sha1[:8]
+ * hashes of the spoken lines. Stored per customer, handed back to `compose.py --recent`.
+ */
+export const ScriptMetaSchema = z.object({
+  template: z.string().regex(/^[A-Za-z0-9_.:-]{0,32}$/).default(''),
+  chain: z.array(ScriptIdSchema).max(SCRIPT_META_MAX_CHAIN).default([]),
+  claims: z.array(ScriptIdSchema).max(SCRIPT_META_MAX_CLAIMS).default([]),
+  lineIds: z.array(ScriptIdSchema).max(SCRIPT_META_MAX_LINES).default([]),
+  seed: z.number().int().nullable().default(null),
+});
+export type ScriptMeta = z.infer<typeof ScriptMetaSchema>;
+
+/**
+ * One remembered video (collection `script_usages`, unique `runId`). Written only for a real accepted video of a
+ * signed-in customer (never a legacy / debug / stub project). A fixed 90-day TTL index removes old rows; the
+ * configurable window (default 7 days / 5 videos) is applied when reading.
+ */
+export const ScriptUsageSchema = z.object({
+  _id: DocIdSchema,
+  userId: z.string().min(1),
+  templateSlug: z.string().min(1),
+  runId: z.string().min(1),
+  generationId: z.string().nullable().default(null),
+  meta: ScriptMetaSchema,
+  createdAt: DateSchema,
+});
+export type ScriptUsage = z.infer<typeof ScriptUsageSchema>;
+
 // --- run_events ---
 /** Stored event. `payload` matches RunEventPayloads[type] (see events.ts). */
 export const RunEventDocSchema = z.object({
@@ -318,3 +367,40 @@ export const WorkspaceVersionSchema = z.object({
   createdAt: DateSchema,
 });
 export type WorkspaceVersion = z.infer<typeof WorkspaceVersionSchema>;
+
+// --- users (T-933) ---
+/**
+ * A Google account that signed in. `googleSub` (the stable Google subject id) is the identity; the email
+ * is only for display and the admin allow-list, it can change on Google's side. The role is NOT stored:
+ * admin is decided from env `ADMIN_EMAILS` at login and re-checked on every admin request.
+ */
+export const UserSchema = z.object({
+  _id: DocIdSchema,
+  googleSub: z.string().min(1),
+  email: z.string().min(3),
+  /** Lower-cased `email` (unique index). */
+  emailLower: z.string().min(3),
+  name: z.string(),
+  picture: z.string().nullable(),
+  /** This person's own wallet (`credit_accounts._id`), created together with the user. */
+  creditAccountId: z.string().min(1),
+  createdAt: DateSchema,
+  lastLoginAt: DateSchema,
+});
+export type User = z.infer<typeof UserSchema>;
+
+// --- sessions (T-933) ---
+/**
+ * A login session. The browser holds a random token in an httpOnly cookie; `_id` is the HMAC-SHA256 of
+ * that token (with `SESSION_SECRET`), so a leaked database does not leak usable sessions. `app` keeps a
+ * web session from being accepted by the admin API and the other way round.
+ */
+export const SessionSchema = z.object({
+  _id: z.string().min(1),
+  userId: z.string().min(1),
+  app: z.enum(['web', 'admin']),
+  createdAt: DateSchema,
+  /** TTL index (`expireAfterSeconds: 0`) deletes the document at this time. */
+  expiresAt: DateSchema,
+});
+export type Session = z.infer<typeof SessionSchema>;

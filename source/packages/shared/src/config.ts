@@ -3,6 +3,13 @@
 // variable fails fast with a message that names the offending variables.
 import {
   DEFAULT_CREDIT_PER_USD,
+  DEFAULT_NEW_USER_CREDIT,
+  DEFAULT_SESSION_TTL_DAYS,
+  SCRIPT_MEMORY_DEFAULT_SIZE,
+  SCRIPT_MEMORY_DEFAULT_TTL_DAYS,
+  SCRIPT_MEMORY_MAX_SIZE,
+  SCRIPT_USAGE_RETENTION_DAYS,
+  parseAdminEmails,
   DEFAULT_ELEVENLABS_CONCURRENCY,
   DEFAULT_ELEVENLABS_LANGUAGE_CODE,
   DEFAULT_ELEVENLABS_MAX_RETRIES,
@@ -83,7 +90,7 @@ const mongoUrl = z.string().refine(
 // --- api ------------------------------------------------------------------------------
 
 /** api env (contracts/11). `MONGO_URL` etc. may use the in-docker hostnames (`mongo`, `redis`, `minio`). */
-export const ApiEnvSchema = BaseEnvSchema.extend({
+const ApiEnvObjectSchema = BaseEnvSchema.extend({
   API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   WEB_ORIGIN: z.url(),
   /** Origin of the separate admin app (T-909). Optional: unset = only WEB_ORIGIN is allowed by CORS. */
@@ -187,11 +194,75 @@ export const ApiEnvSchema = BaseEnvSchema.extend({
   ROUTER_INTERNAL_URL: z.url(),
   ROUTER_API_KEY: optionalString,
 
+  // --- Google sign-in (T-933, contracts/04 + 05 + 11) ---
+  /** OAuth 2.0 web client of the Google Cloud project. Missing = sign-in answers "unavailable" (dev) / refuses to boot (production). */
+  GOOGLE_CLIENT_ID: optionalString,
+  GOOGLE_CLIENT_SECRET: optionalString,
+  /** Absolute URL of `GET /api/auth/google/callback` as registered in Google Cloud Console. */
+  GOOGLE_CALLBACK_URL: optionalUrl,
+  /** Where the customer app lives (login redirects land here). Default = WEB_ORIGIN. */
+  FRONTEND_URL: optionalUrl,
+  /** Where the admin app lives. Default = ADMIN_ORIGIN, else http://localhost:3001. */
+  ADMIN_FRONTEND_URL: optionalUrl,
+  /** Key for the session-id HMAC and the OAuth state cookie signature (>= 32 chars). Required in production; dev generates one per run. */
+  SESSION_SECRET: optionalString,
+  SESSION_TTL_DAYS: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.coerce.number().int().min(1).max(90).default(DEFAULT_SESSION_TTL_DAYS),
+  ),
+  /** Credit of the wallet of a NEW account (CREDIT_PER_USD=1000 → 5000 is about 3 videos). */
+  NEW_USER_CREDIT: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.coerce.number().nonnegative().default(DEFAULT_NEW_USER_CREDIT),
+  ),
+  /** Google accounts allowed into the admin app (comma separated, case-insensitive). Empty = nobody. */
+  ADMIN_EMAILS: z.preprocess(
+    (v) => (typeof v === 'string' ? parseAdminEmails(v) : v),
+    z.array(z.string().regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'must be a list of e-mail addresses')).default([]),
+  ),
+  /** `Secure` flag (and `__Host-` prefix) on the cookies: true behind HTTPS, false for http://localhost. */
+  COOKIE_SECURE: boolString.default(false),
+  /**
+   * Internal testing escape hatch, default true. false = no login at all (every request acts as an admin
+   * owning the legacy 'default' wallet). Refused when NODE_ENV=production.
+   */
+  AUTH_REQUIRED: boolString.default(true),
+
+  // Per-customer short-term script memory (T-934, contracts/11). Applies to templates whose skill uses compose.py.
+  /** How many of a customer's latest videos (per template) are avoided again. 0 = memory off. */
+  SCRIPT_MEMORY_SIZE: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.coerce.number().int().min(0).max(SCRIPT_MEMORY_MAX_SIZE).default(SCRIPT_MEMORY_DEFAULT_SIZE),
+  ),
+  /** A remembered video is forgotten after this many days (read-time window; the hard TTL index is 90 days). */
+  SCRIPT_MEMORY_TTL_DAYS: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.coerce.number().int().min(1).max(SCRIPT_USAGE_RETENTION_DAYS).default(SCRIPT_MEMORY_DEFAULT_TTL_DAYS),
+  ),
+
   // Fake video provider (test / no-key runs) — see T-030.
   VIDEO_FAKE: boolString.default(false),
   VIDEO_FAKE_MODE: z.enum(['retryable', 'fatal', 'timeout']).optional(),
   VIDEO_FAKE_FAIL_TIMES: z.coerce.number().int().min(0).optional(),
   VIDEO_FAKE_DELAY_MS: z.coerce.number().int().min(0).optional(),
+});
+
+/** T-933: cross-field rules for the sign-in settings. Paths are variable names only, never values. */
+export const ApiEnvSchema = ApiEnvObjectSchema.superRefine((env, ctx) => {
+  if (env.SESSION_SECRET !== undefined && env.SESSION_SECRET.length < 32) {
+    ctx.addIssue({ code: 'custom', path: ['SESSION_SECRET'], message: 'must be at least 32 characters' });
+  }
+  if (env.NODE_ENV !== 'production') return;
+  if (!env.AUTH_REQUIRED) {
+    ctx.addIssue({ code: 'custom', path: ['AUTH_REQUIRED'], message: 'AUTH_REQUIRED=false is not allowed when NODE_ENV=production' });
+    return;
+  }
+  const requiredInProduction = ['SESSION_SECRET', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_CALLBACK_URL'] as const;
+  for (const name of requiredInProduction) {
+    if (env[name] === undefined) {
+      ctx.addIssue({ code: 'custom', path: [name], message: `${name} is required when NODE_ENV=production` });
+    }
+  }
 });
 export type ApiEnv = z.infer<typeof ApiEnvSchema>;
 

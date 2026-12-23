@@ -36,6 +36,7 @@ const ctx: ProjectContextDto = {
   referenceImages: [],
   fixedReferences: [],
   videoLimits: null,
+  recentScripts: [],
   agentModel: 'chang-chanh',
   agentConfig: { defaultModel: 'chang-chanh', maxTurns: 20, extraSystemPrompt: '' },
 };

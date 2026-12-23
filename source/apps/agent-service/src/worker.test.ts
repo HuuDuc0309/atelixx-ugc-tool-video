@@ -3,6 +3,7 @@ import type {
   HandoffRunReq,
   InternalEventReq,
   ProjectContextDto,
+  ScriptMeta,
 } from '@ugc/core';
 import { AppError } from '@ugc/core';
 import { createLogger } from '@ugc/shared/agent';
@@ -40,6 +41,7 @@ const ctx: ProjectContextDto = {
   referenceImages: [],
   fixedReferences: [],
   videoLimits: null,
+  recentScripts: [],
   agentModel: 'chang-chanh',
   agentConfig: { defaultModel: 'chang-chanh', maxTurns: 20, extraSystemPrompt: '' },
 };
@@ -66,10 +68,11 @@ function fakeClient(options: {
   startError?: AppError;
   finishError?: Error;
   handoffError?: Error;
+  context?: ProjectContextDto;
 } = {}): { client: InternalClient; calls: Calls } {
   const calls: Calls = { start: [], finish: [], handoff: [], events: [], mediaJob: [] };
   const client: InternalClient = {
-    getContext: async () => ctx,
+    getContext: async () => options.context ?? ctx,
     startRun: async (id, model) => {
       calls.start.push(model);
       if (options.startError) throw options.startError;
@@ -390,6 +393,7 @@ describe('per-run script sandbox (T-918)', () => {
       disposed: 0,
       runScript: async () => ({ error: { code: 'INTERNAL' as const, message: 'unused' } }),
       writeScratch: () => ({ error: { code: 'INTERNAL' as const, message: 'unused' } }),
+      scriptMeta: () => null,
       dispose() {
         sb.disposed += 1;
       },
@@ -529,5 +533,120 @@ describe('voice-over template (T-927)', () => {
     });
     expect(seenMcp?.allowedTools).not.toContain('mcp__app__generate_voice');
     expect(seenMcp?.stopAfter?.tool).toBe('mcp__app__generate_video');
+  });
+});
+
+describe('per-customer script memory (T-934)', () => {
+  const recent = [
+    { template: 'A', chain: ['open_rush', 'sell_show'], claims: ['d3_k2'], lineIds: ['1a2b3c4d'], seed: 7 },
+    { template: 'B', chain: ['pay_qr'], claims: [], lineIds: [], seed: null },
+  ];
+  const meta = { template: 'A', chain: ['pay_scan'], claims: ['protein'], lineIds: ['deadbeef'], seed: 5 };
+
+  type SandboxSpy = ScriptSandbox & { written: { path: string; content: string }[]; meta: ScriptMeta | null };
+  const spySandbox = (current: ScriptMeta | null = meta, writeFails = false): SandboxSpy => {
+    const sb: SandboxSpy = {
+      scratchDir: '/tmp/agent-scratch/run-x',
+      skillsRoot: '/workspace/.claude/skills',
+      written: [],
+      meta: current,
+      runScript: async () => ({ error: { code: 'INTERNAL' as const, message: 'unused' } }),
+      writeScratch: (input) => {
+        if (writeFails) return { error: { code: 'INTERNAL' as const, message: 'disk full' } };
+        sb.written.push(input);
+        return { ok: true as const, path: `/tmp/agent-scratch/run-x/${input.path}`, bytes: input.content.length };
+      },
+      scriptMeta: () => sb.meta,
+      dispose: () => undefined,
+    };
+    return sb;
+  };
+  const deps = (client: InternalClient, sandbox: ScriptSandbox, accepted = true) => ({
+    client,
+    config,
+    logger,
+    createSandbox: () => sandbox,
+    createMcp: (jobCtx: JobContext) => {
+      if (accepted) accept(jobCtx);
+      return { mcpServers: {}, allowedTools: [] };
+    },
+    runAgent: async () => ({ assistantMessage: '', agentModel: 'chang-chanh', stoppedAfterTool: accepted }),
+  });
+
+  it('writes recent.json in scratch in the shape compose.py --recent reads, and keeps it out of the prompt', async () => {
+    const { client } = fakeClient({ context: { ...ctx, recentScripts: recent } });
+    const sandbox = spySandbox();
+    let prompt = '';
+    await processAgentRun(job, {
+      ...deps(client, sandbox),
+      runAgent: async (params) => {
+        prompt = params.prompt + params.systemPrompt;
+        return { assistantMessage: '', agentModel: 'chang-chanh', stoppedAfterTool: true };
+      },
+    });
+    expect(sandbox.written).toHaveLength(1);
+    expect(sandbox.written[0]!.path).toBe('recent.json');
+    expect(JSON.parse(sandbox.written[0]!.content)).toEqual([
+      { template: 'A', chain: ['open_rush', 'sell_show'], claims: ['d3_k2'], lines: ['1a2b3c4d'] },
+      { template: 'B', chain: ['pay_qr'], claims: [], lines: [] },
+    ]);
+    expect(prompt).not.toContain('open_rush');
+    expect(prompt).not.toContain('1a2b3c4d');
+  });
+
+  it('writes no recent.json when nothing is remembered (or the write fails: the run goes on)', async () => {
+    const empty = spySandbox();
+    await processAgentRun(job, deps(fakeClient().client, empty));
+    expect(empty.written).toEqual([]);
+
+    const { client, calls } = fakeClient({ context: { ...ctx, recentScripts: recent } });
+    await processAgentRun(job, deps(client, spySandbox(meta, true)));
+    expect(calls.handoff).toHaveLength(1);
+  });
+
+  it('sends the META captured by the sandbox with the hand-off once generate_video accepted', async () => {
+    const { client, calls } = fakeClient();
+    await processAgentRun(job, deps(client, spySandbox()));
+    expect(calls.handoff).toEqual([{ runId, body: { generationId: 'gen1', scriptMeta: meta } }]);
+  });
+
+  it('sends no scriptMeta when no compose ran', async () => {
+    const { client, calls } = fakeClient();
+    await processAgentRun(job, deps(client, spySandbox(null)));
+    expect(calls.handoff).toEqual([{ runId, body: { generationId: 'gen1' } }]);
+  });
+
+  it('remembers nothing when no video was accepted: the run just fails, no hand-off', async () => {
+    const { client, calls } = fakeClient();
+    await processAgentRun(job, deps(client, spySandbox(), false));
+    expect(calls.handoff).toEqual([]);
+    expect(calls.finish).toHaveLength(1);
+  });
+
+  it('a failing hand-off (memory included) does not break the run', async () => {
+    const { client, calls } = fakeClient({ handoffError: new Error('api 500') });
+    await expect(processAgentRun(job, deps(client, spySandbox()))).resolves.toBeUndefined();
+    expect(calls.handoff).toHaveLength(1);
+    expect(calls.finish).toEqual([]);
+  });
+
+  it('a sandbox whose meta read throws still hands off, without meta', async () => {
+    const { client, calls } = fakeClient();
+    const sandbox = spySandbox();
+    sandbox.scriptMeta = () => {
+      throw new Error('boom');
+    };
+    await processAgentRun(job, deps(client, sandbox));
+    expect(calls.handoff).toEqual([{ runId, body: { generationId: 'gen1' } }]);
+  });
+
+  it('debug project: never sends a meta, shows a script_memory step instead', async () => {
+    const debugCtx = { ...ctx, project: { ...ctx.project, debug: true }, recentScripts: [] };
+    const { client, calls } = fakeClient({ context: debugCtx });
+    await processAgentRun(job, deps(client, spySandbox()));
+    expect(calls.handoff).toEqual([{ runId, body: { generationId: 'gen1' } }]);
+    const step = calls.events.find((e) => e.type === 'debug' && e.payload.name === 'script_memory');
+    expect(step).toBeDefined();
+    expect(JSON.parse((step as { payload: { output: string } }).payload.output)).toEqual({ recentUsed: 0, captured: true, stored: false });
   });
 });

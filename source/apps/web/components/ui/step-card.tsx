@@ -17,12 +17,12 @@ export type StepCardProps = {
 
 export function StepCard({ step, title, hint, done = false, children, className }: StepCardProps) {
   return (
-    <section className={cn('rounded-card border border-border bg-surface p-5', className)}>
+    <section className={cn('rounded-card border border-border bg-surface p-4 shadow-card sm:p-5', className)}>
       <header className="mb-4 flex items-center gap-3">
         <span
           className={cn(
             'flex size-8 shrink-0 items-center justify-center rounded-full text-small font-bold',
-            done ? 'bg-success/15 text-success' : 'bg-primary-soft text-primary',
+            done ? 'bg-success/15 text-success' : 'bg-primary-soft text-primary-ink',
           )}
           aria-hidden
         >

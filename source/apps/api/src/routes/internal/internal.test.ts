@@ -217,7 +217,7 @@ const TOKEN = 'test-token';
 
 function makeApp(state: FakeState, extra: Record<string, unknown> = {}): FastifyInstance {
   const ctx = {
-    config: { WEB_ORIGIN: 'http://localhost:3000', SERVICE_TOKEN: TOKEN },
+    config: { WEB_ORIGIN: 'http://localhost:3000', SERVICE_TOKEN: TOKEN, AUTH_REQUIRED: false },
     logger: {
       info: vi.fn(),
       warn: vi.fn(),
@@ -757,6 +757,92 @@ describe('POST /internal/runs/:runId/handoff (T-920)', () => {
     expect((await handoff(app, run._id, { generationId: 'nope' })).statusCode).toBe(400);
     expect(state.runs[0]!.agentFinishedAt ?? null).toBeNull();
     expect((await handoff(app, newId())).statusCode).toBe(404);
+  });
+});
+
+describe('per-customer script memory over HTTP (T-934)', () => {
+  const meta = { template: 'A', chain: ['open_rush', 'sell_show'], claims: ['d3_k2'], lineIds: ['1a2b3c4d'], seed: 4 };
+
+  /** Fake `generations` + `scriptUsages` repos on top of the base fake state. */
+  function withMemory(state: FakeState, generationId: string, runId: string, projectId: string) {
+    const usages: { userId: string; templateSlug: string; runId: string; meta: unknown; createdAt: Date }[] = [];
+    Object.assign(state.repos, {
+      generations: { getByRunId: async (id: string) => (id === runId ? { _id: generationId, runId, projectId, stub: false } : null) },
+      scriptUsages: {
+        record: async (i: { userId: string; templateSlug: string; runId: string; meta: unknown }) => {
+          if (usages.some((u) => u.runId === i.runId)) return { created: false };
+          usages.push({ ...i, createdAt: new Date() });
+          return { created: true };
+        },
+        recent: async (userId: string, templateSlug: string, o: { limit: number; since: Date }) =>
+          usages.filter((u) => u.userId === userId && u.templateSlug === templateSlug && u.createdAt >= o.since).slice(0, o.limit),
+      },
+    });
+    return usages;
+  }
+  const memoryConfig = { WEB_ORIGIN: 'http://localhost:3000', SERVICE_TOKEN: TOKEN, AUTH_REQUIRED: false, SCRIPT_MEMORY_SIZE: 5, SCRIPT_MEMORY_TTL_DAYS: 7 };
+
+  it('hand-off with scriptMeta remembers the owner\'s video; the next context returns it', async () => {
+    const state = createFakeState();
+    const { project, run } = seedProject(state, { userId: 'user-1' });
+    state.runs[0]!.status = 'running';
+    const generationId = newId();
+    const usages = withMemory(state, generationId, run._id, project._id);
+    const app = makeApp(state, { config: memoryConfig });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: `/internal/runs/${run._id}/handoff`,
+      headers: auth,
+      payload: { generationId, scriptMeta: meta },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(usages).toHaveLength(1);
+    expect(usages[0]).toMatchObject({ userId: 'user-1', templateSlug: 'counter-promo', runId: run._id, meta });
+
+    const ctx = await app.inject({ method: 'GET', url: `/internal/projects/${project._id}/context`, headers: auth });
+    expect(ProjectContextDtoSchema.safeParse(ctx.json()).success).toBe(true);
+    expect(ctx.json().recentScripts).toEqual([meta]);
+  });
+
+  it('SCRIPT_MEMORY_SIZE=0: nothing written, context has an empty list', async () => {
+    const state = createFakeState();
+    const { project, run } = seedProject(state, { userId: 'user-1' });
+    state.runs[0]!.status = 'running';
+    const generationId = newId();
+    const usages = withMemory(state, generationId, run._id, project._id);
+    const app = makeApp(state, { config: { ...memoryConfig, SCRIPT_MEMORY_SIZE: 0 } });
+    await app.inject({ method: 'POST', url: `/internal/runs/${run._id}/handoff`, headers: auth, payload: { generationId, scriptMeta: meta } });
+    expect(usages).toHaveLength(0);
+    const ctx = await app.inject({ method: 'GET', url: `/internal/projects/${project._id}/context`, headers: auth });
+    expect(ctx.json().recentScripts).toEqual([]);
+  });
+
+  it('a garbage scriptMeta never turns the hand-off into a 400', async () => {
+    const state = createFakeState();
+    const { project, run } = seedProject(state, { userId: 'user-1' });
+    state.runs[0]!.status = 'running';
+    const generationId = newId();
+    const usages = withMemory(state, generationId, run._id, project._id);
+    const app = makeApp(state, { config: memoryConfig });
+    const res = await app.inject({
+      method: 'POST',
+      url: `/internal/runs/${run._id}/handoff`,
+      headers: auth,
+      payload: { generationId, scriptMeta: { chain: 'not-an-array' } },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(usages).toHaveLength(0);
+    expect(state.runs[0]!.agentFinishedAt).toBeInstanceOf(Date);
+  });
+
+  it('a project without memory repos / without config behaves as before (recentScripts = [])', async () => {
+    const state = createFakeState();
+    const { project } = seedProject(state);
+    const app = makeApp(state);
+    const ctx = await app.inject({ method: 'GET', url: `/internal/projects/${project._id}/context`, headers: auth });
+    expect(ctx.statusCode).toBe(200);
+    expect(ctx.json().recentScripts).toEqual([]);
   });
 });
 

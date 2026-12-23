@@ -40,12 +40,15 @@ import {
   WriteFileResSchema,
   AdjustCreditReqSchema,
   AdjustCreditResSchema,
+  DEFAULT_CREDIT_ACCOUNT_ID,
+  GetCreditResSchema,
   CreateTemplateResSchema,
   formatZodIssues,
   isSafeWorkspaceDirPath,
   isSafeWorkspacePath,
   validateTemplateAgainstModels,
   type AdjustCreditRes,
+  type GetCreditRes,
   type AdminTemplateDto,
   type CreateDirRes,
   type CreateTemplateRes,
@@ -150,6 +153,8 @@ export type WorkspaceAdminService = {
   listGenerations(query: unknown): Promise<ListGenerationsRes>;
   getGeneration(id: string): Promise<GenerationDetailDto>;
   adjustCredit(body: unknown): Promise<AdjustCreditRes>;
+  /** T-933: balance of any wallet (default = the legacy shared one); the admin has no customer session. */
+  getCredit(accountId?: string): Promise<GetCreditRes>;
 };
 
 function isEnoent(err: unknown): boolean {
@@ -1171,6 +1176,11 @@ export function createWorkspaceAdmin(deps: WorkspaceAdminDeps): WorkspaceAdminSe
     return AdjustCreditResSchema.parse({ balance });
   }
 
+  async function getCredit(accountId: string = DEFAULT_CREDIT_ACCOUNT_ID): Promise<GetCreditRes> {
+    const balance = await repos.credit.getBalance(accountId);
+    return GetCreditResSchema.parse({ accountId, balance });
+  }
+
   return {
     listTemplates,
     createTemplate,
@@ -1190,6 +1200,7 @@ export function createWorkspaceAdmin(deps: WorkspaceAdminDeps): WorkspaceAdminSe
     listGenerations,
     getGeneration,
     adjustCredit,
+    getCredit,
   };
 }
 

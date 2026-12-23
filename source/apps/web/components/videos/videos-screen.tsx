@@ -3,6 +3,8 @@
 // "Video của tôi": the customer's history as small thumbnail rows (contracts/13 §2). Draft
 // projects (a template opened but never submitted) are not shown — there is nothing to see.
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { Clapperboard } from 'lucide-react';
 import type { ProjectSummaryDto, PublicTemplateDto } from '@ugc/core';
 import { api } from '@/lib/api';
 import { Button } from '@/components/ui/button';
@@ -56,7 +58,7 @@ export function VideosScreen() {
 
   return (
     <section aria-labelledby="videos-heading" className="mx-auto w-full max-w-narrow">
-      <h1 id="videos-heading" className="mb-6 text-page-title font-extrabold text-text">
+      <h1 id="videos-heading" className="mb-5 text-balance text-page-title font-extrabold text-text sm:mb-7">
         Video của tôi
       </h1>
       {visible.length > 0 && <ProjectHistory projects={visible} templates={templates} />}
@@ -74,8 +76,15 @@ export function VideosScreen() {
         </div>
       )}
       {!loading && !error && visible.length === 0 && (
-        <Card className="text-center text-muted">
-          <p>Chưa có video. Chọn một mẫu để bắt đầu.</p>
+        <Card className="flex flex-col items-center gap-4 py-12 text-center text-muted">
+          <Clapperboard className="size-10 text-primary" strokeWidth={1.5} aria-hidden />
+          <p className="text-pretty">Chưa có video. Chọn một mẫu để bắt đầu.</p>
+          <Link
+            href="/"
+            className="inline-flex min-h-11 items-center justify-center rounded-full border border-border bg-surface-2 px-5 text-body font-semibold text-text transition hover:border-primary/40 hover:bg-border/60 active:scale-[0.98]"
+          >
+            Chọn mẫu
+          </Link>
         </Card>
       )}
       {!error && nextCursor && (

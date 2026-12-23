@@ -5,6 +5,7 @@ import { AGENT_RUN_JOB_OPTIONS, type RunEvent } from '@ugc/core';
 import { listVideoModels } from '@ugc/providers';
 import { emitEvent } from '@ugc/shared';
 import type { FastifyPluginAsync } from 'fastify';
+import { createAuthGuards, ownerOf } from '../../auth/index.js';
 import { createProjectsService } from '../../services/projects.js';
 import type { ApiContext } from '../../server.js';
 import { pathParam, sendStorageObject, sendWorkspaceFile } from './media.js';
@@ -31,7 +32,10 @@ export function createPublicRoutes(ctx: ApiContext): FastifyPluginAsync {
     },
   });
 
+  const guards = createAuthGuards(ctx.auth, ctx.config.AUTH_REQUIRED !== false);
+
   return async (app) => {
+    // Template gallery: marketing content, readable without an account (T-933).
     app.get('/templates', async () => projects.listTemplates());
 
     app.get('/templates/:slug/cover', async (req, reply) => {
@@ -45,33 +49,41 @@ export function createPublicRoutes(ctx: ApiContext): FastifyPluginAsync {
       return sendWorkspaceFile(reply, file, req.headers.range);
     });
 
-    app.post('/projects', async (req, reply) => {
-      const result = await projects.createProject(req.body);
-      return reply.status(201).send(result);
+    // Everything below needs a signed-in customer (T-933) and is scoped to that person (`req.auth`).
+    await app.register(async (secured) => {
+      secured.addHook('onRequest', guards.requireUser);
+
+      secured.post('/projects', async (req, reply) => {
+        const result = await projects.createProject(req.body, ownerOf(req.auth));
+        return reply.status(201).send(result);
+      });
+
+      secured.get('/projects', async (req) => projects.listProjects(req.query, ownerOf(req.auth)));
+
+      secured.get('/projects/:id', async (req) => projects.getProject(pathParam(req, 'id'), ownerOf(req.auth)));
+
+      secured.post('/projects/:id/submit', async (req, reply) => {
+        const id = pathParam(req, 'id');
+        const owner = ownerOf(req.auth);
+        // Ownership first: a stranger gets 404 before any upload is parsed.
+        await projects.assertProjectOwner(id, owner);
+        const submission = await readSubmission(req);
+        const result = await projects.submitProject(id, submission, owner);
+        return reply.status(202).send(result);
+      });
+
+      secured.get('/projects/:id/video', async (req, reply) => {
+        const video = await projects.getVideo(pathParam(req, 'id'), ownerOf(req.auth));
+        const range = req.headers.range;
+        return sendStorageObject(reply, ctx.storage, video, range);
+      });
+
+      secured.get('/projects/:id/images/:imageId', async (req, reply) => {
+        const image = await projects.getImage(pathParam(req, 'id'), pathParam(req, 'imageId'), ownerOf(req.auth));
+        return sendStorageObject(reply, ctx.storage, image, undefined);
+      });
+
+      secured.get('/credit', async (req) => projects.getCredit(ownerOf(req.auth)));
     });
-
-    app.get('/projects', async (req) => projects.listProjects(req.query));
-
-    app.get('/projects/:id', async (req) => projects.getProject(pathParam(req, 'id')));
-
-    app.post('/projects/:id/submit', async (req, reply) => {
-      const id = pathParam(req, 'id');
-      const submission = await readSubmission(req);
-      const result = await projects.submitProject(id, submission);
-      return reply.status(202).send(result);
-    });
-
-    app.get('/projects/:id/video', async (req, reply) => {
-      const video = await projects.getVideo(pathParam(req, 'id'));
-      const range = req.headers.range;
-      return sendStorageObject(reply, ctx.storage, video, range);
-    });
-
-    app.get('/projects/:id/images/:imageId', async (req, reply) => {
-      const image = await projects.getImage(pathParam(req, 'id'), pathParam(req, 'imageId'));
-      return sendStorageObject(reply, ctx.storage, image, undefined);
-    });
-
-    app.get('/credit', async () => projects.getCredit());
   };
 }

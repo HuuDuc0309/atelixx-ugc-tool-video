@@ -16,7 +16,9 @@ import {
   type ErrorInfo,
   type FinishRunReq,
   type GenerationStatus,
+  type HandoffRunReq,
   type ProjectContextDto,
+  type ScriptMeta,
   type StatusPayload,
 } from '@ugc/core';
 import type { Logger } from '@ugc/shared/agent';
@@ -33,6 +35,7 @@ import {
   type AgentMcp,
   type RunAgent,
 } from './sdk.js';
+import { RECENT_SCRATCH_FILE, recentScriptsFile } from './script-meta.js';
 import { buildUserPrompt } from './user-prompt.js';
 
 /**
@@ -169,6 +172,16 @@ export async function processAgentRun(job: AgentRunJob, deps: AgentRunDeps): Pro
     log.warn({ err }, 'script sandbox unavailable, running without run_script/write_scratch');
   }
 
+  // T-934: hand the customer's recent scripts (ids only) to the composer through `recent.json` in scratch; the
+  // prompt never carries them. Best-effort: without the file the composer simply does not avoid anything.
+  let recentUsed = 0;
+  const recentJson = recentScriptsFile(ctx.recentScripts);
+  if (sandbox && recentJson) {
+    const written = sandbox.writeScratch({ path: RECENT_SCRATCH_FILE, content: recentJson });
+    if ('error' in written) log.warn({ reason: written.error.message }, 'recent scripts file not written (continuing)');
+    else recentUsed = ctx.recentScripts.length;
+  }
+
   try {
     // Contract 09 §8: the wrapper (not the model) emits prompt/running before the query.
     await safeEmit(deps, projectId, runId, statusPayload('prompt', 'running'), log);
@@ -226,6 +239,13 @@ export async function processAgentRun(job: AgentRunJob, deps: AgentRunDeps): Pro
       output: debugJsonSafe({ error: runError }),
     });
   } finally {
+    // T-934: ids of the last compose.py run, read before the scratch dir (and its record) goes away.
+    let scriptMeta: ScriptMeta | null = null;
+    try {
+      scriptMeta = sandbox?.scriptMeta() ?? null;
+    } catch (err) {
+      log.warn({ err }, 'script meta unavailable (ignored)');
+    }
     sandbox?.dispose();
     // T-920: a job the api accepted is final-word of the media worker, whatever happened to the
     // session afterwards (even a crash after the tool returned): failing the run here would race the
@@ -244,8 +264,18 @@ export async function processAgentRun(job: AgentRunJob, deps: AgentRunDeps): Pro
           error: runError,
         }),
       });
+      // T-934: a debug project is never remembered (the api would ignore it too); the console shows what happened.
+      if (debugRun) {
+        await debugEmitter.emit({
+          kind: 'step',
+          name: 'script_memory',
+          input: null,
+          output: debugJsonSafe({ recentUsed, captured: scriptMeta !== null, stored: false }),
+        });
+      }
+      const handoff: HandoffRunReq = { generationId, ...(scriptMeta && !debugRun ? { scriptMeta } : {}) };
       try {
-        await deps.client.handoffRun(runId, { generationId });
+        await deps.client.handoffRun(runId, handoff);
       } catch (err) {
         // Informational: the media worker closes the run regardless; the watchdog covers the rest.
         log.error({ err, generationId }, 'handoffRun failed');

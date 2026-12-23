@@ -31,7 +31,7 @@ export function SummaryBubble({ input }: { input: ProjectInput }) {
       {texts.map((text, index) => (
         <p
           key={index}
-          className="max-w-[85%] rounded-2xl rounded-br-sm bg-primary-soft px-4 py-2.5 text-body text-text"
+          className="max-w-[85%] break-words rounded-2xl rounded-br-sm bg-primary-soft px-4 py-2.5 text-body text-text"
         >
           {text}
         </p>
@@ -45,6 +45,7 @@ export function SummaryBubble({ input }: { input: ProjectInput }) {
               alt="Ảnh bạn đã gửi"
               className="size-16 rounded-field border border-border object-cover"
               draggable={false}
+              loading="lazy"
             />
           ))}
         </div>
@@ -55,12 +56,13 @@ export function SummaryBubble({ input }: { input: ProjectInput }) {
 
 export function ProjectRunning({ state, input }: { state: ProjectEventsState; input: ProjectInput }) {
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex animate-fade-in flex-col gap-5">
       <SummaryBubble input={input} />
       <StatusView
         tone="running"
         title={runningTitle(state)}
         detail="Thường mất 2–5 phút. Bạn có thể đóng trang, quay lại vẫn thấy tiến trình."
+        className="rounded-card border border-border bg-surface shadow-card"
       />
     </div>
   );
@@ -77,33 +79,34 @@ export function ProjectCompleted({
   onNewProject(): void;
 }) {
   return (
-    <div className="flex flex-col items-center gap-5">
-      <div className="flex w-full items-start gap-2.5">
+    <div className="flex animate-fade-in flex-col items-center gap-5">
+      <div className="flex w-full max-w-[380px] items-start gap-2.5">
         <span
-          className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary"
+          className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary-ink"
           aria-hidden
         >
           <Sparkles className="size-4" strokeWidth={2} />
         </span>
-        <p className="rounded-2xl rounded-tl-sm bg-surface-2 px-4 py-2.5 text-body text-text">
+        <p className="min-w-0 break-words rounded-2xl rounded-tl-sm bg-surface-2 px-4 py-2.5 text-body text-text">
           {agentMessage ?? 'Video của bạn đã sẵn sàng.'}
         </p>
       </div>
 
-      <VideoPlayer src={videoUrl} className="w-full max-w-[340px] self-center" />
+      <VideoPlayer src={videoUrl} className="w-full max-w-[380px]" />
 
       <Button
         variant="primary"
         size="lg"
         fullWidth
+        className="max-w-[380px]"
         onClick={onNewProject}
         icon={<RefreshCcw className="size-5" aria-hidden />}
       >
         Làm video mới
       </Button>
-      <p className="flex items-center gap-1.5 text-small text-muted">
-        <Check className="size-4 text-success" aria-hidden />
-        Đã tạo xong — muốn video khác thì làm video mới.
+      <p className="flex max-w-[380px] items-start gap-1.5 text-pretty text-small text-muted">
+        <Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+        <span>Đã tạo xong — muốn video khác thì làm video mới.</span>
       </p>
     </div>
   );
@@ -115,6 +118,7 @@ export function ProjectFailed({ message, onNewProject }: { message: string; onNe
       tone="error"
       title="Chưa tạo được video"
       detail={message}
+      className="rounded-card border border-border bg-surface shadow-card"
       actions={
         <Button
           variant="primary"

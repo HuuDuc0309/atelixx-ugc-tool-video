@@ -276,7 +276,7 @@ export function createScriptRunner(options: ScriptRunnerOptions): ScriptRunner {
 
       let child: ReturnType<typeof spawn>;
       try {
-        child = spawn(pythonBin, ['-I', '-X', 'utf8', '-c', bootstrap, scriptPath, ...args], {
+        child = spawn(pythonBin, ['-I', '-B', '-X', 'utf8', '-c', bootstrap, scriptPath, ...args], {
           cwd: scratchReal,
           env: buildScriptEnv(scratchReal, options.extraEnv),
           stdio: ['ignore', 'pipe', 'pipe'],

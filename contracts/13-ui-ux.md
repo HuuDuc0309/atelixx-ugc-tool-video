@@ -55,6 +55,12 @@ Bố cục kiểu thư viện mẫu video (tham khảo `temp/other_platform_styl
 - **Lỗi:** 1 câu + "Làm video mới".
 - Project cũ còn `draft` (chưa submit): chuyển thẳng về `/?mau=<slug>` → trang chủ tự mở modal của mẫu đó (không mất gì vì draft chưa có ảnh/nội dung).
 
+### Đăng nhập (v12, T-933)
+- Màn khách cần đăng nhập Google. Trang **`/login`** (không có rail): tên "VideoGrow" + **1 nút** "Đăng nhập bằng Google". Không form, không mô tả. Lỗi (`?error=`) chỉ hiện **1 câu tiếng Việt chung** ("Không đăng nhập được, vui lòng thử lại."), không mã lỗi.
+- Chưa đăng nhập vào trang khác → tự chuyển `/login?returnTo=<trang đang xem>`; sau khi đăng nhập quay lại đúng trang. Đang kiểm tra phiên: 1 spinner; không kết nối được: 1 câu + nút "Thử lại".
+- Rail dưới cùng: ảnh/chữ cái đầu của người dùng (bấm mở menu nhỏ: tên + **"Đăng xuất"**) và số lượt còn lại của **chính họ**. Không hiện email, ID.
+- Admin: `/login` tương tự ("Quản trị Video Grow" + 1 nút); Google account không thuộc `ADMIN_EMAILS` → "Tài khoản này không có quyền vào trang quản trị." + nút "Đăng xuất"; header admin có tên + "Đăng xuất".
+
 ## 3. Màu (dark theme, theo Atelixx)
 
 Khai báo bằng CSS variables trong `globals.css` và map vào Tailwind. **Không hard-code hex trong component.**

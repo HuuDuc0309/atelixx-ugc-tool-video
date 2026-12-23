@@ -21,6 +21,7 @@ import {
   HandoffRunReqSchema,
   InternalEventReqSchema,
   ProjectContextDtoSchema,
+  SCRIPT_MEMORY_DEFAULT_TTL_DAYS,
   StartRunReqSchema,
   debugEventsChannel,
   effectiveMaxRefImages,
@@ -33,6 +34,7 @@ import {
   type ListDebugEventsRes,
   type ProjectContextDto,
   type RunEvent,
+  type ScriptMeta,
 } from '@ugc/core';
 import { toDebugEvent, type Repositories } from '@ugc/db';
 import type { VideoModelListItem } from '@ugc/providers';
@@ -120,8 +122,21 @@ export function createRunFinalizer(deps: RunFinalizerDeps): RunFinalizer {
   };
 }
 
+/**
+ * T-934: per-customer short-term script memory. `size` 0 / absent = off. Reads and writes are best-effort:
+ * a memory failure never fails a context request or a hand-off.
+ */
+export type ScriptMemoryConfig = {
+  /** How many of the customer's latest videos (per template) are handed back to the composer. */
+  size?: number;
+  /** A video older than this many days is forgotten (read-time window). */
+  ttlDays?: number;
+};
+
 export type RunsServiceDeps = {
-  repos: Pick<Repositories, 'projects' | 'runs' | 'messages' | 'debugEvents'>;
+  repos: Pick<Repositories, 'projects' | 'runs' | 'messages' | 'debugEvents'> &
+    Partial<Pick<Repositories, 'generations' | 'scriptUsages'>>;
+  scriptMemory?: ScriptMemoryConfig;
   workspace: Workspace;
   /**
    * `@ugc/providers.listVideoModels`: lets the context tell the agent the prompt/image limits of the
@@ -178,6 +193,56 @@ export function createRunsService(deps: RunsServiceDeps): RunsService {
     }
   }
 
+  const memorySize = Math.max(0, Math.trunc(deps.scriptMemory?.size ?? 0));
+  const memoryTtlMs = (deps.scriptMemory?.ttlDays ?? SCRIPT_MEMORY_DEFAULT_TTL_DAYS) * 86_400_000;
+
+  /** What this customer's latest videos of this template used (newest first); `[]` whenever memory does not apply. */
+  async function loadRecentScripts(project: {
+    userId?: string | null | undefined;
+    templateSlug: string;
+    debug: boolean;
+    stub: boolean;
+  }): Promise<ScriptMeta[]> {
+    if (memorySize === 0 || !repos.scriptUsages || !project.userId || project.debug || project.stub) return [];
+    try {
+      const rows = await repos.scriptUsages.recent(project.userId, project.templateSlug, {
+        limit: memorySize,
+        since: new Date(Date.now() - memoryTtlMs),
+      });
+      return rows.map((row) => row.meta);
+    } catch (err) {
+      logger.warn({ err, templateSlug: project.templateSlug }, 'script memory read failed (continuing without it)');
+      return [];
+    }
+  }
+
+  /**
+   * Remember what the session's last `compose.py` used. Only for a real, accepted, non-stub video of a signed-in
+   * customer: the owner comes from run → project (never from the request), the generation must belong to this
+   * run. Best-effort and idempotent per run; never throws.
+   */
+  async function recordScriptMeta(runId: string, meta: ScriptMeta, generationId: string | undefined): Promise<void> {
+    if (memorySize === 0 || !repos.scriptUsages || !repos.generations) return;
+    try {
+      const run = await repos.runs.get(runId);
+      if (!run) return;
+      const project = await repos.projects.get(run.projectId);
+      if (!project?.userId || project.debug || project.stub) return;
+      const generation = await repos.generations.getByRunId(runId);
+      if (!generation || generation.stub || generation.projectId !== project._id) return;
+      if (generationId !== undefined && generationId !== generation._id) return;
+      await repos.scriptUsages.record({
+        userId: project.userId,
+        templateSlug: project.templateSlug,
+        runId,
+        generationId: generation._id,
+        meta,
+      });
+    } catch (err) {
+      logger.warn({ err, runId }, 'script memory write failed (ignored)');
+    }
+  }
+
   async function getProjectContext(projectId: string): Promise<ProjectContextDto> {
     const project = await repos.projects.getOrThrow(projectId);
     const template = await workspace.getTemplate(project.templateSlug);
@@ -191,6 +256,7 @@ export function createRunsService(deps: RunsServiceDeps): RunsService {
     // fallback lives in agent-service's env, not api's (see Ghi chú in T-014).
     const agentModel = await workspace.resolveAgentModel(template, agentConfig);
     const slotLabels = new Map(template.inputSchema.imageSlots.map((slot) => [slot.key, slot.label]));
+    const recentScripts = await loadRecentScripts(project);
     const modelInfo = deps
       .listVideoModels?.()
       .find((m) => m.provider === template.video.provider && m.model === template.video.model);
@@ -230,6 +296,7 @@ export function createRunsService(deps: RunsServiceDeps): RunsService {
             maxRefImages: effectiveMaxRefImages(modelInfo),
           }
         : null,
+      recentScripts,
       agentModel,
       agentConfig,
     });
@@ -260,9 +327,10 @@ export function createRunsService(deps: RunsServiceDeps): RunsService {
   }
 
   async function handoffRun(runId: string, body: unknown): Promise<void> {
-    // `generationId` is informational only (validated, not used): the media worker finds its run
-    // through the generation.
-    HandoffRunReqSchema.parse(body ?? {});
+    // `generationId` is informational for the run (the media worker finds its run through the generation);
+    // with `scriptMeta` (T-934) it must match the run's own generation before anything is remembered.
+    const req = HandoffRunReqSchema.parse(body ?? {});
+    if (req.scriptMeta) await recordScriptMeta(runId, req.scriptMeta, req.generationId);
     const stamped = await repos.runs.markAgentFinished(runId);
     if (stamped) {
       await deps.onAgentHandoff?.(runId);

@@ -46,13 +46,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex flex-col items-center gap-2 px-4"
+        className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--bar-h)+var(--safe-bottom)+0.75rem)] z-[60] flex flex-col items-center gap-2 px-4 md:bottom-6"
       >
         {toasts.map((toast) => (
           <div
             key={toast.id}
             className={cn(
-              'pointer-events-auto flex w-full max-w-sm items-start gap-2.5 rounded-card border p-3.5 text-body shadow-lg animate-toast-in',
+              'pointer-events-auto flex w-full max-w-sm items-start gap-2.5 rounded-card border bg-surface p-3.5 text-body shadow-pop animate-toast-in',
               toast.tone === 'success' && 'border-success/30 bg-surface text-text',
               toast.tone === 'error' && 'border-danger/40 bg-surface text-text',
               toast.tone === 'info' && 'border-border bg-surface text-text',
@@ -70,7 +70,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               type="button"
               onClick={() => dismiss(toast.id)}
               aria-label="Đã hiểu"
-              className="-m-1 flex size-7 shrink-0 items-center justify-center rounded-full text-muted hover:text-text"
+              className="relative flex size-6 shrink-0 items-center justify-center rounded-full text-muted transition hover:text-text before:absolute before:-inset-2.5 before:content-['']"
             >
               <X className="size-4" aria-hidden />
             </button>

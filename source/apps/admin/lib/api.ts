@@ -36,6 +36,7 @@ import {
   type VoicePreviewReq,
 } from '@ugc/core';
 import { ApiError, NETWORK_ERROR_MESSAGE, apiErrorFromResponse } from './api-error';
+import { UNAUTHORIZED_EVENT } from './auth';
 import type { ApiClient, DebugRunImage, ListGenerationsParams, VoicePreviewResult } from './api-types';
 import { API_URL, USE_MOCK } from './env';
 import { createMockApi } from './mock/mock-api';
@@ -101,7 +102,8 @@ export function createHttpApi(baseUrl: string = API_URL, fetchImpl?: FetchLike):
     schema: ResponseSchema<T>,
     body?: unknown,
   ): Promise<T> {
-    const init: RequestInit = { method, headers: { Accept: 'application/json' } };
+    // T-933: the admin session is an httpOnly cookie of the api origin → always send it.
+    const init: RequestInit = { method, headers: { Accept: 'application/json' }, credentials: 'include' };
     if (body instanceof FormData) {
       init.body = body;
     } else if (body !== undefined) {
@@ -126,6 +128,7 @@ export function createHttpApi(baseUrl: string = API_URL, fetchImpl?: FetchLike):
       }
     }
 
+    if (res.status === 401 && typeof window !== 'undefined') window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
     if (!res.ok) throw apiErrorFromResponse(res.status, json);
 
     const parsed = schema.safeParse(json);
@@ -144,6 +147,7 @@ export function createHttpApi(baseUrl: string = API_URL, fetchImpl?: FetchLike):
     try {
       res = await doFetch(`${baseUrl}${AdminApiPaths.voicePreview}`, {
         method: 'POST',
+        credentials: 'include',
         headers: { Accept: 'audio/mpeg, application/json', 'Content-Type': 'application/json' },
         body: JSON.stringify(req),
       });
@@ -158,7 +162,8 @@ export function createHttpApi(baseUrl: string = API_URL, fetchImpl?: FetchLike):
   }
 
   return {
-    getCredit: () => request('GET', '/api/credit', GetCreditResSchema),
+    // T-933: the admin session cannot call the customer `/api/credit`; this is the shared legacy wallet.
+    getCredit: () => request('GET', '/api/admin/credit', GetCreditResSchema),
 
     admin: {
       listTemplates: () => request('GET', '/api/admin/templates', ListAdminTemplatesResSchema),
@@ -217,7 +222,9 @@ export function createHttpApi(baseUrl: string = API_URL, fetchImpl?: FetchLike):
       getDebugRun: (runId) =>
         request('GET', `/api/admin/debug/runs/${enc(runId)}`, DebugRunStatusDtoSchema),
       streamDebugRun: (runId, onEvent, onError) => {
-        const source = new EventSource(`${baseUrl}/api/admin/debug/runs/${enc(runId)}/stream`);
+        const source = new EventSource(`${baseUrl}/api/admin/debug/runs/${enc(runId)}/stream`, {
+          withCredentials: true,
+        });
         source.addEventListener('debug', (event) => {
           const data = (event as MessageEvent).data;
           if (typeof data !== 'string') return;

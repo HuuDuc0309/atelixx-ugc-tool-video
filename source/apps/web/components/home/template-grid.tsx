@@ -17,7 +17,9 @@ export type TemplateGridProps = {
   onSelect(slug: string): void;
 };
 
-const GRID_CLASS = 'grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 sm:gap-x-4 lg:grid-cols-4 xl:grid-cols-5';
+// 2 columns on phones (card >= 138px wide at 320px), 3 / 4 / 5 as the screen grows (contracts/13 §2).
+const GRID_CLASS =
+  'grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 sm:gap-x-4 sm:gap-y-7 lg:grid-cols-4 xl:grid-cols-5 2xl:gap-x-5';
 
 export function TemplateGrid({ templates, onSelect }: TemplateGridProps) {
   const reducedMotion = usePrefersReducedMotion();
@@ -51,7 +53,7 @@ export function TemplateGrid({ templates, onSelect }: TemplateGridProps) {
   useEffect(() => clearTimer, [clearTimer]);
 
   return (
-    <ul className={GRID_CLASS}>
+    <ul className={`${GRID_CLASS} animate-fade-in`}>
       {templates.map((template) => (
         <li key={template.slug} className="min-w-0">
           <TemplateCard
@@ -72,13 +74,13 @@ export function TemplateGrid({ templates, onSelect }: TemplateGridProps) {
 }
 
 /** Placeholder cards while `GET /api/templates` is in flight — no text, just the grid shape. */
-export function TemplateGridSkeleton({ count = 5 }: { count?: number }) {
+export function TemplateGridSkeleton({ count = 8 }: { count?: number }) {
   return (
     <div aria-hidden className={GRID_CLASS}>
       {Array.from({ length: count }, (_, i) => (
-        <div key={i} className="animate-pulse">
-          <div className="aspect-[9/16] rounded-card bg-surface" />
-          <div className="mt-3 h-5 w-2/3 rounded-full bg-surface" />
+        <div key={i}>
+          <div className="skeleton aspect-[9/16] rounded-card border border-border" />
+          <div className="skeleton mt-3 h-4 w-2/3 rounded-full" />
         </div>
       ))}
     </div>

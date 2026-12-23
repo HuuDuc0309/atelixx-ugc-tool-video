@@ -19,7 +19,7 @@ flow_gen_video/
    │  └─ providers/   @ugc/providers  # VideoProvider + adapters + pricing
    └─ apps/
       ├─ api/         @ugc/api        # Fastify
-      │  └─ src/{routes/public, routes/admin, routes/internal, services, workers, workspace, sse, server.ts}
+      │  └─ src/{routes/public, routes/admin, routes/internal, auth (v12: Google sign-in, sessions, guards), services, workers, workspace, sse, server.ts}
       ├─ agent-service/ @ugc/agent-service
       │  ├─ src/{worker.ts, sdk.ts, mcp-tools.ts, prompts.ts, internal-client.ts}
       │  ├─ work_space/                # cấu hình agent (Admin sửa)

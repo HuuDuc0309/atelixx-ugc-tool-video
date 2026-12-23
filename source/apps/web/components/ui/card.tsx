@@ -15,15 +15,15 @@ export function Card({ title, action, padded = true, className, children, ...res
   return (
     <div
       className={cn(
-        'rounded-card border border-border bg-surface',
-        padded && 'p-5',
+        'rounded-card border border-border bg-surface shadow-card',
+        padded && 'p-4 sm:p-5',
         className,
       )}
       {...rest}
     >
       {(title || action) && (
         <div className="mb-4 flex items-center justify-between gap-3">
-          {title ? <h2 className="text-card-title font-bold text-text">{title}</h2> : <span />}
+          {title ? <h2 className="min-w-0 text-card-title font-bold text-text">{title}</h2> : <span />}
           {action}
         </div>
       )}

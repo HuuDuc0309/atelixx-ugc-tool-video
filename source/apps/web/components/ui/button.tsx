@@ -18,18 +18,21 @@ export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 
 const base =
   'inline-flex items-center justify-center gap-2 rounded-full font-semibold transition ' +
-  'disabled:cursor-not-allowed disabled:opacity-50 select-none';
+  'active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100 select-none';
 
+// Primary label uses --on-primary (dark): white on the orange gradient fails WCAG AA (T-935).
 const variants: Record<ButtonVariant, string> = {
   primary:
-    'bg-gradient-to-r from-primary-from to-primary-to text-white shadow-[0_8px_24px_-8px_var(--primary)] hover:brightness-105 active:brightness-95',
-  secondary: 'bg-surface-2 text-text border border-border hover:bg-border/60',
+    'bg-gradient-to-r from-primary-from to-primary-to text-on-primary ' +
+    'shadow-[var(--glow-primary),inset_0_1px_0_rgb(255_255_255/0.28)] hover:brightness-105 active:brightness-95 ' +
+    'disabled:shadow-none disabled:saturate-50',
+  secondary: 'bg-surface-2 text-text border border-border hover:bg-border/60 hover:border-primary/40',
   ghost: 'text-muted hover:text-text hover:bg-surface-2',
 };
 
 const sizes: Record<ButtonSize, string> = {
   md: 'min-h-11 px-5 text-body',
-  lg: 'min-h-13 px-7 text-card-title',
+  lg: 'min-h-13 px-7 text-[17px] sm:text-card-title',
 };
 
 export function Button({
@@ -47,6 +50,7 @@ export function Button({
     <button
       type="button"
       disabled={disabled || loading}
+      aria-busy={loading || undefined}
       className={cn(base, variants[variant], sizes[size], fullWidth && 'w-full', className)}
       {...rest}
     >

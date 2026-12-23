@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { PublicTemplateDto } from '@ugc/core';
 import { api } from '@/lib/api';
+import { Clapperboard } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { StatusView } from '@/components/ui/status-view';
@@ -45,7 +46,7 @@ export function HomeScreen() {
 
   return (
     <section aria-labelledby="home-heading">
-      <h1 id="home-heading" className="mb-6 text-page-title font-extrabold text-text">
+      <h1 id="home-heading" className="mb-5 text-balance text-page-title font-extrabold text-text sm:mb-7">
         Hôm nay tạo video gì?
       </h1>
       {loading ? (
@@ -58,8 +59,9 @@ export function HomeScreen() {
             actions={<Button onClick={() => setAttempt((n) => n + 1)}>Thử lại</Button>} />
         </div>
       ) : templates.length === 0 ? (
-        <Card className="text-center text-muted">
-          <p>Chưa có mẫu video. Bạn quay lại sau nhé.</p>
+        <Card className="flex flex-col items-center gap-3 py-12 text-center text-muted">
+          <Clapperboard className="size-10 text-primary" strokeWidth={1.5} aria-hidden />
+          <p className="text-pretty">Chưa có mẫu video. Bạn quay lại sau nhé.</p>
         </Card>
       ) : (
         <TemplateGrid templates={templates} onSelect={setActiveSlug} />

@@ -2,10 +2,11 @@
 
 // /credit — balance + adjustment form.
 // Write: contracts/05 POST /api/admin/credit/adjust (returns `{ balance }`).
-// Read: contract 05 has no admin balance endpoint; the single-account balance comes from
-// contracts/04 GET /api/credit (same 'default' account). If that read fails the admin can
-// still adjust — the adjust response carries the new balance.
-// M1 is single-account ('default'); positive amounts are a refund, negative a deduct.
+// Read: contract 05 GET /api/admin/credit (T-933) = the legacy shared 'default' wallet. If that read fails
+// the admin can still adjust — the adjust response carries the new balance.
+// This screen only handles the legacy shared wallet; people who sign in with Google each have their own
+// (`POST /api/admin/credit/adjust` accepts their `accountId`, no screen for it yet).
+// Positive amounts are a refund, negative a deduct.
 import { useEffect, useRef, useState } from 'react';
 import { RefreshCw, Ticket } from 'lucide-react';
 import { DEFAULT_CREDIT_ACCOUNT_ID } from '@ugc/core';
@@ -85,7 +86,7 @@ export function CreditAdmin() {
     <div className="space-y-5">
       <header>
         <h1 className="text-page-title font-extrabold text-text">Credit</h1>
-        <p className="text-small text-muted">Số dư dùng chung cho mọi lượt tạo video.</p>
+        <p className="text-small text-muted">Ví dùng chung (dữ liệu cũ và chạy thử).</p>
       </header>
 
       <Card>

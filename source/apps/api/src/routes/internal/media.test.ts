@@ -83,7 +83,7 @@ function harness(balance = 100) {
   const publish = vi.fn().mockResolvedValue(1);
   const logger = { warn: vi.fn(), error: vi.fn(), debug: vi.fn(), info: vi.fn() };
   const config = {
-    SERVICE_TOKEN: 'test-token', WEB_ORIGIN: 'http://localhost:3000', RATE_VIDEO_PER_MIN: 100,
+    SERVICE_TOKEN: 'test-token', WEB_ORIGIN: 'http://localhost:3000', AUTH_REQUIRED: false, RATE_VIDEO_PER_MIN: 100,
     VIDEO_PRICING: { 'gemini:gemini-omni-1.1-flash': { perSec: 1 } } as VideoPricing,
   };
   // T-917: template fixed reference images exist unless a test makes statFile fail.

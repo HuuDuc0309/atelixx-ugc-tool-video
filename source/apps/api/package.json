@@ -28,6 +28,7 @@
     "@ugc/providers": "workspace:*",
     "@ugc/shared": "workspace:*",
     "bullmq": "^6.7.15",
-    "fastify": "^5.12.10"
+    "fastify": "^5.12.10",
+    "jose": "6.3.1"
   }
 }

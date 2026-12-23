@@ -24,6 +24,7 @@ import {
 } from '@ugc/shared';
 import { Queue, Worker, type ConnectionOptions } from 'bullmq';
 import type { FastifyInstance } from 'fastify';
+import { buildAuthService } from './auth/index.js';
 import { loadApiConfigOrExit, type ApiConfig } from './config.js';
 import { createComposeRepos, createComposeService } from './services/compose.js';
 import { createCreditService } from './services/credit.js';
@@ -267,6 +268,8 @@ export async function bootstrap(
     workspace,
     queues,
     compose,
+    // T-933: Google sign-in + sessions (reads GOOGLE_*, SESSION_*, ADMIN_EMAILS, ... from the parsed config).
+    auth: buildAuthService({ config, logger, repos }),
   };
   const server = createServer(ctx);
 

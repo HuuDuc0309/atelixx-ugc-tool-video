@@ -127,7 +127,7 @@ const ctx: ProjectContextDto = {
     agent: { model: null }, instructionsFile: 'instructions.md', skills: [], rules: [],
   },
   instructions: '', rules: [], referenceImages: [], fixedReferences: [], videoLimits: null,
-  agentModel: 'fake-model', agentConfig: { defaultModel: 'fake-model', maxTurns: 8, extraSystemPrompt: '' },
+  recentScripts: [], agentModel: 'fake-model', agentConfig: { defaultModel: 'fake-model', maxTurns: 8, extraSystemPrompt: '' },
 };
 
 const noopObserver: AgentDebugObserver = {

@@ -1,6 +1,6 @@
 # 05 — REST API cho Admin
 
-- Prefix `/api/admin`. M1 chưa auth (chạy nội bộ); để sẵn middleware `requireAdmin` no-op để M3+ thêm auth.
+- Prefix `/api/admin`. **v12 (T-933): mọi route cần phiên admin** — cookie `ugc_admin_sid` (đăng nhập Google qua `/api/auth/google?app=admin`, xem `04-rest-api-public.md` §Đăng nhập), email thuộc env `ADMIN_EMAILS` và **kiểm lại ở mỗi request** (gỡ email khỏi danh sách có hiệu lực ngay): thiếu phiên → `401 UNAUTHORIZED`, có phiên nhưng không còn là admin → `403 FORBIDDEN`. Phiên khách (web) không dùng được cho admin. Guard `requireAdmin` chạy ở `onRequest` (trước khi đọc body/upload). Gọi từ admin app với `credentials: 'include'` (`EventSource` `withCredentials: true`). `/internal/*` không đổi (token nội bộ).
 - Mọi thao tác ghi file trong `work_space/` đều: kiểm tra path an toàn → backup bản cũ vào `.versions/<ISO-ts>/<path>` → ghi `workspace_versions` → ghi file mới.
 
 ## Template
@@ -149,6 +149,9 @@ Xử lý (cả hai dạng): tạo project `debug: true` (note có tiền tố `[
 
 ## Credit (M1 tối giản)
 
+### `GET /api/admin/credit?accountId=` (v12)
+- 200: `{ accountId, balance }`; `accountId` mặc định `default` (ví dùng chung của dữ liệu cũ + chạy thử). Có vì phiên admin không gọi được `GET /api/credit` của khách. 404 nếu ví không tồn tại.
+
 ### `POST /api/admin/credit/adjust`
-- Body: `{ accountId: 'default'; amount: number; note: string }` → `$inc` + ledger (type `refund` nếu dương, `deduct` nếu âm).
+- Body: `{ accountId: string; amount: number; note: string }` — v12: `accountId` là `default` hoặc ví người dùng `user:<userId>` (chưa có màn chọn ví; màn Credit chỉ điều chỉnh `default`) → `$inc` + ledger (type `refund` nếu dương, `deduct` nếu âm).
 - 200: `{ balance }`.

@@ -14,7 +14,10 @@ import {
 import { createMessagesRepo, type MessagesRepo } from './messages.js';
 import { createProjectsRepo, type ProjectsRepo } from './projects.js';
 import { createRunsRepo, type RunsRepo } from './runs.js';
+import { createScriptUsagesRepo, type ScriptUsagesRepo } from './script-usages.js';
+import { createSessionsRepo, type SessionsRepo } from './sessions.js';
 import { createSettingsRepo, type SettingsRepo } from './settings.js';
+import { createUsersRepo, type UsersRepo } from './users.js';
 import { createVoiceClipsRepo, type VoiceClipsRepo } from './voice-clips.js';
 import { createWorkspaceVersionsRepo, type WorkspaceVersionsRepo } from './workspace-versions.js';
 
@@ -33,6 +36,12 @@ export type Repositories = {
   settings: SettingsRepo;
   /** Voice-over clips (T-922). */
   voiceClips: VoiceClipsRepo;
+  /** Google sign-in accounts + their wallets (T-933). */
+  users: UsersRepo;
+  /** Login sessions (T-933). */
+  sessions: SessionsRepo;
+  /** Per-customer short-term script memory (T-934). */
+  scriptUsages: ScriptUsagesRepo;
   /**
    * Contract 02/06 flow "reserve → insert generation": reserves `estimatedCost`
    * (INSUFFICIENT_CREDIT → nothing written), inserts the generation; on GENERATION_EXISTS
@@ -62,6 +71,9 @@ export function createRepositories(db: Db): Repositories {
     workspaceVersions: createWorkspaceVersionsRepo(collections),
     settings: createSettingsRepo(collections),
     voiceClips: createVoiceClipsRepo(collections),
+    users: createUsersRepo(collections),
+    sessions: createSessionsRepo(collections),
+    scriptUsages: createScriptUsagesRepo(collections),
 
     async createGenerationWithReserve(input) {
       const { creditAccountId, ...gen } = input;
@@ -106,6 +118,9 @@ export * from './generations.js';
 export * from './messages.js';
 export * from './projects.js';
 export * from './runs.js';
+export * from './script-usages.js';
+export * from './sessions.js';
 export * from './settings.js';
+export * from './users.js';
 export * from './voice-clips.js';
 export * from './workspace-versions.js';

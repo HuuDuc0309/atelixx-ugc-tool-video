@@ -234,6 +234,8 @@ function harness(): Harness {
   const ctx = {
     config: {
       WEB_ORIGIN: 'http://localhost:3000',
+      // T-933: these tests exercise the routes, not the login (see auth/auth.test.ts).
+      AUTH_REQUIRED: false,
       SERVICE_TOKEN: 'test-token',
       ROUTER_INTERNAL_URL: 'http://llm-router:20128',
       ROUTER_API_KEY: 'router-key',

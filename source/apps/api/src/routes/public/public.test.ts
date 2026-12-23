@@ -296,7 +296,7 @@ const openApps: FastifyInstance[] = [];
 
 function makeApp(state: FakeRepos, overrides: Partial<ApiContext> = {}): FastifyInstance {
   const ctx = {
-    config: { WEB_ORIGIN: 'http://localhost:3000', SERVICE_TOKEN: 'test-token' },
+    config: { WEB_ORIGIN: 'http://localhost:3000', SERVICE_TOKEN: 'test-token', AUTH_REQUIRED: false },
     logger: {
       info: vi.fn(),
       warn: vi.fn(),

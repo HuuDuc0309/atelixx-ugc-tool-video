@@ -54,6 +54,20 @@ ELEVENLABS_API_KEY=             # v10 (T-922): api only; tuỳ chọn — thiế
 ELEVENLABS_USD_PER_1K_CHARS=0.22   # v10: USD / 1000 ký tự (≈ gói Creator; người dùng chỉnh) — costUsd = ký tự × giá / 1000
 ELEVENLABS_DEFAULT_MODEL=eleven_multilingual_v2   # v10: model khi template.voice không có modelId
 ELEVENLABS_MAX_RETRIES=3        # v10: số lần thử lại lỗi tạm (429/5xx/mạng/timeout)
+# --- v12 (T-933): đăng nhập Google. Chỉ api giữ; KHÔNG đưa cho agent-service/video-service/web/admin ---
+GOOGLE_CLIENT_ID=               # OAuth client "Web application" (Google Cloud Console). Bắt buộc khi NODE_ENV=production
+GOOGLE_CLIENT_SECRET=           # như trên
+GOOGLE_CALLBACK_URL=http://localhost:4000/api/auth/google/callback   # phải TRÙNG "Authorized redirect URI" trên Google
+FRONTEND_URL=http://localhost:3000           # nơi redirect sau đăng nhập (web); mặc định = WEB_ORIGIN
+ADMIN_FRONTEND_URL=http://localhost:3001     # (admin); mặc định = ADMIN_ORIGIN, rồi http://localhost:3001
+SESSION_SECRET=                 # >= 32 ký tự ngẫu nhiên; BẮT BUỘC khi production; dev thiếu → sinh ngẫu nhiên mỗi lần chạy + cảnh báo log (đăng nhập mất khi restart)
+SESSION_TTL_DAYS=14             # thời hạn phiên (cố định, không gia hạn trượt)
+NEW_USER_CREDIT=5000            # credit ví riêng của tài khoản MỚI (CREDIT_PER_USD=1000 ⇒ ≈ 3 video)
+ADMIN_EMAILS=                   # email Google được vào admin, phân tách dấu phẩy, không phân biệt hoa thường; rỗng = không ai
+COOKIE_SECURE=false             # true khi chạy HTTPS (thêm Secure + tiền tố __Host-); production mà false → cảnh báo log
+AUTH_REQUIRED=true              # chỉ để test nội bộ: false = KHÔNG đăng nhập (mọi request = admin, ví 'default'); config từ chối false khi production
+SCRIPT_MEMORY_SIZE=5            # (v13 T-934) nhớ N video gần nhất của MỖI khách theo template (cảnh/claim/câu không lặp); 0 = tắt hẳn; tối đa 20
+SCRIPT_MEMORY_TTL_DAYS=7        # (v13 T-934) quên sau N ngày (1–90; áp lúc đọc, TTL index cứng 90 ngày chỉ để dọn rác)
 ```
 
 ### agent-service
@@ -96,15 +110,17 @@ Video-service **không** có `GEMINI_*`/`HIGGSFIELD_*`/`TEIN_*`/`ELEVENLABS_*`/`
 ```
 NEXT_PUBLIC_API_URL=http://localhost:4000
 ```
+v12: không thêm biến. Phiên là cookie httpOnly do api đặt cho origin của api → web và api phải **cùng site** (localhost:3000 ↔ localhost:4000, hoặc `app.x.com` ↔ `api.x.com`); khác domain gốc thì cần `SameSite=None; Secure` (chưa hỗ trợ).
 
 ### admin
 ```
 NEXT_PUBLIC_API_URL=http://localhost:4000   # build-time, như web; không có secret
 ```
+v12: ai được vào admin do `ADMIN_EMAILS` ở `env/api.env` quyết định; admin không giữ secret nào.
 
 ### CORS (api)
-- Allow-list = `WEB_ORIGIN` + `ADMIN_ORIGIN` (nếu có; bỏ `/` cuối, bỏ trùng). Methods `GET,POST,PUT,PATCH,DELETE,OPTIONS`.
-- Admin M1 chưa có auth (`05-rest-api-admin.md`): browser gọi api cross-origin **không** gửi cookie/credentials → không cần `credentials`/`Allow-Credentials`. Khi M3+ thêm auth (header token) thì preflight đã cho phép header `content-type`; thêm header mới → cập nhật `allowedHeaders`.
+- Allow-list = `WEB_ORIGIN` + `ADMIN_ORIGIN` + `FRONTEND_URL` + `ADMIN_FRONTEND_URL` (nếu có; lấy origin, bỏ `/` cuối, bỏ trùng). Methods `GET,POST,PUT,PATCH,DELETE,OPTIONS`.
+- **v12:** `credentials: true` (cookie phiên đi cùng request) với **origin cụ thể**, không bao giờ `*`. Cùng danh sách này là danh sách cho kiểm `Origin` chống CSRF trên POST/PUT/PATCH/DELETE `/api/*`. Header mới phải được thêm vào `allowedHeaders` nếu cần.
 - Compose gán `ADMIN_ORIGIN=${ADMIN_ORIGIN:-http://localhost:${ADMIN_HOST_PORT:-3001}}` cho container api (đè `api.env`).
 
 ## Services & port (`docker/docker-compose.yml`)

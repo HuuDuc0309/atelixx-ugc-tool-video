@@ -38,6 +38,8 @@ export function createInternalRoutes(ctx: ApiContext): FastifyPluginAsync {
     repos: ctx.repos,
     workspace: ctx.workspace,
     listVideoModels,
+    // T-934: per-customer script memory (SCRIPT_MEMORY_SIZE=0 turns it off).
+    scriptMemory: { size: ctx.config.SCRIPT_MEMORY_SIZE, ttlDays: ctx.config.SCRIPT_MEMORY_TTL_DAYS },
     emit: (input) => emitEvent({ repos: ctx.repos, redis: ctx.redis }, input) as Promise<RunEvent>,
     // T-911: debug timeline channel, admin-only subscribers.
     publish: (channel, payload) => publish(ctx.redis, channel, payload),

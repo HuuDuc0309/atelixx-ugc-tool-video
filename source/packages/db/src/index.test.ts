@@ -584,6 +584,44 @@ describe.skipIf(!client)('@ugc/db with MongoDB', () => {
     });
   });
 
+  describe('script usages (T-934)', () => {
+    const meta = { template: 'A', chain: ['open_rush', 'sell_show'], claims: ['d3_k2'], lineIds: ['1a2b3c4d'], seed: 7 };
+    const rec = (userId: string, slug: string, ageMs: number, over: { runId?: string } = {}) =>
+      repos.scriptUsages.record({
+        userId,
+        templateSlug: slug,
+        runId: over.runId ?? randomUUID(),
+        meta,
+        createdAt: new Date(Date.now() - ageMs),
+      });
+
+    it('indexes: unique runId, (userId, templateSlug, createdAt desc) and a fixed 90-day TTL', async () => {
+      await ensureIndexes(db);
+      const idx = await db.collection('script_usages').indexes();
+      expect(idx.find((i) => i.key.runId === 1)?.unique).toBe(true);
+      expect(idx.find((i) => i.key.userId === 1 && i.key.templateSlug === 1 && i.key.createdAt === -1)).toBeTruthy();
+      expect(idx.find((i) => i.key.createdAt === 1)?.expireAfterSeconds).toBe(90 * 86_400);
+    });
+
+    it('record is idempotent per run; recent filters by key, window and limit, newest first', async () => {
+      const user = randomUUID();
+      const run = randomUUID();
+      expect(await rec(user, 'tpl-x', 3000, { runId: run })).toEqual({ created: true });
+      expect(await rec(user, 'tpl-x', 3000, { runId: run })).toEqual({ created: false });
+      await rec(user, 'tpl-x', 2000);
+      await rec(user, 'tpl-x', 1000);
+      await rec(user, 'tpl-x', 9 * 86_400_000); // outside the window below
+      await rec(user, 'tpl-y', 500); // other template
+      await rec(randomUUID(), 'tpl-x', 500); // other customer
+      const since = new Date(Date.now() - 7 * 86_400_000);
+      const all = await repos.scriptUsages.recent(user, 'tpl-x', { limit: 5, since });
+      expect(all).toHaveLength(3);
+      expect(all[0]!.createdAt.getTime()).toBeGreaterThan(all[2]!.createdAt.getTime());
+      expect(all[0]!.meta).toEqual(meta);
+      expect(await repos.scriptUsages.recent(user, 'tpl-x', { limit: 2, since })).toHaveLength(2);
+    });
+  });
+
   describe('voice clips + generation voice fields (T-922)', () => {
     const clipInput = (runId: string, over: Partial<InsertVoiceClipInput> = {}): InsertVoiceClipInput => ({
       projectId: randomUUID(),

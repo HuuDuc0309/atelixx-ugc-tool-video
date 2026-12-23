@@ -16,6 +16,7 @@ describe('errors', () => {
     expect(ERROR_HTTP_STATUS).toEqual({
       INVALID_PARAMS: 400,
       UNAUTHORIZED: 401,
+      FORBIDDEN: 403,
       NOT_FOUND: 404,
       PROJECT_LOCKED: 409,
       RUN_NOT_ACTIVE: 409,

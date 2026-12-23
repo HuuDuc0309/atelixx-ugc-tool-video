@@ -88,7 +88,7 @@ afterEach(async () => {
 
 async function start(repos: FakeRepos, redis: unknown): Promise<string> {
   const ctx = {
-    config: { WEB_ORIGIN: 'http://localhost:3000', SERVICE_TOKEN: 't', SSE_HEARTBEAT_MS: 15_000 },
+    config: { WEB_ORIGIN: 'http://localhost:3000', SERVICE_TOKEN: 't', SSE_HEARTBEAT_MS: 15_000, AUTH_REQUIRED: false },
     logger: { info() {}, warn() {}, error() {}, debug() {}, fatal() {}, child() {} },
     db: { command: async () => ({ ok: 1 }) },
     redis,

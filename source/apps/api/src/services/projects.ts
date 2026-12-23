@@ -44,6 +44,7 @@ import {
 import { newId, type Repositories } from '@ugc/db';
 import type { VideoModelListItem } from '@ugc/providers';
 import { keys, type EmitInput, type Storage } from '@ugc/shared';
+import type { ProjectOwner } from '../auth/types.js';
 import type { Workspace } from '../workspace/index.js';
 
 /** Multipart parts as read by the route: raw `inputValues` JSON string + uploaded files. */
@@ -59,6 +60,15 @@ export type SubmissionInput = {
 };
 
 export type ProjectMedia = { key: string; mime: string; size: number };
+
+/**
+ * T-933: customer data belongs to the signed-in user. `owner = null` means "no restriction" (AUTH_REQUIRED=false,
+ * or the admin debug path that builds projects itself). Someone else's project — and a legacy project with no
+ * owner — answers 404, never 403, so its existence is not revealed.
+ */
+function assertOwner(project: Pick<Project, 'userId'>, owner: ProjectOwner): void {
+  if (owner !== null && project.userId !== owner.userId) throw new AppError('NOT_FOUND');
+}
 
 export type ProjectsServiceDeps = {
   repos: Repositories;
@@ -81,7 +91,7 @@ export type ProjectsService = {
   getTemplateCover(slug: string): Promise<{ path: string; mime: string; size: number }>;
   /** T-910: preview video file of a template (404 when it has none). */
   getTemplatePreview(slug: string): Promise<{ path: string; mime: string; size: number }>;
-  createProject(body: unknown): Promise<CreateProjectRes>;
+  createProject(body: unknown, owner?: ProjectOwner): Promise<CreateProjectRes>;
   /**
    * T-911: create + submit an admin debug project. Same submit path as the customer, with
    * `debug: true`. T-913: `uploads` (multipart `images[<slot>]`) are the reference images;
@@ -91,12 +101,14 @@ export type ProjectsService = {
     body: unknown,
     uploads?: SubmissionImageInput[],
   ): Promise<{ projectId: string; runId: string }>;
-  listProjects(query: unknown): Promise<ListProjectsRes>;
-  getProject(id: string): Promise<GetProjectRes>;
-  submitProject(id: string, submission: SubmissionInput): Promise<SubmitProjectRes>;
-  getVideo(projectId: string): Promise<ProjectMedia>;
-  getImage(projectId: string, imageId: string): Promise<ProjectMedia>;
-  getCredit(): Promise<GetCreditRes>;
+  listProjects(query: unknown, owner?: ProjectOwner): Promise<ListProjectsRes>;
+  getProject(id: string, owner?: ProjectOwner): Promise<GetProjectRes>;
+  submitProject(id: string, submission: SubmissionInput, owner?: ProjectOwner): Promise<SubmitProjectRes>;
+  getVideo(projectId: string, owner?: ProjectOwner): Promise<ProjectMedia>;
+  getImage(projectId: string, imageId: string, owner?: ProjectOwner): Promise<ProjectMedia>;
+  getCredit(owner?: ProjectOwner): Promise<GetCreditRes>;
+  /** T-933: throws 404 unless `owner` owns the project (used by the SSE route). */
+  assertProjectOwner(projectId: string, owner: ProjectOwner): Promise<void>;
 };
 
 const IMAGE_EXT_MIME: Readonly<Record<string, string>> = {
@@ -274,7 +286,7 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
     return template;
   }
 
-  async function createProject(body: unknown): Promise<CreateProjectRes> {
+  async function createProject(body: unknown, owner: ProjectOwner = null): Promise<CreateProjectRes> {
     // Public route: only `templateSlug` is read — a body `debug` field is ignored by design.
     const { templateSlug } = CreateProjectReqSchema.parse(body ?? {});
     const template = await getEnabledTemplate(templateSlug);
@@ -282,6 +294,8 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
       title: projectTitle(template.name),
       templateSlug: template.slug,
       templateVersion: await workspace.getTemplateVersion(template.slug),
+      // T-933: the project belongs to the signed-in user and is paid from that user's wallet.
+      ...(owner ? { userId: owner.userId, creditAccountId: owner.creditAccountId } : {}),
     });
     return { project: toProjectDto(project) };
   }
@@ -366,13 +380,15 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
     return { projectId: project._id, runId };
   }
 
-  async function listProjects(query: unknown): Promise<ListProjectsRes> {
+  async function listProjects(query: unknown, owner: ProjectOwner = null): Promise<ListProjectsRes> {
     const { limit, cursor } = ListProjectsQuerySchema.parse(query ?? {});
     const page = await repos.projects.list({
       limit,
       cursor: cursor === undefined ? null : parseCursor(cursor),
       // T-911: the customer history never contains admin debug projects.
       debug: false,
+      // T-933: only this user's projects (legacy projects without an owner never match).
+      ...(owner ? { userId: owner.userId } : {}),
     });
     // Thumbnail = template cover, only once the video exists (same rule as the mock client).
     const covers = new Map<string, string | null>();
@@ -397,8 +413,9 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
     return { projects, nextCursor: page.nextCursor ? iso(page.nextCursor) : null };
   }
 
-  async function getProject(id: string): Promise<GetProjectRes> {
+  async function getProject(id: string, owner: ProjectOwner = null): Promise<GetProjectRes> {
     const project = await repos.projects.getOrThrow(id);
+    assertOwner(project, owner);
     // T-911: a debug project is invisible to the customer API (its id is admin-only).
     if (project.debug) throw new AppError('NOT_FOUND');
     // A deleted template (T-916) must not hide the customer's old video: fall back to stored data.
@@ -496,8 +513,13 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
     }
   }
 
-  async function submitProject(id: string, submission: SubmissionInput): Promise<SubmitProjectRes> {
+  async function submitProject(
+    id: string,
+    submission: SubmissionInput,
+    owner: ProjectOwner = null,
+  ): Promise<SubmitProjectRes> {
     const project = await repos.projects.getOrThrow(id);
+    assertOwner(project, owner);
     // Cheap early answer; `lock()` below is the atomic guard that actually decides.
     if (project.status !== 'draft') throw new AppError('PROJECT_LOCKED');
     // T-911: a stub generation is a debug-only shortcut — never let a customer project use it.
@@ -590,8 +612,9 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
     return { runId };
   }
 
-  async function getVideo(projectId: string): Promise<ProjectMedia> {
+  async function getVideo(projectId: string, owner: ProjectOwner = null): Promise<ProjectMedia> {
     const project = await repos.projects.getOrThrow(projectId);
+    assertOwner(project, owner);
     if (project.debug) throw new AppError('NOT_FOUND');
     const generation = await repos.generations.latestForProject(project._id);
     if (!generation || generation.status !== 'succeeded' || !generation.output) {
@@ -601,17 +624,24 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
     return { key: generation.output.key, mime: generation.output.mime, size: stat.size };
   }
 
-  async function getImage(projectId: string, imageId: string): Promise<ProjectMedia> {
+  async function getImage(projectId: string, imageId: string, owner: ProjectOwner = null): Promise<ProjectMedia> {
     const project = await repos.projects.getOrThrow(projectId);
+    assertOwner(project, owner);
     if (project.debug) throw new AppError('NOT_FOUND');
     const image = project.referenceImages.find((img) => img.id === imageId);
     if (!image) throw new AppError('NOT_FOUND', 'Không tìm thấy ảnh.');
     return { key: image.key, mime: image.mime, size: image.size };
   }
 
-  async function getCredit(): Promise<GetCreditRes> {
-    const balance = await repos.credit.getBalance(DEFAULT_CREDIT_ACCOUNT_ID);
-    return GetCreditResSchema.parse({ accountId: DEFAULT_CREDIT_ACCOUNT_ID, balance });
+  async function getCredit(owner: ProjectOwner = null): Promise<GetCreditRes> {
+    // T-933: each person sees their own wallet; the shared 'default' one only without login.
+    const accountId = owner?.creditAccountId ?? DEFAULT_CREDIT_ACCOUNT_ID;
+    const balance = await repos.credit.getBalance(accountId);
+    return GetCreditResSchema.parse({ accountId, balance });
+  }
+
+  async function assertProjectOwner(projectId: string, owner: ProjectOwner): Promise<void> {
+    assertOwner(await repos.projects.getOrThrow(projectId), owner);
   }
 
   return {
@@ -626,5 +656,6 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
     getVideo,
     getImage,
     getCredit,
+    assertProjectOwner,
   };
 }

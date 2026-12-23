@@ -14,15 +14,15 @@ export type ChipProps = {
 
 const tones: Record<ChipTone, string> = {
   neutral: 'bg-surface-2 text-muted border-border',
-  primary: 'bg-primary-soft text-primary border-primary/40',
+  primary: 'bg-primary-soft text-primary-ink border-primary/40',
   success: 'bg-success/15 text-success border-success/30',
   danger: 'bg-danger/15 text-danger border-danger/30',
 };
 
 export function Chip({ tone = 'neutral', selected = false, icon, children, className, onClick, disabled, ...rest }: ChipProps) {
   const classes = cn(
-    'inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-small font-medium',
-    selected ? 'bg-primary-soft text-primary border-primary/50' : tones[tone],
+    'inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-small font-medium',
+    selected ? 'bg-primary-soft text-primary-ink border-primary/50' : tones[tone],
     onClick && 'transition hover:border-primary/50 hover:text-text',
     disabled && 'opacity-60',
     className,

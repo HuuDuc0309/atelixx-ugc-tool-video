@@ -16,6 +16,8 @@ export type CreateProjectInput = {
   templateSlug: string;
   templateVersion?: string | null;
   creditAccountId?: string;
+  /** T-933: owner (`users._id`). Omitted = legacy / auth-disabled project. */
+  userId?: string | null;
   /** T-911: admin debug project (hidden from the customer history). Default false. */
   debug?: boolean;
   /** T-911: stub video for this debug project (set on submit). Default false. */
@@ -35,6 +37,8 @@ export type ListProjectsOptions = {
   cursor?: Date | null;
   /** `false` = customer history only (T-911); omitted = every project. */
   debug?: boolean;
+  /** T-933: only this user's projects (legacy projects without an owner never match). Omitted = every owner. */
+  userId?: string;
 };
 
 const SetInputSchema = ProjectSchema.pick({ inputValues: true, note: true, templateVersion: true });
@@ -55,6 +59,7 @@ export function createProjectsRepo(c: DbCollections) {
         note: '',
         referenceImages: [],
         creditAccountId: input.creditAccountId ?? DEFAULT_CREDIT_ACCOUNT_ID,
+        userId: input.userId ?? null,
         activeRunId: null,
         debug: input.debug ?? false,
         stub: input.stub ?? false,
@@ -89,6 +94,7 @@ export function createProjectsRepo(c: DbCollections) {
       if (opts.cursor) filter.createdAt = { $lt: opts.cursor };
       // Backward compatible: documents written before T-911 have no `debug` field, so
       // `debug: false` must match "not debug" ($ne) rather than an exact false value.
+      if (opts.userId !== undefined) filter.userId = opts.userId;
       if (opts.debug === false) filter.debug = { $ne: true };
       else if (opts.debug === true) filter.debug = true;
       const docs = await col

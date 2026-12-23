@@ -137,7 +137,10 @@ describe('admin request schemas', () => {
       AdjustCreditReqSchema.safeParse({ accountId: 'default', amount: -500, note: 'test' }).success,
     ).toBe(true);
     expect(
-      AdjustCreditReqSchema.safeParse({ accountId: 'other', amount: 1, note: '' }).success,
+      AdjustCreditReqSchema.safeParse({ accountId: 'user:u1', amount: 1, note: '' }).success,
+    ).toBe(true);
+    expect(
+      AdjustCreditReqSchema.safeParse({ accountId: '', amount: 1, note: '' }).success,
     ).toBe(false);
     expect(
       AdjustCreditReqSchema.safeParse({ accountId: 'default', amount: 0, note: '' }).success,
@@ -219,6 +222,20 @@ describe('internal request schemas', () => {
     expect(HandoffRunReqSchema.safeParse({}).success).toBe(true);
     expect(HandoffRunReqSchema.safeParse({ generationId: UUID_A }).success).toBe(true);
     expect(HandoffRunReqSchema.safeParse({ generationId: 'nope' }).success).toBe(false);
+  });
+
+  it('HandoffRunReq.scriptMeta (T-934): ids only; a bad value is dropped instead of failing the hand-off', () => {
+    const meta = { template: 'A', chain: ['open_rush'], claims: ['d3_k2'], lineIds: ['1a2b3c4d'], seed: 7 };
+    expect(HandoffRunReqSchema.parse({ generationId: UUID_A, scriptMeta: meta }).scriptMeta).toEqual(meta);
+    // defaults fill a sparse object
+    expect(HandoffRunReqSchema.parse({ scriptMeta: { chain: ['x'] } }).scriptMeta).toEqual({
+      template: '', chain: ['x'], claims: [], lineIds: [], seed: null,
+    });
+    for (const bad of [{ chain: ['Chị ơi lấy giúp em một lốc nhé'] }, { chain: 'x' }, 'garbage', 42, { seed: 1.5 }, { chain: Array(41).fill('a') }]) {
+      const parsed = HandoffRunReqSchema.safeParse({ generationId: UUID_A, scriptMeta: bad });
+      expect(parsed.success).toBe(true);
+      expect(parsed.success && parsed.data.scriptMeta).toBeUndefined();
+    }
   });
 
   it('InternalEventReq only allows status / assistant.message', () => {

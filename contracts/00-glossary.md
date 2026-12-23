@@ -64,6 +64,8 @@ export const GenerationWarningCode = ['VOICE_FAILED', 'COMPOSE_FAILED'] as const
 | `QUEUE_VIDEO_COMPOSE`, `QUEUE_VIDEO_COMPOSE_RESULT` | `video.compose`, `video.compose.result` | v10: api ↔ video-service |
 | `VIDEO_COMPOSE_MIX_DEFAULTS`, `FIT_AUDIO_DEFAULTS` | 1 / 0.3 / 1 ; -35 dB, 0.15 s, 0.12 s, ×1.1 | v10: gain trộn + tham số `fitAudio` |
 | `VOICE_WAIT_AFTER_VIDEO_MS`, `COMPOSE_STALE_MS` | 120000, 600000 | v10: mặc định gợi ý cho join / watchdog compose |
+| `SESSION_COOKIE_NAME`, `OAUTH_COOKIE_NAME`, `OAUTH_COOKIE_TTL_SEC` | `ugc_sid` / `ugc_admin_sid`, `ugc_oauth`, 600 | v12: cookie đăng nhập (web / admin tách tên) và cookie trạng thái OAuth |
+| `DEFAULT_SESSION_TTL_DAYS`, `DEFAULT_NEW_USER_CREDIT` | 14, 5000 | v12: mặc định env `SESSION_TTL_DAYS`, `NEW_USER_CREDIT` |
 | `SSE_HEARTBEAT_MS` | 15000 | |
 | `AGENT_MAX_TURNS` | 20 | |
 
@@ -72,7 +74,8 @@ export const GenerationWarningCode = ['VOICE_FAILED', 'COMPOSE_FAILED'] as const
 ```ts
 export const ErrorCode = [
   'INVALID_PARAMS',        // 400 – body/params sai schema
-  'UNAUTHORIZED',          // 401 – thiếu/sai X-Service-Token
+  'UNAUTHORIZED',          // 401 – thiếu/sai X-Service-Token; chưa đăng nhập / phiên hết hạn (v12)
+  'FORBIDDEN',             // 403 – đã đăng nhập nhưng không có quyền (không phải admin, Origin lạ) (v12)
   'NOT_FOUND',             // 404
   'PROJECT_LOCKED',        // 409 – project không ở draft (đã chạy/đã xong)
   'RUN_NOT_ACTIVE',        // 409 – run không ở trạng thái running

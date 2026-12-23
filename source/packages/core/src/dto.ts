@@ -6,7 +6,6 @@ import { InputValuesSchema, IdSchema } from './common.js';
 import {
   ALLOWED_IMAGE_MIME,
   DEBUG_FIELD_MAX_CHARS,
-  DEFAULT_CREDIT_ACCOUNT_ID,
   MAX_IMAGE_BYTES,
   MAX_NOTE_CHARS,
   MAX_PROMPT_CHARS,
@@ -33,7 +32,7 @@ import {
   StatusPayloadSchema,
 } from './events.js';
 import { ComposeErrorSchema, FitAppliedSchema } from './jobs.js';
-import { GenerationWarningSchema } from './models.js';
+import { GenerationWarningSchema, ScriptMetaSchema } from './models.js';
 import { EffectiveVideoLimitsSchema, ProviderCostSchema, VideoModelInfoSchema } from './provider.js';
 import {
   AgentConfigSchema,
@@ -273,7 +272,8 @@ export function validateSubmission(
 
 // GET /api/credit
 export const GetCreditResSchema = z.object({
-  accountId: z.literal(DEFAULT_CREDIT_ACCOUNT_ID),
+  /** T-933: the signed-in person's own wallet (`user:<id>`); `default` only when AUTH_REQUIRED=false. */
+  accountId: z.string().min(1),
   balance: z.number(),
 });
 export type GetCreditRes = z.infer<typeof GetCreditResSchema>;
@@ -644,7 +644,8 @@ export type DebugRunStatusDto = z.infer<typeof DebugRunStatusDtoSchema>;
 
 // POST /api/admin/credit/adjust
 export const AdjustCreditReqSchema = z.object({
-  accountId: z.literal(DEFAULT_CREDIT_ACCOUNT_ID),
+  /** `default` (the legacy shared wallet) or a user wallet `user:<id>` (T-933). */
+  accountId: z.string().min(1),
   /** Positive → ledger `refund`; negative → ledger `deduct`. */
   amount: z
     .number()
@@ -712,6 +713,12 @@ export const ProjectContextDtoSchema = z.object({
     })
     .nullable()
     .default(null),
+  /**
+   * T-934: what this customer's latest videos of this template used (newest first), already cut to the api's
+   * `SCRIPT_MEMORY_SIZE` / `SCRIPT_MEMORY_TTL_DAYS`. `[]` = memory off, no signed-in owner, debug / stub project,
+   * or nothing remembered. Ids only; the agent writes it to `recent.json` for `compose.py --recent`.
+   */
+  recentScripts: z.array(ScriptMetaSchema).default([]),
   /** Resolved: template.agent.model → agentConfig.defaultModel → env AGENT_MODEL. */
   agentModel: z.string(),
   agentConfig: AgentConfigSchema,
@@ -739,6 +746,12 @@ export type FinishRunReq = z.infer<typeof FinishRunReqSchema>;
 export const HandoffRunReqSchema = z.object({
   /** The accepted media job (= generationId); informational (logged), not validated against the run. */
   generationId: IdSchema.optional(),
+  /**
+   * T-934: what the last `compose.py` run of the session used (captured by agent-service from the script's stdout,
+   * not from the model). The api remembers it for the project's owner when the run has an accepted, non-stub
+   * generation. Optional; an invalid value is dropped (`catch`) so it can never fail the hand-off.
+   */
+  scriptMeta: ScriptMetaSchema.optional().catch(undefined),
 });
 export type HandoffRunReq = z.infer<typeof HandoffRunReqSchema>;
 

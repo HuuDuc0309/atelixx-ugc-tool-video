@@ -6,7 +6,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
-import { Film } from 'lucide-react';
+import { Film, Play } from 'lucide-react';
 import type { PublicTemplateDto } from '@ugc/core';
 import { cn } from '@/lib/cn';
 import { mediaUrl } from '@/lib/api';
@@ -39,11 +39,14 @@ export function TemplateCard({
   disabled = false,
   className,
 }: TemplateCardProps) {
-  const cover = mediaUrl(template.coverUrl);
+  const coverUrl = mediaUrl(template.coverUrl);
   const preview = mediaUrl(template.previewUrl);
   const clock = preview ? formatClock(template.previewDurationSec) : null;
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [coverLoaded, setCoverLoaded] = useState(false);
+  const [coverFailed, setCoverFailed] = useState(false);
+  const cover = coverFailed ? null : coverUrl;
   const showVideo = playing && !!preview && !failed;
   // T-915: no cover → first frame of the preview as the poster (`#t=0.1` makes browsers paint it).
   const frameSrc = !cover && preview && !failed ? `${preview}#t=0.1` : null;
@@ -58,6 +61,10 @@ export function TemplateCard({
   useEffect(() => {
     setFailed(false);
   }, [preview]);
+  useEffect(() => {
+    setCoverLoaded(false);
+    setCoverFailed(false);
+  }, [coverUrl]);
 
   // Autoplay policy: force `muted` BEFORE play(); a rejected play() just leaves the poster.
   useEffect(() => {
@@ -79,19 +86,29 @@ export function TemplateCard({
       onPointerEnter={(event) => isMouse(event) && onHoverStart?.()}
       onPointerLeave={(event) => isMouse(event) && onHoverEnd?.()}
       className={cn(
-        'group block w-full rounded-card text-left outline-none transition focus-visible:ring-2 focus-visible:ring-primary',
+        'group block w-full rounded-card text-left outline-none transition focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-4 focus-visible:ring-offset-bg active:scale-[0.98]',
         disabled && 'pointer-events-none opacity-60',
         className,
       )}
     >
-      <div className="relative aspect-[9/16] overflow-hidden rounded-card bg-surface-2">
+      <div className="relative aspect-[9/16] overflow-hidden rounded-card border border-border bg-surface-2 shadow-card transition duration-200 group-hover:-translate-y-0.5 group-hover:border-primary/50">
         {cover ? (
           <img
             src={cover}
             alt=""
-            className="size-full object-cover"
+            className={cn(
+              'size-full object-cover transition-[opacity,transform] duration-300 group-hover:scale-[1.03]',
+              coverLoaded ? 'opacity-100' : 'opacity-0',
+            )}
             draggable={false}
             loading="lazy"
+            decoding="async"
+            // A cached image can finish before React attaches onLoad: check `complete` on mount too.
+            ref={(el) => {
+              if (el?.complete && el.naturalWidth > 0) setCoverLoaded(true);
+            }}
+            onLoad={() => setCoverLoaded(true)}
+            onError={() => setCoverFailed(true)}
           />
         ) : frameSrc ? (
           <video
@@ -128,13 +145,18 @@ export function TemplateCard({
             )}
           />
         )}
+        {/* Bottom shade keeps the badge readable on any poster. */}
         {clock && (
-          <span className="absolute bottom-2 left-2 rounded-full bg-bg/80 px-2 py-0.5 text-small font-medium text-text backdrop-blur">
-            {clock}
-          </span>
+          <>
+            <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-bg/70 to-transparent" />
+            <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full bg-bg/80 py-0.5 pl-1.5 pr-2 text-small font-medium tabular-nums text-text backdrop-blur">
+              <Play className="size-3 fill-current" aria-hidden />
+              {clock}
+            </span>
+          </>
         )}
       </div>
-      <h3 className="mt-3 line-clamp-2 text-body font-semibold text-text">{template.name}</h3>
+      <h3 className="mt-2.5 line-clamp-2 text-pretty text-body font-semibold leading-snug text-text transition-colors group-hover:text-primary-ink">{template.name}</h3>
     </button>
   );
 }

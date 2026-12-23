@@ -92,7 +92,7 @@ export function TemplateCoverControl({ slug, cover, preview, disabled = false, b
     if (!preview) return;
     setBusy('load');
     try {
-      const res = await fetch(adminFileUrl(`${slug}/${preview}`), { cache: 'no-store' });
+      const res = await fetch(adminFileUrl(`${slug}/${preview}`), { cache: 'no-store', credentials: 'include' });
       if (!res.ok) throw new Error('download failed');
       setSource(URL.createObjectURL(await res.blob()));
     } catch {

@@ -1,5 +1,6 @@
 // SSE HTTP adapter (contracts/08): subscribe first, replay all pages, then stream live.
 import {
+  AppError,
   GetProjectResSchema,
   ListProjectsQuerySchema,
   RunEventSchema,
@@ -7,6 +8,7 @@ import {
 } from '@ugc/core';
 import { subscribeProjectEvents, toRunEvent } from '@ugc/shared';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import { createAuthGuards, ownerOf } from '../auth/index.js';
 import type { ApiContext } from '../server.js';
 import { startSseStream } from './stream.js';
 
@@ -34,7 +36,10 @@ export function parseReplayCursor(req: FastifyRequest): { after: number } {
 }
 
 export function createSseRoutes(ctx: ApiContext): FastifyPluginAsync {
+  const guards = createAuthGuards(ctx.auth, ctx.config.AUTH_REQUIRED !== false);
   return async (app) => {
+    // T-933: the stream is the customer's own (cookie sent with `EventSource({ withCredentials: true })`).
+    app.addHook('onRequest', guards.requireUser);
     const connections = new Set<() => Promise<void>>();
     // onClose runs after active HTTP responses finish; SSE must end in preClose instead.
     app.addHook('preClose', async () => {
@@ -44,7 +49,10 @@ export function createSseRoutes(ctx: ApiContext): FastifyPluginAsync {
     app.get('/projects/:id/events', async (req, reply) => {
       const { id: projectId } = ParamsSchema.parse(req.params);
       const { after } = parseReplayCursor(req);
-      await ctx.repos.projects.getOrThrow(projectId);
+      const project = await ctx.repos.projects.getOrThrow(projectId);
+      // Someone else's (or a legacy, ownerless) project answers 404, like the REST routes.
+      const owner = ownerOf(req.auth);
+      if (owner !== null && project.userId !== owner.userId) throw new AppError('NOT_FOUND');
       if (reply.raw.destroyed) return;
 
       reply.hijack();

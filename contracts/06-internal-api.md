@@ -24,6 +24,9 @@ type ProjectContextDto = {
   fixedReferences: { id: string /* 'fixed:<key>' */; key: string; label: string; role: string; mime: string }[];  // default []
   // v7: giới hạn của model video của template; null khi không tra được model
   videoLimits: { maxPromptChars: number /* effectivePromptMaxChars */; maxRefImages: number /* effectiveMaxRefImages */ } | null;
+  // v13 (T-934): nhớ ngắn hạn theo khách — các video gần nhất của CHÍNH khách này với template này (mới nhất trước), chỉ id/băm.
+  // [] khi: SCRIPT_MEMORY_SIZE=0, project không có userId (legacy / AUTH_REQUIRED=false), project debug/stub, chưa có gì, hoặc đọc lỗi.
+  recentScripts: ScriptMeta[];                           // default []; tối đa SCRIPT_MEMORY_SIZE, trong SCRIPT_MEMORY_TTL_DAYS ngày
   agentModel: string;                                    // đã resolve theo thứ tự ở 01-template.md
   agentConfig: AgentConfig;
 };
@@ -41,11 +44,11 @@ Skill không trả ở đây — agent SDK tự nạp từ `work_space/.claude/s
 - **v8 (T-920):** agent-service chỉ gọi khi **không có job nào được nhận** (agent lỗi / chưa gọi tool / `generate_video` bị từ chối) → `failed`. Khi đã có job được nhận, agent gọi `handoff` bên dưới; run do worker `media.video` chốt. Logic đóng run nằm trong hàm dùng chung `createRunFinalizer` (api): `runs.finish` có điều kiện `queued|running` → tin nhắn → `projects.setStatus(expectedStatus:'running')` → `run.completed|run.error` → `run.locked`; chỉ bên **thắng** chuyển trạng thái ghi/phát, bên thua trả 200 không làm gì (idempotent). Nguồn gọi hàm: endpoint này, worker `media.video`; watchdog giữ đường riêng (cùng chuyển trạng thái có điều kiện).
 
 ## `POST /internal/runs/:runId/handoff` (v8, T-920)
-- Body: `HandoffRunReq = { generationId?: string }` (uuid; chỉ để log, không kiểm tra thuộc run).
+- Body: `HandoffRunReq = { generationId?: string; scriptMeta?: ScriptMeta }` (`generationId` uuid; với run thì chỉ để log; **v13:** nếu có `scriptMeta` thì phải khớp generation của chính run).
 - Ý nghĩa: phiên agent đã kết thúc sau khi api nhận job video. api **không** đóng run, **không** đụng project/tin nhắn/event: chỉ ghi `runs.agentFinishedAt` (`runs.markAgentFinished`: điều kiện `status: 'running'` và chưa ghi). Run + project vẫn `running` tới khi worker `media.video` (hoặc watchdog) chốt.
 - 200 `{ ok: true }` · idempotent: gọi lại, hoặc worker đã chốt run trước (race) → vẫn 200, không ghi gì · 400 body sai · 404 run không tồn tại.
 - Agent-service gọi khi `jobCtx.generation.mediaJobId != null`, **kể cả** nếu phiên lỗi sau khi tool trả (tránh tự đánh `failed` một run mà video vẫn đang/sẽ thành công). Gọi handoff lỗi chỉ log (worker vẫn chốt run).
-
+- **v13 (T-934) `scriptMeta`:** `ScriptMeta = { template: string; chain: string[]; claims: string[]; lineIds: string[]; seed: number | null }` (chỉ id/băm, khớp regex `^[A-Za-z0-9_.:-]{1,64}$`, có trần độ dài mảng; lời thoại không bao giờ đi qua đây). Do agent-service bắt từ stdout của lần chạy `compose.py` cuối (tool `run_script`), **không** do model khai. api ghi `script_usages` **chỉ khi**: `SCRIPT_MEMORY_SIZE > 0`, run → project có `userId` (chủ project lấy từ DB, không từ body), project không `debug`/`stub`, run có generation **không stub** thuộc đúng project, và `generationId` (nếu gửi) trùng generation đó. Idempotent theo `runId` (gọi lại không ghi thêm). `scriptMeta` sai định dạng bị bỏ qua (zod `catch`), lỗi ghi Mongo chỉ log — **không bao giờ** làm handoff thất bại. Run đã đóng bởi worker trước (race) vẫn ghi được (run còn tồn tại).
 ## `POST /internal/events`
 - Body: `{ projectId; runId; type: 'status' | 'assistant.message'; payload }` → api ghi `run_events` (cấp seq) + publish Redis.
 - Agent **không** tự ghi Mongo cho events — luôn qua endpoint này (1 nguồn cấp seq).

@@ -338,6 +338,7 @@ describe('script tools (T-918)', () => {
       writeScratch: () => {
         throw new Error('boom');
       },
+      scriptMeta: () => null,
       dispose: () => {},
     } as ScriptSandbox;
     const tools = createAppTools({ client, jobCtx: makeJobCtx(), logger, sandbox: broken });

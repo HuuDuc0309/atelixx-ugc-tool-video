@@ -9,6 +9,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { ChevronLeft } from 'lucide-react';
 import type { GetProjectRes } from '@ugc/core';
+import { Button } from '@/components/ui/button';
 import { StatusView } from '@/components/ui/status-view';
 import { inputFromSnapshot } from '@/components/project/project-input';
 import { ProjectCompleted, ProjectFailed, ProjectRunning } from '@/components/project/project-status';
@@ -37,9 +38,7 @@ function ProjectScreen({ snapshot }: { snapshot: GetProjectRes }) {
         tone="error"
         title="Không mở được video này"
         detail={loadError}
-        actions={<button type="button" className="text-body font-semibold text-primary" onClick={reload}>
-          Thử lại
-        </button>}
+        actions={<Button onClick={reload}>Thử lại</Button>}
       />
     );
   }
@@ -88,12 +87,12 @@ export default function ProjectPage() {
   }, [projectId, attempt]);
 
   return (
-    <div className="mx-auto flex w-full max-w-narrow flex-col gap-5">
+    <div className="mx-auto flex w-full max-w-narrow flex-col gap-4 sm:gap-5">
       <Link
         href="/"
-        className="inline-flex min-h-11 items-center gap-1 text-body text-muted transition hover:text-text"
+        className="-ml-2 inline-flex min-h-11 items-center gap-1 self-start rounded-full pl-2 pr-4 text-body text-muted transition hover:bg-surface hover:text-text"
       >
-        <ChevronLeft className="size-4" aria-hidden />
+        <ChevronLeft className="size-5" aria-hidden />
         Chọn mẫu khác
       </Link>
 
@@ -102,15 +101,7 @@ export default function ProjectPage() {
           tone="error"
           title="Không mở được video này"
           detail={error}
-          actions={
-            <button
-              type="button"
-              className="text-body font-semibold text-primary"
-              onClick={() => setAttempt((n) => n + 1)}
-            >
-              Thử lại
-            </button>
-          }
+          actions={<Button onClick={() => setAttempt((n) => n + 1)}>Thử lại</Button>}
         />
       )}
 
@@ -118,7 +109,7 @@ export default function ProjectPage() {
 
       {snapshot && (
         <>
-          <h1 className="text-page-title font-extrabold text-text">{snapshot.template.name}</h1>
+          <h1 className="text-balance text-page-title font-extrabold text-text">{snapshot.template.name}</h1>
           <ProjectScreen snapshot={snapshot} />
         </>
       )}

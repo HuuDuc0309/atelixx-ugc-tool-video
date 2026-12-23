@@ -1,10 +1,11 @@
 // Admin routes (contracts/05-rest-api-admin.md). Registered with prefix `/api/admin`.
-// M1 has no real auth: `requireAdmin` is the no-op guard from contract 05, kept in one place
-// for future hardening. All filesystem logic lives in `services/workspace-admin.ts`.
+// T-933: every route needs an ADMIN session (cookie of the admin app, e-mail in ADMIN_EMAILS, re-checked on
+// each request) — see `auth/guards.ts`. All filesystem logic lives in `services/workspace-admin.ts`.
 import { AGENT_RUN_JOB_OPTIONS, type RunEvent } from '@ugc/core';
 import { listVideoModels } from '@ugc/providers';
 import { emitEvent, publish } from '@ugc/shared';
-import type { FastifyPluginAsync, preHandlerHookHandler } from 'fastify';
+import type { FastifyPluginAsync } from 'fastify';
+import { createAuthGuards } from '../../auth/index.js';
 import type { ApiContext } from '../../server.js';
 import { createAdminDebugService } from '../../services/admin-debug.js';
 import { createProjectsService } from '../../services/projects.js';
@@ -19,9 +20,6 @@ import { registerGenerationRoutes } from './generations.js';
 import { registerModelRoutes } from './models.js';
 import { registerTemplateRoutes } from './templates.js';
 import { registerVoiceAdminRoutes } from './voices.js';
-
-/** Contract 05: no-op in M1 (the admin UI sits behind the operator's network). */
-export const requireAdmin: preHandlerHookHandler = async () => {};
 
 export function createAdminRoutes(ctx: ApiContext): FastifyPluginAsync {
   const admin = createWorkspaceAdmin({
@@ -40,7 +38,7 @@ export function createAdminRoutes(ctx: ApiContext): FastifyPluginAsync {
   });
 
   // T-911: debug E2E reuses the public submit path and the internal run service, but only
-  // through the admin routes below (requireAdmin).
+  // through the admin routes below (guarded by `requireAdmin`).
   const projects = createProjectsService({
     repos: ctx.repos,
     storage: ctx.storage,
@@ -87,8 +85,11 @@ export function createAdminRoutes(ctx: ApiContext): FastifyPluginAsync {
     },
   });
 
+  const guards = createAuthGuards(ctx.auth, ctx.config.AUTH_REQUIRED !== false);
+
   return async (app) => {
-    app.addHook('preHandler', requireAdmin);
+    // onRequest: refuse before any body (multipart upload) is read.
+    app.addHook('onRequest', guards.requireAdmin);
     registerTemplateRoutes(app, admin);
     registerFileRoutes(app, admin);
     registerModelRoutes(app, admin);

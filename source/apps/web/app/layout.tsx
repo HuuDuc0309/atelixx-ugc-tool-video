@@ -2,7 +2,8 @@
 import type { Metadata, Viewport } from 'next';
 import { Be_Vietnam_Pro } from 'next/font/google';
 import type { ReactNode } from 'react';
-import { AppRail } from '@/components/layout/app-rail';
+import { AuthProvider } from '@/components/auth/auth-provider';
+import { AppShell } from '@/components/layout/app-shell';
 import { ToastProvider } from '@/components/ui/toast';
 import './globals.css';
 
@@ -22,6 +23,9 @@ export const viewport: Viewport = {
   themeColor: '#0f1015',
   width: 'device-width',
   initialScale: 1,
+  // Lets the page reach under the notch / home indicator; the shell pads itself with env(safe-area-inset-*).
+  viewportFit: 'cover',
+  colorScheme: 'dark',
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
@@ -29,10 +33,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="vi" className={beVietnamPro.variable}>
       <body className="min-h-dvh bg-bg text-text antialiased">
         <ToastProvider>
-          <AppRail />
-          <main className="min-h-dvh pb-24 pl-0 md:pb-10 md:pl-20">
-            <div className="mx-auto w-full max-w-app px-4 pt-6 md:px-8 md:pt-8">{children}</div>
-          </main>
+          <AuthProvider>
+            <AppShell>{children}</AppShell>
+          </AuthProvider>
         </ToastProvider>
       </body>
     </html>

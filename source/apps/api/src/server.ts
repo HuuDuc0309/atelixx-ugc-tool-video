@@ -27,6 +27,7 @@ import type { Queue } from 'bullmq';
 /** api does not depend on the mongodb package directly — borrow the handle type from @ugc/db. */
 type Db = ReturnType<typeof getDb>;
 import type { ApiConfig } from './config.js';
+import { buildAuthService, createOriginGuard, originOf, registerAuthRoutes, type AuthService } from './auth/index.js';
 import { createAdminRoutes } from './routes/admin/index.js';
 import { createInternalRoutes } from './routes/internal/index.js';
 import { createPublicRoutes } from './routes/public/index.js';
@@ -56,6 +57,8 @@ export type ApiContext = {
   };
   /** T-927: voice + video join (built in bootstrap); absent = templates with a voice are not joined. */
   compose?: ComposeService;
+  /** T-933: Google sign-in + sessions (built in bootstrap; `createServer` builds one when absent). */
+  auth?: AuthService;
 };
 
 /** Route plugins receive the context and return the registration callback Fastify expects. */
@@ -132,9 +135,15 @@ function fastifyStatusCode(err: unknown): number | null {
  * CORS allow-list: the customer web origin plus the optional admin origin (T-909).
  * Trailing slashes are stripped and duplicates removed; a lone WEB_ORIGIN keeps the old behaviour.
  */
-export function allowedOrigins(config: { WEB_ORIGIN: string; ADMIN_ORIGIN?: string | undefined }): string[] {
-  const norm = (o: string): string => o.trim().replace(/\/+$/, '');
-  const list = [config.WEB_ORIGIN, config.ADMIN_ORIGIN]
+export function allowedOrigins(config: {
+  WEB_ORIGIN: string;
+  ADMIN_ORIGIN?: string | undefined;
+  /** T-933: front-end URLs of the login redirects (origins are taken from them). */
+  FRONTEND_URL?: string | undefined;
+  ADMIN_FRONTEND_URL?: string | undefined;
+}): string[] {
+  const norm = (o: string): string => originOf(o.trim()) ?? o.trim().replace(/\/+$/, '');
+  const list = [config.WEB_ORIGIN, config.ADMIN_ORIGIN, config.FRONTEND_URL, config.ADMIN_FRONTEND_URL]
     .filter((o): o is string => typeof o === 'string' && o.trim() !== '')
     .map(norm);
   return [...new Set(list)];
@@ -144,7 +153,9 @@ function requestLogFields(req: FastifyRequest): Record<string, unknown> {
   return { reqId: req.id, method: req.method, url: req.url };
 }
 
-export function createServer(ctx: ApiContext): FastifyInstance {
+export function createServer(baseCtx: ApiContext): FastifyInstance {
+  // T-933: every route plugin reads the same auth service from the context.
+  const ctx: ApiContext = baseCtx.auth ? baseCtx : { ...baseCtx, auth: buildAuthService(baseCtx) };
   const app: FastifyInstance = Fastify({
     // Logging goes through ctx.logger (pino from @ugc/shared) — api does not depend on pino.
     logger: false,
@@ -153,8 +164,11 @@ export function createServer(ctx: ApiContext): FastifyInstance {
     trustProxy: false,
   });
 
+  const origins = allowedOrigins(ctx.config);
   app.register(cors, {
-    origin: allowedOrigins(ctx.config),
+    // Explicit origins only (never '*'): the session cookie is sent with credentials.
+    origin: origins,
+    credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     // T-928: the admin voice preview names the model that really spoke in this header.
     exposedHeaders: ['x-voice-model'],
@@ -168,6 +182,9 @@ export function createServer(ctx: ApiContext): FastifyInstance {
       fields: 20,
     },
   });
+
+  // T-933: CSRF — unsafe requests to /api/* must come from one of the front-ends.
+  app.addHook('onRequest', createOriginGuard(origins));
 
   app.get('/health', async (_req, reply) => {
     const report = await checkHealth(ctx);
@@ -205,6 +222,7 @@ export function createServer(ctx: ApiContext): FastifyInstance {
   });
 
   // Prefixes per contracts: public/sse under /api, admin under /api/admin, internal under /internal.
+  app.register(async (scope) => registerAuthRoutes(scope, ctx, ctx.auth!), { prefix: '/api' });
   app.register(createPublicRoutes(ctx), { prefix: '/api' });
   app.register(createSseRoutes(ctx), { prefix: '/api' });
   app.register(createAdminRoutes(ctx), { prefix: '/api/admin' });

@@ -3,7 +3,8 @@
 import type { Metadata, Viewport } from 'next';
 import { Be_Vietnam_Pro } from 'next/font/google';
 import type { ReactNode } from 'react';
-import { AdminNav } from '@/components/admin/admin-nav';
+import { AdminShell } from '@/components/admin/admin-shell';
+import { AuthProvider } from '@/components/auth/auth-provider';
 import { ToastProvider } from '@/components/ui/toast';
 import './globals.css';
 
@@ -31,13 +32,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="vi" className={beVietnamPro.variable}>
       <body className="min-h-dvh bg-bg text-text antialiased">
         <ToastProvider>
-          <main className="mx-auto w-full max-w-app space-y-6 px-4 pb-16 pt-6">
-            <header className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-small font-semibold uppercase tracking-wide text-muted">Quản trị</p>
-              <AdminNav />
-            </header>
-            {children}
-          </main>
+          <AuthProvider>
+            <AdminShell>{children}</AdminShell>
+          </AuthProvider>
         </ToastProvider>
       </body>
     </html>

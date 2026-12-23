@@ -13,6 +13,7 @@ import {
   submitImageFieldName,
 } from '@ugc/core';
 import { ApiError, NETWORK_ERROR_MESSAGE, apiErrorFromResponse } from './api-error';
+import { UNAUTHORIZED_EVENT } from './auth';
 import type { ApiClient, ListProjectsParams } from './api-types';
 import { API_URL, USE_MOCK } from './env';
 import { createMockApi } from './mock/mock-api';
@@ -72,7 +73,8 @@ export function createHttpApi(baseUrl: string = API_URL, fetchImpl?: FetchLike):
     schema: ResponseSchema<T>,
     body?: unknown,
   ): Promise<T> {
-    const init: RequestInit = { method, headers: { Accept: 'application/json' } };
+    // T-933: the session is an httpOnly cookie of the api origin → always send it.
+    const init: RequestInit = { method, headers: { Accept: 'application/json' }, credentials: 'include' };
     if (body instanceof FormData) {
       init.body = body;
     } else if (body !== undefined) {
@@ -97,6 +99,7 @@ export function createHttpApi(baseUrl: string = API_URL, fetchImpl?: FetchLike):
       }
     }
 
+    if (res.status === 401 && typeof window !== 'undefined') window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
     if (!res.ok) throw apiErrorFromResponse(res.status, json);
 
     const parsed = schema.safeParse(json);

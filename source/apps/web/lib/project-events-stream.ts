@@ -46,7 +46,8 @@ const RUN_EVENT_TYPES: readonly string[] = RunEventType;
 
 function defaultFactory(): EventSourceFactory {
   if (USE_MOCK) return createMockEventSource;
-  return (url) => new EventSource(url) as EventSourceLike;
+  // T-933: the stream is the signed-in customer's own → send the session cookie.
+  return (url) => new EventSource(url, { withCredentials: true }) as EventSourceLike;
 }
 
 export function createProjectEventsStream(opts: ProjectEventsStreamOptions): ProjectEventsStream {

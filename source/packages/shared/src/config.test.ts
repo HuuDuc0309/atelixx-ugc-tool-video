@@ -51,6 +51,8 @@ describe('ApiEnvSchema', () => {
     expect(base.ELEVENLABS_MAX_RETRIES).toBe(3);
     expect(base.ELEVENLABS_LANGUAGE_CODE).toBe('vi');
     expect(base.ELEVENLABS_CONCURRENCY).toBe(2);
+    expect(base.SCRIPT_MEMORY_SIZE).toBe(5);
+    expect(base.SCRIPT_MEMORY_TTL_DAYS).toBe(7);
     expect(base.VOICE_GENERATE_TIMEOUT_MS).toBe(180_000);
     const blank = loadConfig(ApiEnvSchema, {
       env: { ...API_OK, ELEVENLABS_API_KEY: '', ELEVENLABS_USD_PER_1K_CHARS: '', ELEVENLABS_DEFAULT_MODEL: '', ELEVENLABS_MAX_RETRIES: '' },
@@ -77,6 +79,15 @@ describe('ApiEnvSchema', () => {
     });
     expect(tuned).toMatchObject({ ELEVENLABS_LANGUAGE_CODE: 'off', ELEVENLABS_CONCURRENCY: 4, VOICE_GENERATE_TIMEOUT_MS: 60_000 });
     expect(() => loadConfig(ApiEnvSchema, { env: { ...API_OK, ELEVENLABS_CONCURRENCY: '0' } })).toThrow(ConfigError);
+    // T-934: script memory (0 = off; blank = default; bounds enforced)
+    const mem = (env: Record<string, string>) => loadConfig(ApiEnvSchema, { env: { ...API_OK, ...env } });
+    expect(mem({ SCRIPT_MEMORY_SIZE: '0' }).SCRIPT_MEMORY_SIZE).toBe(0);
+    expect(mem({ SCRIPT_MEMORY_SIZE: '', SCRIPT_MEMORY_TTL_DAYS: '' })).toMatchObject({ SCRIPT_MEMORY_SIZE: 5, SCRIPT_MEMORY_TTL_DAYS: 7 });
+    expect(mem({ SCRIPT_MEMORY_SIZE: '3', SCRIPT_MEMORY_TTL_DAYS: '30' })).toMatchObject({ SCRIPT_MEMORY_SIZE: 3, SCRIPT_MEMORY_TTL_DAYS: 30 });
+    expect(() => mem({ SCRIPT_MEMORY_SIZE: '-1' })).toThrow(ConfigError);
+    expect(() => mem({ SCRIPT_MEMORY_SIZE: '21' })).toThrow(ConfigError);
+    expect(() => mem({ SCRIPT_MEMORY_TTL_DAYS: '0' })).toThrow(ConfigError);
+    expect(() => mem({ SCRIPT_MEMORY_TTL_DAYS: '91' })).toThrow(ConfigError);
     expect(() => loadConfig(ApiEnvSchema, { env: { ...API_OK, VOICE_GENERATE_TIMEOUT_MS: '100' } })).toThrow(ConfigError);
     expect(() => loadConfig(ApiEnvSchema, { env: { ...API_OK, ELEVENLABS_USD_PER_1K_CHARS: '-1' } })).toThrow(ConfigError);
     expect(() => loadConfig(ApiEnvSchema, { env: { ...API_OK, ELEVENLABS_MAX_RETRIES: '1.5' } })).toThrow(ConfigError);
@@ -192,5 +203,71 @@ describe('loadConfig error reporting', () => {
       }
       expect(msg).toMatch(/api/);
     }
+  });
+});
+
+describe('ApiEnvSchema: Google sign-in settings (T-933)', () => {
+  const SECRET = 'x'.repeat(40);
+  const PROD = {
+    ...API_OK,
+    NODE_ENV: 'production',
+    SESSION_SECRET: SECRET,
+    GOOGLE_CLIENT_ID: 'id',
+    GOOGLE_CLIENT_SECRET: 'secret',
+    GOOGLE_CALLBACK_URL: 'https://api.example.com/api/auth/google/callback',
+  };
+
+  it('has safe defaults in development and nothing mandatory', () => {
+    const env = loadConfig(ApiEnvSchema, { env: API_OK });
+    expect(env.AUTH_REQUIRED).toBe(true);
+    expect(env.COOKIE_SECURE).toBe(false);
+    expect(env.SESSION_TTL_DAYS).toBe(14);
+    expect(env.NEW_USER_CREDIT).toBe(5000);
+    expect(env.ADMIN_EMAILS).toEqual([]);
+    expect(env.SESSION_SECRET).toBeUndefined();
+    expect(env.GOOGLE_CLIENT_ID).toBeUndefined();
+    expect(env.FRONTEND_URL).toBeUndefined();
+  });
+
+  it('parses ADMIN_EMAILS (lower-cased, unique) and treats empty values as unset', () => {
+    const env = loadConfig(ApiEnvSchema, {
+      env: { ...API_OK, ADMIN_EMAILS: 'Thien@Example.com, duc@example.com ,thien@example.com', SESSION_TTL_DAYS: '', NEW_USER_CREDIT: '', GOOGLE_CLIENT_ID: '' },
+    });
+    expect(env.ADMIN_EMAILS).toEqual(['thien@example.com', 'duc@example.com']);
+    expect(env.SESSION_TTL_DAYS).toBe(14);
+    expect(env.GOOGLE_CLIENT_ID).toBeUndefined();
+    expect(() => loadConfig(ApiEnvSchema, { env: { ...API_OK, ADMIN_EMAILS: 'not-an-email' } })).toThrow(/ADMIN_EMAILS/);
+  });
+
+  it('rejects a SESSION_SECRET shorter than 32 characters, without echoing it', () => {
+    try {
+      loadConfig(ApiEnvSchema, { env: { ...API_OK, SESSION_SECRET: 'short-secret-value' } });
+      expect.unreachable();
+    } catch (err) {
+      expect(err).toBeInstanceOf(ConfigError);
+      const text = (err as ConfigError).problems.join('\n');
+      expect(text).toContain('SESSION_SECRET');
+      expect(text).not.toContain('short-secret-value');
+    }
+  });
+
+  it('production accepts a complete configuration', () => {
+    const env = loadConfig(ApiEnvSchema, { env: { ...PROD, COOKIE_SECURE: 'true', ADMIN_EMAILS: 'a@b.co' } });
+    expect(env.COOKIE_SECURE).toBe(true);
+    expect(env.AUTH_REQUIRED).toBe(true);
+  });
+
+  it.each(['SESSION_SECRET', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_CALLBACK_URL'])(
+    'production fails clearly when %s is missing',
+    (name) => {
+      const env: Record<string, string> = { ...PROD };
+      delete env[name];
+      expect(() => loadConfig(ApiEnvSchema, { env })).toThrow(new RegExp(`${name} is required`));
+    },
+  );
+
+  it('production refuses AUTH_REQUIRED=false; development allows it', () => {
+    expect(() => loadConfig(ApiEnvSchema, { env: { ...PROD, AUTH_REQUIRED: 'false' } })).toThrow(/AUTH_REQUIRED/);
+    expect(loadConfig(ApiEnvSchema, { env: { ...API_OK, AUTH_REQUIRED: 'false' } }).AUTH_REQUIRED).toBe(false);
   });
 });

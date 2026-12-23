@@ -4,6 +4,7 @@
 // imageSlots · textFields (required first) · optional note, plus one sticky primary
 // "Tạo video" button that stays disabled while required input is missing.
 import { useRef, useState, type ChangeEvent } from 'react';
+import { ChevronDown, CircleAlert } from 'lucide-react';
 import {
   ALLOWED_IMAGE_MIME,
   MAX_IMAGE_BYTES,
@@ -148,26 +149,33 @@ export function ProjectForm({ template, input, onChange, onSubmit, busy, error, 
                     )}
                   </label>
                   {field.type === 'select' ? (
-                    <select
-                      id={id}
-                      name={field.key}
-                      className="field"
-                      value={value}
-                      required={field.required}
-                      onChange={(event) =>
-                        onChange({
-                          ...input,
-                          inputValues: { ...input.inputValues, [field.key]: event.target.value },
-                        })
-                      }
-                    >
-                      <option value="">{field.placeholder || 'Chọn…'}</option>
-                      {(field.options ?? []).map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="relative">
+                      <select
+                        id={id}
+                        name={field.key}
+                        className="field appearance-none pr-11"
+                        value={value}
+                        required={field.required}
+                        onChange={(event) =>
+                          onChange({
+                            ...input,
+                            inputValues: { ...input.inputValues, [field.key]: event.target.value },
+                          })
+                        }
+                      >
+                        <option value="">{field.placeholder || 'Chọn…'}</option>
+                        {(field.options ?? []).map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown
+                        className="pointer-events-none absolute right-3.5 top-1/2 size-5 -translate-y-1/2 text-muted"
+                        strokeWidth={1.75}
+                        aria-hidden
+                      />
+                    </div>
                   ) : field.multiline ? (
                     <textarea
                       id={id}
@@ -219,14 +227,16 @@ export function ProjectForm({ template, input, onChange, onSubmit, busy, error, 
         </div>
       </fieldset>
 
-      <div className="sticky bottom-0 z-10 -mx-5 mt-6 border-t border-border bg-surface px-5 pb-5 pt-3">
+      {/* Sticky action bar: always visible, clears the phone's home indicator. */}
+      <div className="sticky bottom-0 z-10 -mx-5 mt-6 border-t border-border bg-surface/95 px-5 pb-[max(1.25rem,var(--safe-bottom))] pt-3 backdrop-blur">
         {error && (
-          <p role="alert" className="mb-2 text-body text-danger">
-            {error}
+          <p role="alert" className="mb-2 flex items-start gap-2 text-body text-danger">
+            <CircleAlert className="mt-0.5 size-5 shrink-0" strokeWidth={1.75} aria-hidden />
+            <span className="min-w-0">{error}</span>
           </p>
         )}
         {!canSubmit && issues.length > 0 && (
-          <p id="project-missing" className="mb-2 text-small text-muted">
+          <p id="project-missing" className="mb-2 text-pretty text-small text-muted">
             Còn thiếu: {issues.map((issue) => issue.message.replace(/\.$/, '')).join(' · ')}
           </p>
         )}

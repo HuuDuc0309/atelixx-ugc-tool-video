@@ -283,6 +283,8 @@ function makeApp(state: State, config: Record<string, unknown> = {}, extra: Reco
   const ctx = {
     config: {
       WEB_ORIGIN: 'http://localhost:3000',
+      // T-933: these tests exercise the routes, not the login (see auth/auth.test.ts).
+      AUTH_REQUIRED: false,
       SERVICE_TOKEN: TOKEN,
       RATE_VIDEO_PER_MIN: 100,
       VIDEO_PRICING: {},

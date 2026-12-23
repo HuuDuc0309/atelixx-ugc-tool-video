@@ -2,7 +2,7 @@
 // Values are defaults; apps may override some via env (see contracts/11) — env may only
 // tighten limits, core schemas use these defaults as the hard upper bound.
 
-export const CONTRACT_VERSION = 11;
+export const CONTRACT_VERSION = 13;
 
 // --- Limits (00-glossary) ---
 /**
@@ -54,6 +54,23 @@ export const DEBUG_TRUNCATED_MARK = '…[truncated]';
 /** Project note identifying an admin debug run (T-911). */
 export const PROJECT_DEBUG_NOTE = '[debug-run]';
 export const SSE_HEARTBEAT_MS = 15_000;
+
+// --- Per-customer script memory (T-934, contracts/02 + 06 + 09) ---
+/** How many of a customer's latest videos (per template) the composer avoids repeating. 0 = memory off. */
+export const SCRIPT_MEMORY_DEFAULT_SIZE = 5;
+/** Largest `SCRIPT_MEMORY_SIZE` accepted from env. */
+export const SCRIPT_MEMORY_MAX_SIZE = 20;
+/** A remembered video is forgotten after this many days (env `SCRIPT_MEMORY_TTL_DAYS`). */
+export const SCRIPT_MEMORY_DEFAULT_TTL_DAYS = 7;
+/**
+ * Hard retention of `script_usages` documents (Mongo TTL index, fixed at index creation): garbage collection only.
+ * The configurable TTL is applied at read time, so it can change without touching the index; it may not exceed this.
+ */
+export const SCRIPT_USAGE_RETENTION_DAYS = 90;
+/** Upper bounds of one remembered video (ids / hashes only, never spoken text). */
+export const SCRIPT_META_MAX_CHAIN = 40;
+export const SCRIPT_META_MAX_CLAIMS = 10;
+export const SCRIPT_META_MAX_LINES = 24;
 export const AGENT_MAX_TURNS = 20;
 
 // --- Watchdog (07-queue-jobs) ---

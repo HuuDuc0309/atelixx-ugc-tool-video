@@ -3,7 +3,7 @@
 // poster / gradient only. Autoplays muted unless the user prefers reduced motion.
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Film, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { formatClock } from '@/lib/format';
@@ -32,8 +32,10 @@ export function PreviewPlayer({ src, poster, className }: PreviewPlayerProps) {
     setDuration(0);
   }, [src]);
 
+  // `@container`: the controls adapt to the width of the frame, not of the screen (the frame is only
+  // ~100px wide inside the phone bottom sheet, ~360px in the desktop dialog).
   const frame = cn(
-    'relative aspect-[9/16] overflow-hidden rounded-card bg-black',
+    '@container relative aspect-[9/16] overflow-hidden rounded-card border border-border bg-black shadow-card',
     className,
   );
 
@@ -44,7 +46,7 @@ export function PreviewPlayer({ src, poster, className }: PreviewPlayerProps) {
           <img src={poster} alt="" className="size-full object-cover" draggable={false} />
         ) : (
           <div className="flex size-full items-center justify-center bg-gradient-to-br from-primary-soft to-surface-2 text-primary">
-            <Film className="size-10" aria-hidden />
+            <Film className="size-10" strokeWidth={1.75} aria-hidden />
           </div>
         )}
       </div>
@@ -71,6 +73,10 @@ export function PreviewPlayer({ src, poster, className }: PreviewPlayerProps) {
     setTime(value);
   }
 
+  const progress = duration > 0 ? Math.min(100, (time / duration) * 100) : 0;
+  const iconButton =
+    'flex shrink-0 items-center justify-center rounded-full text-text transition hover:bg-surface-2 active:scale-95';
+
   return (
     <div className={frame}>
       <video
@@ -91,12 +97,39 @@ export function PreviewPlayer({ src, poster, className }: PreviewPlayerProps) {
         onError={() => setFailed(true)}
         className="size-full cursor-pointer object-cover"
       />
-      <div className="absolute inset-x-3 bottom-3 flex items-center gap-2 rounded-full bg-bg/80 px-2 py-1.5 backdrop-blur">
+
+      {/* Paused: a big play mark so a tap on the picture obviously does something. */}
+      {!playing && (
+        <button
+          type="button"
+          onClick={toggle}
+          aria-label="Phát"
+          className="absolute left-1/2 top-1/2 flex size-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-bg/70 text-text backdrop-blur transition hover:bg-bg/90 @[15rem]:hidden"
+        >
+          <Play className="size-6 translate-x-px fill-current" aria-hidden />
+        </button>
+      )}
+
+      {/* Narrow frame (phone sheet): mute button + a hairline progress bar only. */}
+      <button
+        type="button"
+        onClick={toggleMute}
+        aria-label={muted ? 'Bật tiếng' : 'Tắt tiếng'}
+        className={`${iconButton} absolute bottom-2 right-2 size-11 bg-bg/70 backdrop-blur @[15rem]:hidden`}
+      >
+        {muted ? <VolumeX className="size-5" aria-hidden /> : <Volume2 className="size-5" aria-hidden />}
+      </button>
+      <div aria-hidden className="absolute inset-x-0 bottom-0 h-1 bg-text/20 @[15rem]:hidden">
+        <div className="h-full bg-primary" style={{ width: `${progress}%` }} />
+      </div>
+
+      {/* Wide frame: the full control bar. */}
+      <div className="absolute inset-x-3 bottom-3 hidden items-center gap-1.5 rounded-full bg-bg/80 px-1.5 py-1 backdrop-blur @[15rem]:flex">
         <button
           type="button"
           onClick={toggle}
           aria-label={playing ? 'Tạm dừng' : 'Phát'}
-          className="flex size-9 shrink-0 items-center justify-center rounded-full text-text transition hover:bg-surface-2"
+          className={`${iconButton} size-10 pointer-coarse:size-11`}
         >
           {playing ? <Pause className="size-5" aria-hidden /> : <Play className="size-5" aria-hidden />}
         </button>
@@ -108,17 +141,18 @@ export function PreviewPlayer({ src, poster, className }: PreviewPlayerProps) {
           value={Math.min(time, duration || 0)}
           onChange={(event) => seek(Number(event.target.value))}
           aria-label="Tiến độ video"
-          className="h-1 min-w-0 flex-1 cursor-pointer accent-primary"
+          style={{ '--progress': `${progress}%` } as CSSProperties}
+          className="range min-w-0 flex-1"
         />
         <span className="shrink-0 text-small tabular-nums text-muted">
           {formatClock(time) ?? '0:00'}
-          {duration > 0 && ` / ${formatClock(duration)}`}
+          {duration > 0 && <span className="hidden @[21rem]:inline">{` / ${formatClock(duration)}`}</span>}
         </span>
         <button
           type="button"
           onClick={toggleMute}
           aria-label={muted ? 'Bật tiếng' : 'Tắt tiếng'}
-          className="flex size-9 shrink-0 items-center justify-center rounded-full text-text transition hover:bg-surface-2"
+          className={`${iconButton} size-10 pointer-coarse:size-11`}
         >
           {muted ? <VolumeX className="size-5" aria-hidden /> : <Volume2 className="size-5" aria-hidden />}
         </button>

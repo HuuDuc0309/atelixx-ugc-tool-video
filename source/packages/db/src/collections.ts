@@ -10,7 +10,10 @@ import {
   type Project,
   type Run,
   type RunEventDoc,
+  type ScriptUsage,
+  type Session,
   type Setting,
+  type User,
   type VoiceClip,
   type WorkspaceVersion,
 } from '@ugc/core';
@@ -31,6 +34,12 @@ export type DbCollections = {
   workspaceVersions: Collection<WorkspaceVersion>;
   /** Voice-over clips (T-922): one per run. */
   voiceClips: Collection<VoiceClip>;
+  /** Google sign-in accounts (T-933). */
+  users: Collection<User>;
+  /** Login sessions (T-933), TTL on `expiresAt`. */
+  sessions: Collection<Session>;
+  /** Per-customer short-term script memory (T-934). */
+  scriptUsages: Collection<ScriptUsage>;
 };
 
 export function getCollections(db: Db): DbCollections {
@@ -47,5 +56,8 @@ export function getCollections(db: Db): DbCollections {
     creditLedger: db.collection<LedgerEntry>(Collections.creditLedger),
     workspaceVersions: db.collection<WorkspaceVersion>(Collections.workspaceVersions),
     voiceClips: db.collection<VoiceClip>(Collections.voiceClips),
+    users: db.collection<User>(Collections.users),
+    sessions: db.collection<Session>(Collections.sessions),
+    scriptUsages: db.collection<ScriptUsage>(Collections.scriptUsages),
   };
 }

@@ -16,14 +16,34 @@
   inputValues: Record<string, string>;              // key = textFields[].key
   note: string;                                     // khách gõ thêm, '' nếu không
   referenceImages: { id: string; slot: string; mime: string; size: number; key: string; createdAt: Date }[];
-  creditAccountId: string;                          // M1 = 'default'
+  creditAccountId: string;                          // v12: ví của chủ project (`user:<userId>`); 'default' = dữ liệu cũ / chạy thử admin
+  userId?: string | null;                           // v12 (T-933): chủ project (`users._id`); không có/null = legacy, chỉ admin thấy
   activeRunId: string | null;
   debug: boolean;                                   // v5: lượt chạy thử admin, ẩn khỏi API khách
   stub: boolean;                                    // v5: xin video mẫu (fake provider, không trừ credit)
   createdAt: Date; updatedAt: Date; completedAt: Date | null;
 }
 ```
-Index: `{ createdAt: -1 }`, `{ status: 1 }`.
+Index: `{ createdAt: -1 }`, `{ status: 1 }`, `{ userId: 1, createdAt: -1 }` (v12).
+
+### `users` (v12, T-933)
+```ts
+{
+  _id: string;                                      // uuid
+  googleSub: string;                                // định danh thật (Google subject), unique
+  email: string; emailLower: string;                // chỉ để hiển thị + allow-list admin; emailLower unique
+  name: string; picture: string | null;
+  creditAccountId: string;                          // `user:<_id>`
+  createdAt: Date; lastLoginAt: Date;
+}
+```
+Không lưu role: admin = email ∈ env `ADMIN_EMAILS`, quyết định lúc đăng nhập admin **và** kiểm lại mỗi request. Index: `{ googleSub: 1 }` unique, `{ emailLower: 1 }` unique.
+
+### `sessions` (v12, T-933)
+```ts
+{ _id: string /* HMAC-SHA256(SESSION_SECRET, token) — không lưu token */; userId: string; app: 'web' | 'admin'; createdAt: Date; expiresAt: Date }
+```
+Index: `{ expiresAt: 1 }` TTL (`expireAfterSeconds: 0`), `{ userId: 1 }`.
 
 ### `messages`
 ```ts
@@ -91,6 +111,27 @@ Index: `{ runId: 1 }` **unique**, `{ projectId: 1 }`, `{ templateSlug: 1, model:
 ```
 Index: `{ runId: 1 }` **unique** (tối đa 1 clip / run, clip lỗi giữ slot), `{ projectId: 1 }`. Chi tiết: `14-voice-and-video-service.md`.
 
+### `script_usages` (v13, T-934)
+Nhớ ngắn hạn theo khách: mỗi video **thật sự được nhận** của khách đăng nhập để lại một dòng; chỉ **id / băm**, tuyệt đối không lưu lời thoại hay dữ liệu cá nhân khác.
+```ts
+{
+  _id: string;
+  userId: string;                    // users._id (lấy từ project của run, không lấy từ request)
+  templateSlug: string;              // khoá nhớ = (userId, templateSlug)
+  runId: string;                     // 1 dòng / run
+  generationId: string | null;
+  meta: {
+    template: string;                // khoá mẫu nội bộ của composer ("A"…), '' nếu không có
+    chain: string[];                 // id cảnh (≤ 40), vd 'open_rush'
+    claims: string[];                // id claim (≤ 10)
+    lineIds: string[];               // sha1(câu đọc)[:8] (≤ 24): băm, không phải chữ
+    seed: number | null;
+  };
+  createdAt: Date;
+}
+```
+Index: `{ runId: 1 }` **unique** (ghi idempotent: trùng → bỏ qua), `{ userId: 1, templateSlug: 1, createdAt: -1 }` (đọc N dòng mới nhất), `{ createdAt: 1 }` **TTL cố định 90 ngày** (`SCRIPT_USAGE_RETENTION_DAYS`; chỉ để dọn rác). **Vì sao TTL cố định:** Mongo không đổi `expireAfterSeconds` nếu không `collMod`; hạn nhớ thật (`SCRIPT_MEMORY_TTL_DAYS`, mặc định 7 ngày) và số video nhớ (`SCRIPT_MEMORY_SIZE`, mặc định 5) áp ở **lúc đọc** (`createdAt >= now − TTL`, `limit N`), nên đổi env có hiệu lực ngay, không đụng index. `SCRIPT_MEMORY_TTL_DAYS` ≤ 90.
+
 ### `run_events`
 ```ts
 { _id: string; projectId: string; runId: string | null; seq: number; type: RunEventType; payload: unknown; createdAt: Date }
@@ -121,8 +162,9 @@ M1 chưa bắt buộc dùng (cấu hình agent nằm ở `work_space/config/agen
 
 ### `credit_accounts`
 ```ts
-{ _id: string /* 'default' */; name: string; balance: number; updatedAt: Date }
+{ _id: string /* 'default' hoặc `user:<userId>` (v12) */; name: string; balance: number; updatedAt: Date }
 ```
+v12: mỗi user có ví riêng, tạo cùng lúc với user (`updateOne({_id}, {$setOnInsert: {…, balance: NEW_USER_CREDIT}}, {upsert:true})` — chỉ người tạo được mới ghi ledger `refund` ghi chú "Tặng credit khi đăng ký"; gọi lại/đồng thời không cộng thêm). Ví `default` (seed `DEFAULT_CREDIT_BALANCE`) chỉ còn cho dữ liệu cũ và chạy thử admin.
 
 ### `credit_ledger`
 ```ts
