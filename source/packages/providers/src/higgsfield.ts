@@ -34,7 +34,7 @@ export const HIGGSFIELD_RESOLUTION = '720p';
 export const HAPPY_WAN_RESOLUTION = '1080p';
 export const HIGGSFIELD_POLL_INTERVAL_MS = 5_000;
 const REQUEST_TIMEOUT_MS = 60_000;
-const DOWNLOAD_TIMEOUT_MS = 120_000;
+const DOWNLOAD_TIMEOUT_MS = 300_000;
 
 type HiggsfieldDescriptor = {
   info: VideoModelInfo;

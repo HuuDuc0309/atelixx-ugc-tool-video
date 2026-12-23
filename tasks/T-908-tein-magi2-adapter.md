@@ -77,3 +77,7 @@ core 63, providers 91 (mới `tein.test.ts` 11 test), shared 29, api 198 (gồm 
 - Giá trị status thất bại của `GET /v1/jobs/{id}` chưa thấy trong docs công khai ngoài `queued|running|succeeded`; adapter coi `failed|cancelled|canceled|expired` là terminal và status lạ là lỗi không retry.
 - `usage.cost` trên job `succeeded` kỳ vọng có `estimated` vắng/false (theo task); nếu Tein luôn đặt `estimated:true` thì cost thật sẽ không được dùng (fallback công thức, an toàn).
 - Concurrency/queue của Tein: lỗi 429 `concurrency_limit_exceeded` khi submit được coi là retryable (BullMQ retry job sau backoff); chưa chỉnh `RATE_VIDEO_CONCURRENCY`.
+
+### Ghi chú 2026-12-23 (sửa timeout tải video)
+- Job Tein thật `gen_36f2309e…` sinh xong (succeeded, 1.335 USD) nhưng bước tải file bị `TimeoutError` thô sau 120s (`response.arrayBuffer()` nằm ngoài try/catch) → generation `failed` mã INTERNAL. Tăng `DOWNLOAD_TIMEOUT_MS` 120s → 300s ở `tein.ts`, `higgsfield.ts`, `gemini.ts`.
+- Còn hở (chưa sửa): `arrayBuffer()` vẫn chưa được bọc try/catch/retry tải lại, và `providerJobId` chỉ được ghi khi thành công nên không truy vết được job đã tốn tiền nhưng tải lỗi.

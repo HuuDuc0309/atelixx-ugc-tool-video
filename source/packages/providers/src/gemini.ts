@@ -30,7 +30,7 @@ const VERTEX_SCOPE = 'https://www.googleapis.com/auth/cloud-platform';
 /** Request timeout for polls and the initial submit in background mode. */
 const REQUEST_TIMEOUT_MS = 60_000;
 /** Video download timeout when the interaction returns a uri instead of inline base64. */
-const DOWNLOAD_TIMEOUT_MS = 120_000;
+const DOWNLOAD_TIMEOUT_MS = 300_000;
 
 const MODELS: readonly VideoModelInfo[] = [GEMINI_MODEL_INFO];
 

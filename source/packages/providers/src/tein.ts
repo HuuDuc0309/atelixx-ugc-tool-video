@@ -29,7 +29,7 @@ const IMAGE_STEPS = [
   { maxEdge: 768, quality: 70 },
 ] as const;
 const REQUEST_TIMEOUT_MS = 60_000;
-const DOWNLOAD_TIMEOUT_MS = 120_000;
+const DOWNLOAD_TIMEOUT_MS = 300_000;
 const TERMINAL_STATUSES = new Set(['succeeded', 'failed', 'cancelled', 'canceled', 'expired']);
 
 type TeinErrorBody = {
