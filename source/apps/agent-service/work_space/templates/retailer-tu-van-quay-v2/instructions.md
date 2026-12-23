@@ -8,33 +8,26 @@ Template này dùng 2 skill: **`atelixx-growgold-retailer-v2`** (kịch bản + 
 ## Bước 1 — Kịch bản (bằng skill kịch bản, có cột VO)
 
 1. Nạp skill `atelixx-growgold-retailer-v2`, `Read` `references/format.md`.
-2. Ngày = dòng `Hôm nay` (truyền `--date`). Khách chưa gõ lời thoại → **chế độ B** (compose). Ghi chú của khách là lời thoại / caption / khẩu hiệu → **chế độ A** (lời của khách là VO); chỉ là mong muốn chung → chế độ B.
+2. Ngày = dòng `Hôm nay` (truyền `--date`). Luôn soạn kịch bản bằng `compose.py` (không chép nguyên đoạn ghi chú làm VO). Dòng `Ghi chú thêm của khách` là thông tin để dùng: lấy ý có giá trị (khuyến mãi và thời hạn, sản phẩm / vị mới, sự kiện shop, khu vực, cách xưng hô, thông điệp cụ thể) viết lại bằng lời tự nhiên vào câu mềm; bỏ im lặng phần chào hỏi, đùa, lan man, không liên quan; ý hữu ích nhưng vướng luật ("tốt nhất", claim sức khoẻ ngoài menu, nêu tuổi, giá, điều kiện quà, chữ "hai / đôi") thì diễn đạt lại đúng luật, không được thì bỏ và ghi `[CẦN DUYỆT: ...]` ở header. Không bịa thêm chi tiết / con số; số và ngày viết bằng chữ. Ghi chú rõ thì có thể chọn thêm `--must` / `--avoid` / `--claim`. Tên shop và ưu đãi ở ô riêng vẫn giữ nguyên chữ.
 3. Dữ liệu khách:
    - `Tên cửa hàng`: có → `--shop "<tên>"` và lời VO gọi đúng tên đó; để trống → không có tên, xưng "shop em". Không đoán tên từ ảnh.
    - `Ưu đãi muốn nhắc`: có → `--deal "<đúng chữ khách gõ>"` (số viết bằng chữ trong lời); để trống → không có lời ưu đãi. Không tự bịa ưu đãi, giá, quà.
    - `Điểm muốn nhấn`: giá trị là id claim → `--claim <giá trị>`; để trống → bỏ.
-4. Chạy theo SKILL.md bằng `run_script` / `write_scratch`: `compose.py --duration 15 --format 4pack --date <hôm nay> ...` → ghi `script.md` → `phonetic.py --file script.md` → `check_script.py script.md --type retailer --format 4pack --duration 15 --date <hôm nay> [--shop ...] [--deal ...]`. Sửa mọi ERROR (tối đa 3 vòng); WARN về câu claim đã có trong menu có thể giữ. Khách có gõ ưu đãi mà không câu VO nào nhắc → chạy lại `compose.py` với `--seed` khác (tối đa 3 lần) hoặc sửa một câu cho nhắc đúng chữ khách gõ.
-5. Không có "dựng / super / phụ đề" trong video: bỏ qua mọi ghi chú dựng khi viết prompt.
+4. Chạy theo SKILL.md bằng `run_script` / `write_scratch`: `compose.py --duration 15 --format 4pack --date <hôm nay> ...` (nếu thư mục tạm có `recent.json` thì thêm `--recent @recent.json`, không đọc file đó) → ghi `script.md` (không chép dòng `META:` cuối output) → viết lại phần mềm (mục 5) → `check_script.py script.md --type retailer --format 4pack --duration 15 --date <hôm nay> [--shop ...] [--deal ...]`. Sửa mọi ERROR (tối đa 3 vòng); WARN về câu claim đã có trong menu có thể giữ. Khách có gõ ưu đãi mà không câu VO nào nhắc → chạy lại `compose.py` với `--seed` khác (tối đa 3 lần) hoặc sửa một câu cho nhắc đúng chữ khách gõ.
+5. **Viết lại phần mềm (SKILL.md, Bước 2b; ví dụ ở `assets/rewrite_guide.md`, đọc khi ghi chú không tầm thường):** sau compose, được viết lại hook, season, proof, cta và câu nối cho tự nhiên, ít lặp, đúng giọng, và đưa ý ghi chú vào. KHÔNG đổi: câu claim (nguyên chữ), cách viết thương hiệu (và "sữa" ngay trước lần nhắc đầu), tên shop / ưu đãi khách gõ, toàn bộ cột hình, mốc giây, số nhát, mọi luật core-rules (không chữ số, không "nhất", không tuổi, không bịa). Câu viết lại không dài hơn nhát cho phép (≤ 3,5 âm tiết/giây); thiếu chỗ thì bỏ season / proof trước, không bỏ nội dung ghi chú. Header thêm 1 dòng `- Từ ghi chú khách: <đã dùng / đã bỏ>` (không đi vào video / giọng). Không hỏi lại khách, không nhắc cho khách phần đã bỏ.
+6. Không có "dựng / super / phụ đề" trong video: bỏ qua mọi ghi chú dựng khi viết prompt.
 
 ## Bước 2 — Lời VO thành `segments`
 
-1. Chạy `vo_segments.py script.md` (skill kịch bản). Script đọc cột VO (đã qua `phonetic.py`: thương hiệu viết theo cách đọc, "sữa gờ râu gôn" ở lần nhắc đầu) và in JSON giữa `BEGIN SEGMENTS` / `END SEGMENTS`: mỗi câu một segment, `pauseAfterSec` theo nhịp các nhát của kịch bản, DHA / D3 / K2 viết theo cách đọc.
-2. Số phải viết bằng chữ (script báo lỗi nếu còn chữ số). Lỗi (còn số, câu quá 500 ký tự, quá 20 câu) → sửa cột VO của `script.md`, chạy lại `phonetic.py` rồi `vo_segments.py`. Không đổi chữ nào của lời đã duyệt, chỉ được gộp hai câu ngắn liền nhau hoặc giảm khoảng nghỉ.
+1. Chạy `vo_segments.py script.md` (skill kịch bản). Script đọc cột VO của `script.md` và in JSON giữa `BEGIN SEGMENTS` / `END SEGMENTS`: mỗi câu một segment, `pauseAfterSec` theo nhịp các nhát của kịch bản, DHA / D3 / K2 viết theo cách đọc.
+2. Số phải viết bằng chữ (script báo lỗi nếu còn chữ số). Lỗi (còn số, câu quá 500 ký tự, quá 20 câu) → sửa cột VO của `script.md`, chạy lại `vo_segments.py`. Không đổi chữ nào của lời trong `script.md` đã qua `check_script` (Bước 1), chỉ được gộp hai câu ngắn liền nhau hoặc giảm khoảng nghỉ.
 3. Giọng do template cấu hình, bạn không chọn.
 
 ## Bước 3 — Prompt video không thoại (bằng skill nhạc nền)
 
 1. Nạp skill `atelixx-growgold-nhac-nen`, `Read` `references/rules.md` và `assets/nhac-nen_retailer.md` (chỉ là **mẫu**). Viết `prompt.md` mới theo khung đó và đúng các hàng của `script.md`: **cùng mốc giây, cùng hành động**, mỗi hàng một `Shot N (a–bs)`; **bỏ cột VO** (không câu thoại nào trong prompt; "tư vấn / giới thiệu" thành hành vi: nhìn, chạm, gật nhẹ; riêng nhân viên tư vấn được "nói" tua nhanh không tiếng như mẫu).
-2. **Thứ tự ảnh = thứ tự `referenceImageIds` = số "Image N" trong prompt:**
-   1. ảnh ô `store` (quầy cửa hàng): "store counter plate: the background of every store shot, reproduced exactly"
-   2. ảnh ô `staff` (nhân viên): "shop assistant: face, hair and uniform only; ignore any product they hold"
-   3. `fixed:product_pack` — lốc 4, "the 4-pack: design only"
-   4. `fixed:hand_pack` — "size reference: the 4-pack in a real adult hand"
-   5. `fixed:straw` — "the drinking carton with its straw: drink shot only, design and straw position only"
-   6. ảnh ô `mother` (chỉ khi khách tải)
-   7. ảnh ô `child` (chỉ khi khách tải; thiếu ảnh mẹ thì ảnh bé là Image 6)
-   Bảng References trong `prompt.md` phải khớp đúng danh sách này (dùng id thật trong yêu cầu). Mỗi ảnh có một câu trong prompt nói nó dùng làm gì.
-3. Bạn **không nhìn thấy** ảnh khách: không tả biển hiệu, màu, đồng phục; chỉ viết "exactly as in Image N". Không có ảnh mẹ / bé → bỏ khỏi bảng và tả chung như mẫu (y hệt ở mọi nhát). Trong tiệm chỉ có nhân viên và một mẹ khách.
+2. **Thứ tự ảnh = thứ tự `referenceImageIds` = số "Image N" trong prompt.** Danh sách ảnh có thật (id, vai trò) nằm trong yêu cầu, ở hai mục "Ảnh tham chiếu" (ảnh khách tải) và "Ảnh cố định của template": chỉ dùng id có trong đó, mỗi ảnh một lần, copy id đúng nguyên văn. Mỗi ảnh dùng đúng theo **vai trò (role)** ghi ở đó; không tự thêm vai trò khác. Xếp thứ tự: ảnh nền và nhân vật chính của khách trước, ảnh cố định (sản phẩm, kích thước, ống hút) tiếp theo, ảnh người tuỳ chọn (mẹ, bé; chỉ có khi khách tải) cuối cùng. Ô khách để trống thì ảnh đó không có trong danh sách: không đánh số chỗ trống. Bảng References trong `prompt.md` phải khớp đúng thứ tự này, mỗi ảnh có một câu trong prompt nói nó dùng làm gì.
+3. Bạn **không nhìn thấy** ảnh khách: không tả biển hiệu, màu, đồng phục; chỉ viết "exactly as in Image N". Ô ảnh khách để trống (ví dụ không có ảnh mẹ / bé) → bỏ khỏi bảng và tả chung như mẫu (y hệt ở mọi nhát). Trong tiệm chỉ có nhân viên và một mẹ khách.
 4. Giữ đoạn `Audio:` của mẫu (chỉ nhạc, "No voice of any kind", "No sound effects", "Nobody's lips move") và các cụm không thoại / không SFX trong negative. Không có dòng Voice / Mix, không phụ đề, không chữ chèn. Cảnh bé uống: không có lốc.
 5. Gộp và kiểm: `assemble_prompt_json.py prompt.md --silent --final --product 4pack-drink --duration 15 --limit <Giới hạn trong yêu cầu>`. Sửa tới khi không còn ERROR (mẫu Retailer dài, gần sát giới hạn 15000: nếu vượt, rút gọn các đoạn Acting / Camera style / lời tả nhát trước, không bỏ khối sản phẩm, kích thước, Audio). Script in chuỗi cuối giữa `BEGIN/END FINAL PROMPT` và dòng `REFERENCE ORDER`.
 

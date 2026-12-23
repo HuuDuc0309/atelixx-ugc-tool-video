@@ -174,25 +174,11 @@
     ]
   },
   "spoken_phonetic": {
-    "_rule": "In every spoken line (VO / dialogue) the brand is written the way it is said, so the video model pronounces it correctly. Printed packaging text and edit supers keep the real spelling.",
-    "map": [
-      [
-        "Abbott Grow Gold",
-        "A bot gờ râu gôn"
-      ],
-      [
-        "Grow Gold",
-        "gờ râu gôn"
-      ],
-      [
-        "Abbott",
-        "A bot"
-      ]
-    ]
+    "_rule": "V2 (voice-over by ElevenLabs): no respelling. The brand is spoken in its plain written form, lower case, in the VO: \"grow gold\" or \"Abbott grow gold\". Empty map = scripts/check_script.py does not require any respelling. Printed packaging text and edit supers keep the real spelling.",
+    "map": []
   },
   "brand_spoken": [
-    "a bot gờ râu gôn",
-    "gờ râu gôn"
+    "grow gold"
   ],
   "claims_menu": [
     {

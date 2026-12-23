@@ -1,694 +1,1596 @@
 {
- "type": "retailer",
- "default_format": "4pack",
- "speaker": "VO: ",
- "shop_fallback": [
-  "Shop em",
-  "Cửa hàng em"
- ],
- "calcium_share": 0.66,
- "optional_slots": [
-  "season",
-  "proof"
- ],
- "templates": {
-  "15": {
-   "A": [
-    [
-     "open",
-     "hook",
-     2
+    "type": "retailer",
+    "default_format": "4pack",
+    "speaker": "VO: ",
+    "shop_fallback": [
+        "Shop em",
+        "Cửa hàng em",
+        "Shop nhà em",
+        "Cửa hàng nhà em",
+        "Tiệm em",
+        "Tiệm nhà em"
     ],
-    [
-     "sell",
-     "+",
-     2
+    "calcium_share": 0.66,
+    "optional_slots": [
+        "season",
+        "proof"
     ],
-    [
-     "claim_point",
-     "claim",
-     2
+    "templates": {
+        "15": {
+            "A": [
+                [
+                    "open",
+                    "hook",
+                    2
+                ],
+                [
+                    "sell",
+                    "+",
+                    2
+                ],
+                [
+                    "claim_point",
+                    "claim",
+                    2
+                ],
+                [
+                    "drink",
+                    "+",
+                    2
+                ],
+                [
+                    "point_pack",
+                    "claim2",
+                    2
+                ],
+                [
+                    "pay",
+                    "+",
+                    2
+                ],
+                [
+                    "cta",
+                    "cta",
+                    3
+                ]
+            ],
+            "B": [
+                [
+                    "open",
+                    "hook",
+                    2
+                ],
+                [
+                    "drink",
+                    "+",
+                    2
+                ],
+                [
+                    "sell",
+                    "claim",
+                    2
+                ],
+                [
+                    "claim_point",
+                    "+",
+                    2
+                ],
+                [
+                    "packshot",
+                    "claim2",
+                    2
+                ],
+                [
+                    "pay",
+                    "+",
+                    2
+                ],
+                [
+                    "cta",
+                    "cta",
+                    3
+                ]
+            ],
+            "C": [
+                [
+                    "open",
+                    "hook",
+                    2
+                ],
+                [
+                    "pay",
+                    "+",
+                    2
+                ],
+                [
+                    "claim_point",
+                    "claim",
+                    3
+                ],
+                [
+                    "drink",
+                    "+",
+                    2
+                ],
+                [
+                    "sell",
+                    "claim2",
+                    2
+                ],
+                [
+                    "point_pack",
+                    "+",
+                    2
+                ],
+                [
+                    "cta",
+                    "cta",
+                    2
+                ]
+            ]
+        },
+        "20": {
+            "A": [
+                [
+                    "open",
+                    "hook",
+                    2
+                ],
+                [
+                    "sell",
+                    "+",
+                    2
+                ],
+                [
+                    "drink",
+                    "season",
+                    2
+                ],
+                [
+                    "pay",
+                    "+",
+                    2
+                ],
+                [
+                    "claim_point",
+                    "claim",
+                    2
+                ],
+                [
+                    "sell",
+                    "+",
+                    2
+                ],
+                [
+                    "point_pack",
+                    "claim2",
+                    2
+                ],
+                [
+                    "drink",
+                    "+",
+                    2
+                ],
+                [
+                    "packshot",
+                    "proof",
+                    2
+                ],
+                [
+                    "cta",
+                    "cta",
+                    2
+                ]
+            ],
+            "B": [
+                [
+                    "open",
+                    "hook",
+                    2
+                ],
+                [
+                    "drink",
+                    "+",
+                    2
+                ],
+                [
+                    "sell",
+                    "claim",
+                    2
+                ],
+                [
+                    "claim_point",
+                    "+",
+                    3
+                ],
+                [
+                    "pay",
+                    "season",
+                    2
+                ],
+                [
+                    "point_pack",
+                    "+",
+                    2
+                ],
+                [
+                    "drink",
+                    "claim2",
+                    2
+                ],
+                [
+                    "packshot",
+                    "+",
+                    2
+                ],
+                [
+                    "cta",
+                    "cta",
+                    3
+                ]
+            ],
+            "C": [
+                [
+                    "open",
+                    "hook",
+                    2
+                ],
+                [
+                    "pay",
+                    "+",
+                    2
+                ],
+                [
+                    "sell",
+                    "season",
+                    2
+                ],
+                [
+                    "drink",
+                    "+",
+                    2
+                ],
+                [
+                    "claim_point",
+                    "claim",
+                    3
+                ],
+                [
+                    "sell",
+                    "+",
+                    2
+                ],
+                [
+                    "packshot",
+                    "claim2",
+                    2
+                ],
+                [
+                    "drink",
+                    "+",
+                    2
+                ],
+                [
+                    "cta",
+                    "cta",
+                    3
+                ]
+            ]
+        }
+    },
+    "lines": {
+        "hook": [
+            "Chị ơi, sữa grow gold bản mới về rồi nè!",
+            "Bé hiếu động, chị thử sữa Abbott grow gold nha.",
+            "Bé đi mẫu giáo, chị chọn sữa grow gold nè.",
+            "Mẹ nào ghé cũng hỏi sữa grow gold đó chị.",
+            "Bé tuổi nhổ giò, chị thử sữa grow gold nha.",
+            "Chọn sữa cho bé hả chị? Sữa grow gold nè!",
+            "{DEAL} cho sữa grow gold nè chị!",
+            "{SHOP} có sữa grow gold bản mới nè chị!",
+            "Khách quen nhà em chốt sữa grow gold hoài!",
+            "Sữa grow gold lo cả chiều cao, trí não nè chị!",
+            "Mẹ ghé quầy là hỏi sữa grow gold trước!",
+            "Chị ơi, ghé xem sữa grow gold nè!",
+            "Sữa grow gold đây nè chị!",
+            "Bé nhà chị uống sữa gì vậy? Thử sữa grow gold nha!",
+            "Sữa grow gold bản mới đang có nè chị!",
+            "Chị ghé xem sữa Abbott grow gold nha!",
+            "{SHOP} có sữa grow gold cho bé nè chị!",
+            "Sữa grow gold lên kệ rồi nè chị!",
+            "Chị ơi, thử sữa grow gold cho bé nha!",
+            "Bé đi học rồi, chị tính sữa grow gold chưa?",
+            "Sáng nào cũng sẵn sữa grow gold cho bé nha chị!",
+            "Các mẹ ơi, sữa grow gold bản mới nè!",
+            "Chị đứng lại xem sữa grow gold chút nha!",
+            "Em mới bày sữa grow gold bản mới nè chị!",
+            "Chị ơi, dòng sữa grow gold mới về nè!",
+            "Sữa grow gold bản mới, chị xem thử nha!",
+            "{DEAL} nè chị, sữa grow gold đây!",
+            "Chị ơi, sữa grow gold {DEAL} nè!",
+            "Mẹ quen nhà em lấy sữa grow gold hoài đó!",
+            "Có sữa grow gold rồi nè, chị xem nha!",
+            "Ghé xem sữa grow gold một chút nghen chị!",
+            "Em giới thiệu chị sữa grow gold nha!",
+            "Sữa grow gold, em lấy cho chị xem nha!",
+            "Chị cần sữa cho bé hông? Có sữa grow gold nè!",
+            "Em có sữa grow gold đây, chị xem thử nghen!",
+            "Sữa grow gold về hàng rồi nè chị!",
+            "Ghé quầy em xem sữa grow gold bản mới nha!",
+            "Chị ơi, sữa Abbott grow gold nè!",
+            "Nhà mình có sữa grow gold chưa chị?",
+            "Chọn sữa cho bé đi học, em gợi ý sữa grow gold!"
+        ],
+        "proof": [
+            "Vị vani ngọt dịu, bé dễ uống.",
+            "Pha sẵn, bỏ balo mang đi học tiện.",
+            "Công thức đến từ Hoa Kỳ đó chị.",
+            "Mẹ nào mua thử cũng quay lại.",
+            "Abbott Hoa Kỳ, hơn hai mươi lăm năm cùng mẹ Việt.",
+            "Vị vani dịu nhẹ, không ngọt gắt.",
+            "Vani thơm sữa, ngọt dịu nè chị.",
+            "Pha sẵn, mang đi học gọn gàng.",
+            "Pha sẵn, bé tự uống tại lớp được.",
+            "Pha sẵn, không cần thêm bước pha chế.",
+            "Hộp nhỏ gọn, bỏ balo là đi.",
+            "Sữa ngoại, công thức đến từ Hoa Kỳ.",
+            "Abbott Hoa Kỳ, quen thuộc với mẹ Việt.",
+            "Tem nhãn và hạn sử dụng rõ ràng nha chị.",
+            "Nhiều mẹ Việt lựa chọn đó chị.",
+            "Được tin dùng rộng rãi đó chị.",
+            "Lốc bốn hộp gọn gàng, dễ xách."
+        ],
+        "cta": [
+            "Săn ngay trong giỏ hàng nha!",
+            "Bấm giỏ hàng góc trái nha các mẹ!",
+            "Rinh lốc này trong giỏ hàng nha!",
+            "Nhắn {shop} để được tư vấn nha!",
+            "Giá hời trong giỏ hàng, săn liền nha!",
+            "Săn ngay giá tốt trong giỏ hàng nha!",
+            "Bấm giỏ hàng, săn liền nha chị!",
+            "Giỏ hàng góc trái, săn ngay nha!",
+            "Săn lốc này trong giỏ hàng nha!",
+            "Rinh về trong giỏ hàng nha chị!",
+            "Giá hời đang chờ trong giỏ hàng!",
+            "Chốt lốc này ở giỏ hàng nha!",
+            "Giỏ hàng góc trái, bấm là có nha!",
+            "Săn liền kẻo hết nha chị!",
+            "Bấm góc trái, săn lốc về nha!",
+            "Vào giỏ hàng góc trái săn ngay nha!",
+            "Chị ghé giỏ hàng góc trái nha!",
+            "Giá tốt trong giỏ hàng, săn nghen chị!",
+            "Rinh sữa về nhà trong giỏ hàng nha!",
+            "Bấm giỏ hàng góc trái, săn ngay nha các mẹ!"
+        ]
+    },
+    "header": {
+        "Nhân vật": "Nhân viên nữ sau quầy (đồng phục đúng ảnh tham chiếu, tóc gọn, năng lượng, chuyên nghiệp, vui vẻ, vững) · mẹ khách trước quầy (lưng về máy hoặc nghiêng, không thoại) · bé ở cảnh uống sữa (trông rõ là bé mẫu giáo, khỏe, năng động) · cửa hàng không có khách nào khác",
+        "Thoại": "Không ai nói trên hình. VO = giọng đọc tạo riêng (ElevenLabs), ghép lên video sau; video chỉ có nhạc nền không lời, không SFX",
+        "Nhịp": "Cắt nhanh: 15s ≈ 7 nhát, 20s ≈ 9–10 nhát; cảnh quầy tua nhanh (timelapse), cảnh claim / packshot / bé uống tốc độ thật"
+    },
+    "header_faceless": {
+        "Nhân vật": "Không lộ mặt: nhân viên (chỉ tay, thân áo đồng phục), mẹ khách (thân, tay, túi), bé mẫu giáo ở cảnh uống sữa (tay, balo, chân); không khuôn mặt nào trong khung · cửa hàng không có khách nào khác",
+        "Thoại": "Không ai nói trên hình. VO = giọng đọc tạo riêng (ElevenLabs), ghép lên video sau; video chỉ có nhạc nền không lời, không SFX",
+        "Nhịp": "Cắt nhanh: 15s ≈ 7 nhát, 20s ≈ 9–10 nhát; cảnh quầy tua nhanh (timelapse), cảnh claim / packshot / bé uống tốc độ thật"
+    },
+    "music": [
+        "commercial pop năng lượng 124 BPM: kick chắc, clap sáng, synth nảy",
+        "commercial electro-pop năng lượng 124 BPM: bass gọn, clap, hook synth",
+        "commercial funk-pop năng lượng 120 BPM: guitar tươi, kèn ngắn, clap",
+        "commercial pop-rock sáng 126 BPM: guitar điện nảy, trống dày, clap",
+        "commercial dance-pop năng lượng 122 BPM: bass nhún, hi-hat gọn, synth lấp lánh",
+        "commercial indie-pop tươi sáng 120 BPM: guitar gảy ngắn, trống đều, clap",
+        "commercial disco-pop sáng 120 BPM: bass nhún, guitar cắt ngắn, string ngắn",
+        "commercial future-pop năng lượng 124 BPM: marimba, synth bật, kick chắc, clap sáng",
+        "commercial tropical-pop sáng 122 BPM: guitar nylon, marimba, clap nhẹ",
+        "commercial brass-pop năng lượng 124 BPM: kèn dày, trống chắc, clap",
+        "commercial electro-funk sáng 122 BPM: bass synth, guitar cắt ngắn, clap"
     ],
-    [
-     "drink",
-     "+",
-     2
-    ],
-    [
-     "point_pack",
-     "claim2",
-     2
-    ],
-    [
-     "pay",
-     "+",
-     2
-    ],
-    [
-     "cta",
-     "cta",
-     3
-    ]
-   ],
-   "B": [
-    [
-     "open",
-     "hook",
-     2
-    ],
-    [
-     "drink",
-     "+",
-     2
-    ],
-    [
-     "sell",
-     "claim",
-     2
-    ],
-    [
-     "claim_point",
-     "+",
-     2
-    ],
-    [
-     "packshot",
-     "claim2",
-     2
-    ],
-    [
-     "pay",
-     "+",
-     2
-    ],
-    [
-     "cta",
-     "cta",
-     3
-    ]
-   ],
-   "C": [
-    [
-     "open",
-     "hook",
-     2
-    ],
-    [
-     "pay",
-     "+",
-     2
-    ],
-    [
-     "claim_point",
-     "claim",
-     3
-    ],
-    [
-     "drink",
-     "+",
-     2
-    ],
-    [
-     "sell",
-     "claim2",
-     2
-    ],
-    [
-     "point_pack",
-     "+",
-     2
-    ],
-    [
-     "cta",
-     "cta",
-     2
-    ]
-   ]
-  },
-  "20": {
-   "A": [
-    [
-     "open",
-     "hook",
-     2
-    ],
-    [
-     "sell",
-     "+",
-     2
-    ],
-    [
-     "drink",
-     "season",
-     2
-    ],
-    [
-     "pay",
-     "+",
-     2
-    ],
-    [
-     "claim_point",
-     "claim",
-     2
-    ],
-    [
-     "sell",
-     "+",
-     2
-    ],
-    [
-     "point_pack",
-     "claim2",
-     2
-    ],
-    [
-     "drink",
-     "+",
-     2
-    ],
-    [
-     "packshot",
-     "proof",
-     2
-    ],
-    [
-     "cta",
-     "cta",
-     2
-    ]
-   ],
-   "B": [
-    [
-     "open",
-     "hook",
-     2
-    ],
-    [
-     "drink",
-     "+",
-     2
-    ],
-    [
-     "sell",
-     "claim",
-     2
-    ],
-    [
-     "claim_point",
-     "+",
-     3
-    ],
-    [
-     "pay",
-     "season",
-     2
-    ],
-    [
-     "point_pack",
-     "+",
-     2
-    ],
-    [
-     "drink",
-     "claim2",
-     2
-    ],
-    [
-     "packshot",
-     "+",
-     2
-    ],
-    [
-     "cta",
-     "cta",
-     3
-    ]
-   ],
-   "C": [
-    [
-     "open",
-     "hook",
-     2
-    ],
-    [
-     "pay",
-     "+",
-     2
-    ],
-    [
-     "sell",
-     "season",
-     2
-    ],
-    [
-     "drink",
-     "+",
-     2
-    ],
-    [
-     "claim_point",
-     "claim",
-     3
-    ],
-    [
-     "sell",
-     "+",
-     2
-    ],
-    [
-     "packshot",
-     "claim2",
-     2
-    ],
-    [
-     "drink",
-     "+",
-     2
-    ],
-    [
-     "cta",
-     "cta",
-     3
-    ]
-   ]
-  }
- },
- "lines": {
-  "hook": [
-   "Chị ơi, sữa gờ râu gôn bản mới về rồi nè!",
-   "Bé hiếu động, chị thử sữa A bot gờ râu gôn nha.",
-   "Bé đi mẫu giáo, chị chọn sữa gờ râu gôn nè.",
-   "Mẹ nào ghé cũng hỏi sữa gờ râu gôn đó chị.",
-   "Bé tuổi nhổ giò, chị thử sữa gờ râu gôn nha.",
-   "Chọn sữa cho bé hả chị? Sữa gờ râu gôn nè!",
-   "{DEAL} cho sữa gờ râu gôn nè chị!",
-   "{SHOP} có sữa gờ râu gôn bản mới nè chị!",
-   "Khách quen nhà em chốt sữa gờ râu gôn hoài!",
-   "Sữa gờ râu gôn lo cả chiều cao, trí não nè chị!",
-   "Mẹ ghé quầy là hỏi sữa gờ râu gôn trước!"
-  ],
-  "proof": [
-   "Vị vani ngọt dịu, bé dễ uống.",
-   "Pha sẵn, bỏ balo mang đi học tiện.",
-   "Công thức đến từ Hoa Kỳ đó chị.",
-   "Mẹ nào mua thử cũng quay lại.",
-   "A bot Hoa Kỳ, hơn hai mươi lăm năm cùng mẹ Việt."
-  ],
-  "cta": [
-   "Săn ngay trong giỏ hàng nha!",
-   "Bấm giỏ hàng góc trái nha các mẹ!",
-   "Rinh lốc này trong giỏ hàng nha!",
-   "Nhắn {shop} để được tư vấn nha!",
-   "Giá hời trong giỏ hàng, săn liền nha!",
-   "Săn ngay giá tốt trong giỏ hàng nha!"
-  ]
- },
- "header": {
-  "Nhân vật": "Nhân viên nữ sau quầy (đồng phục đúng ảnh tham chiếu, tóc gọn, năng lượng, chuyên nghiệp, vui vẻ, vững) · mẹ khách trước quầy (lưng về máy hoặc nghiêng, không thoại) · bé ở cảnh uống sữa (trông rõ là bé mẫu giáo, khỏe, năng động) · cửa hàng không có khách nào khác",
-  "Thoại": "Không ai nói trên hình. VO = giọng đọc tạo riêng (ElevenLabs), ghép lên video sau; video chỉ có nhạc nền không lời, không SFX",
-  "Nhịp": "Cắt nhanh: 15s ≈ 7 nhát, 20s ≈ 9–10 nhát; cảnh quầy tua nhanh (timelapse), cảnh claim / packshot / bé uống tốc độ thật"
- },
- "header_faceless": {
-  "Nhân vật": "Không lộ mặt: nhân viên (chỉ tay, thân áo đồng phục), mẹ khách (thân, tay, túi), bé mẫu giáo ở cảnh uống sữa (tay, balo, chân); không khuôn mặt nào trong khung · cửa hàng không có khách nào khác",
-  "Thoại": "Không ai nói trên hình. VO = giọng đọc tạo riêng (ElevenLabs), ghép lên video sau; video chỉ có nhạc nền không lời, không SFX",
-  "Nhịp": "Cắt nhanh: 15s ≈ 7 nhát, 20s ≈ 9–10 nhát; cảnh quầy tua nhanh (timelapse), cảnh claim / packshot / bé uống tốc độ thật"
- },
- "music": [
-  "commercial pop năng lượng 124 BPM: kick chắc, clap sáng, synth nảy",
-  "commercial electro-pop năng lượng 124 BPM: bass gọn, clap, hook synth",
-  "commercial funk-pop năng lượng 120 BPM: guitar tươi, kèn ngắn, clap"
- ],
- "look": "commercial sáng high-key; cửa hàng gọn sạch, kệ thẳng, chỉ có nhân viên và một mẹ khách, không khách nào khác; mỗi nhát cắt đổi vị trí máy (qua vai mẹ khách / dọc quầy từ trái / dọc quầy từ phải / góc thấp mặt quầy / từ lối đi) và đổi cỡ cảnh, không hai nhát liền cùng chỗ; máy tĩnh / slider / gimbal êm, mọi góc lệch, không chính diện, không lố; cảnh tua nhanh: tay nhân viên nhanh, lốc luôn nét; cảnh bé uống: nắng tự nhiên, ngang tầm bé",
- "supers": "nhát claim: '20%' cạnh ngón tay chỉ · packshot: tên sản phẩm · khung cuối: logo + nút giỏ hàng ở 1/5 dưới",
- "shots": {
-  "open": [
-   {
-    "id": "open_rush",
-    "size": "MS",
-    "cams": [
-     "từ lối đi giữa kệ, máy tĩnh, tua nhanh (timelapse)",
-     "dọc quầy từ đầu trái, máy tĩnh ngang vai, tua nhanh (timelapse)"
-    ],
-    "action": "Mở ca, tua nhanh: nhân viên đứng vững sau quầy, tay xếp gọn lốc 4 đứng giữa mặt quầy rồi lau nhanh mặt kính, lốc xoay mặt trước về máy và luôn nét; nét mặt tươi, nhanh tay mà không vội; cửa hàng gọn, không có khách nào khác",
-    "anchor": "bàn tay nhân viên đặt cạnh lốc",
-    "nf": {
-     "cams": [
-      "từ lối đi giữa kệ, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)"
-     ],
-     "action": "Mở ca, tua nhanh: thân và tay nhân viên sau quầy xếp gọn lốc 4 đứng giữa mặt quầy rồi lau nhanh mặt kính, lốc xoay mặt trước về máy và luôn nét; cửa hàng gọn, không có khách nào khác; không lộ mặt ai"
+    "look": "commercial sáng high-key; cửa hàng gọn sạch, kệ thẳng, chỉ có nhân viên và một mẹ khách, không khách nào khác; mỗi nhát cắt đổi vị trí máy (qua vai mẹ khách / dọc quầy từ trái / dọc quầy từ phải / góc thấp mặt quầy / từ lối đi) và đổi cỡ cảnh, không hai nhát liền cùng chỗ; máy tĩnh / slider / gimbal êm, mọi góc lệch, không chính diện, không lố; cảnh tua nhanh: tay nhân viên nhanh, lốc luôn nét; cảnh bé uống: nắng tự nhiên, ngang tầm bé",
+    "supers": "nhát claim: '20%' cạnh ngón tay chỉ · packshot: tên sản phẩm · khung cuối: logo + nút giỏ hàng ở 1/5 dưới",
+    "shots": {
+        "open": [
+            {
+                "id": "open_rush",
+                "size": "MS",
+                "cams": [
+                    "từ lối đi giữa kệ, máy tĩnh, tua nhanh (timelapse)",
+                    "dọc quầy từ đầu trái, máy tĩnh ngang vai, tua nhanh (timelapse)",
+                    "góc thấp ngang mặt quầy, máy tĩnh, tua nhanh (timelapse)",
+                    "dọc quầy từ đầu phải, slider ngang chậm, tua nhanh (timelapse)"
+                ],
+                "action": "Mở ca, tua nhanh: nhân viên đứng vững sau quầy, tay xếp gọn lốc 4 đứng giữa mặt quầy rồi lau nhanh mặt kính, lốc xoay mặt trước về máy và luôn nét; nét mặt tươi, nhanh tay mà không vội; cửa hàng gọn, không có khách nào khác",
+                "anchor": "bàn tay nhân viên đặt cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "từ lối đi giữa kệ, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)",
+                        "dọc quầy từ đầu trái, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)"
+                    ],
+                    "action": "Mở ca, tua nhanh: thân và tay nhân viên sau quầy xếp gọn lốc 4 đứng giữa mặt quầy rồi lau nhanh mặt kính, lốc xoay mặt trước về máy và luôn nét; cửa hàng gọn, không có khách nào khác; không lộ mặt ai"
+                }
+            },
+            {
+                "id": "open_restock",
+                "size": "MS",
+                "cams": [
+                    "dọc quầy từ đầu phải, máy tĩnh, tua nhanh (timelapse)",
+                    "dọc quầy từ đầu trái, slider ngang chậm, tua nhanh (timelapse)",
+                    "từ lối đi giữa kệ, máy tĩnh, tua nhanh (timelapse)",
+                    "góc thấp ngang mặt quầy, máy tĩnh, tua nhanh (timelapse)"
+                ],
+                "action": "Tua nhanh: nhân viên lấy lốc 4 từ kệ sau lưng đặt lên mặt quầy rồi lau nhanh mặt kính; lốc đứng yên nét, mặt trước xoay về máy, tay cô đặt phẳng cạnh lốc; cửa hàng gọn, không có khách nào khác",
+                "anchor": "bàn tay đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu phải, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)",
+                        "từ lối đi giữa kệ, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)"
+                    ],
+                    "action": "Tua nhanh: tay nhân viên lấy lốc 4 từ kệ đặt lên mặt quầy rồi lau nhanh mặt kính; lốc đứng yên nét, mặt trước xoay về máy, bàn tay đặt phẳng cạnh lốc; cửa hàng gọn, không có khách nào khác; không lộ mặt"
+                }
+            },
+            {
+                "id": "open_greet",
+                "size": "MS",
+                "cams": [
+                    "qua vai mẹ khách, gimbal tiến chậm",
+                    "dọc quầy từ đầu phải, máy tĩnh",
+                    "dọc quầy từ đầu trái, slider ngang chậm",
+                    "từ lối đi giữa kệ, máy tĩnh"
+                ],
+                "action": "Mẹ khách bước tới quầy, lưng về máy; nhân viên đã nâng sẵn lốc 4 trên lòng bàn tay ngang ngực, lốc xoay mặt trước về máy, mắt nhìn mẹ khách, nụ cười quen thuộc đến tự nhiên; cửa hàng gọn, không có khách nào khác",
+                "anchor": "lốc trên lòng bàn tay, cả bàn tay đỡ dưới",
+                "nf": {
+                    "cams": [
+                        "qua vai mẹ khách, gimbal tiến chậm, khung dưới cằm",
+                        "dọc quầy từ đầu phải, máy tĩnh, khung dưới cằm"
+                    ],
+                    "action": "Mẹ khách bước tới quầy, lưng về máy; tay nhân viên đã nâng sẵn lốc 4 trên lòng bàn tay ngang ngực, lốc xoay mặt trước về máy; chỉ thấy thân và tay; cửa hàng gọn, không có khách nào khác"
+                }
+            },
+            {
+                "id": "open_wipe",
+                "size": "MS",
+                "cams": [
+                    "từ lối đi giữa kệ, máy tĩnh, tua nhanh (timelapse)",
+                    "dọc quầy từ đầu trái, slider ngang chậm, tua nhanh (timelapse)",
+                    "góc thấp ngang mặt quầy, máy tĩnh, tua nhanh (timelapse)",
+                    "dọc quầy từ đầu phải, máy tĩnh, tua nhanh (timelapse)"
+                ],
+                "action": "Mở ca, tua nhanh: nhân viên lau nhanh mặt kính quầy bằng khăn mềm rồi nhấc khăn đi, bàn tay đặt phẳng cạnh lốc 4 đứng giữa mặt quầy; lốc mặt trước xoay về máy và luôn nét; nắng sớm hắt lên mặt kính; cửa hàng gọn, không có khách nào khác",
+                "anchor": "bàn tay nhân viên đặt cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "từ lối đi giữa kệ, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)",
+                        "dọc quầy từ đầu phải, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)"
+                    ],
+                    "action": "Mở ca, tua nhanh: tay nhân viên lau nhanh mặt kính quầy bằng khăn mềm rồi nhấc khăn đi, bàn tay đặt phẳng cạnh lốc 4 đứng giữa mặt quầy; lốc mặt trước xoay về máy và luôn nét; nắng sớm hắt lên mặt kính; cửa hàng gọn, không có khách nào khác; không lộ mặt ai"
+                }
+            },
+            {
+                "id": "open_shelf",
+                "size": "MS",
+                "cams": [
+                    "dọc quầy từ đầu trái, slider ngang chậm, tua nhanh (timelapse)",
+                    "từ lối đi giữa kệ, máy tĩnh, tua nhanh (timelapse)",
+                    "dọc quầy từ đầu phải, máy tĩnh, tua nhanh (timelapse)",
+                    "góc thấp ngang mặt quầy, slider ngang chậm, tua nhanh (timelapse)"
+                ],
+                "action": "Tua nhanh: nhân viên sắp lại kệ sau lưng cho thẳng hàng, quay về quầy đặt phẳng bàn tay cạnh lốc 4 đứng giữa mặt quầy; lốc mặt trước xoay về máy và luôn nét; nét mặt tươi, tay nhanh mà không vội; cửa hàng gọn, không có khách nào khác",
+                "anchor": "bàn tay đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu trái, slider ngang chậm, khung dưới cằm, tua nhanh (timelapse)",
+                        "từ lối đi giữa kệ, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)"
+                    ],
+                    "action": "Tua nhanh: tay nhân viên sắp lại kệ sau lưng cho thẳng hàng, rồi quay về quầy đặt phẳng bàn tay cạnh lốc 4 đứng giữa mặt quầy; lốc mặt trước xoay về máy và luôn nét; chỉ thấy tay và thân áo; cửa hàng gọn, không có khách nào khác; không lộ mặt"
+                }
+            },
+            {
+                "id": "open_lift",
+                "size": "MCU",
+                "cams": [
+                    "dọc quầy từ đầu phải, máy tĩnh, tua nhanh (timelapse)",
+                    "dọc quầy từ đầu trái, máy tĩnh, tua nhanh (timelapse)",
+                    "góc thấp ngang mặt quầy, máy tĩnh, tua nhanh (timelapse)",
+                    "từ lối đi giữa kệ, máy tĩnh, tua nhanh (timelapse)"
+                ],
+                "action": "Tua nhanh: nhân viên nhấc lốc 4 lên lòng bàn tay, cả bàn tay đỡ dưới, lau nhanh mặt kính quầy bằng tay kia rồi đặt lốc đứng xuống lại; lốc mặt trước xoay về máy và luôn nét, bàn tay đặt phẳng cạnh lốc; cửa hàng gọn, không có khách nào khác",
+                "anchor": "lốc trên lòng bàn tay, cả bàn tay đỡ dưới",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu phải, máy tĩnh, chỉ thấy tay, tua nhanh (timelapse)",
+                        "góc thấp ngang mặt quầy, máy tĩnh, chỉ thấy tay, tua nhanh (timelapse)"
+                    ],
+                    "action": "Tua nhanh: tay nhân viên nhấc lốc 4 lên lòng bàn tay, cả bàn tay đỡ dưới, lau nhanh mặt kính quầy bằng tay kia rồi đặt lốc đứng xuống lại; lốc mặt trước xoay về máy và luôn nét, bàn tay đặt phẳng cạnh lốc; cửa hàng gọn, không có khách nào khác; không lộ mặt"
+                }
+            },
+            {
+                "id": "open_enter",
+                "size": "MS",
+                "cams": [
+                    "từ lối đi giữa kệ, máy tĩnh",
+                    "qua vai mẹ khách, gimbal tiến chậm",
+                    "dọc quầy từ đầu trái, máy tĩnh",
+                    "dọc quầy từ đầu phải, slider ngang chậm"
+                ],
+                "action": "Mẹ khách đi dọc lối đi giữa kệ về phía quầy, lưng về máy; sau quầy nhân viên ngẩng lên, bàn tay vẫn đặt phẳng cạnh lốc 4 đứng giữa mặt quầy, lốc mặt trước xoay về máy; cửa hàng gọn, không có khách nào khác",
+                "anchor": "bàn tay đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "từ lối đi giữa kệ, máy tĩnh, khung dưới cằm",
+                        "dọc quầy từ đầu phải, slider ngang chậm, khung dưới cằm"
+                    ],
+                    "action": "Mẹ khách đi dọc lối đi giữa kệ về phía quầy, chỉ thấy lưng về máy từ vai trở xuống; sau quầy tay nhân viên đặt phẳng cạnh lốc 4 đứng giữa mặt quầy, lốc mặt trước xoay về máy; cửa hàng gọn, không có khách nào khác; không lộ mặt"
+                }
+            },
+            {
+                "id": "open_register",
+                "size": "MS",
+                "cams": [
+                    "dọc quầy từ đầu trái, máy tĩnh, tua nhanh (timelapse)",
+                    "dọc quầy từ đầu phải, slider ngang chậm, tua nhanh (timelapse)",
+                    "từ lối đi giữa kệ, máy tĩnh, tua nhanh (timelapse)",
+                    "góc thấp ngang mặt quầy, slider ngang chậm, tua nhanh (timelapse)"
+                ],
+                "action": "Tua nhanh: nhân viên bật máy tính tiền, lau nhanh màn hình rồi đặt phẳng bàn tay cạnh lốc 4 đứng giữa mặt quầy; lốc mặt trước xoay về máy và luôn nét; nhanh tay mà không vội; cửa hàng gọn, không có khách nào khác",
+                "anchor": "bàn tay đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu trái, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)",
+                        "dọc quầy từ đầu phải, slider ngang chậm, khung dưới cằm, tua nhanh (timelapse)"
+                    ],
+                    "action": "Tua nhanh: tay nhân viên bật máy tính tiền, lau nhanh màn hình rồi đặt phẳng bàn tay cạnh lốc 4 đứng giữa mặt quầy; lốc mặt trước xoay về máy và luôn nét; chỉ thấy tay và thân áo; cửa hàng gọn, không có khách nào khác; không lộ mặt"
+                }
+            }
+        ],
+        "sell": [
+            {
+                "id": "sell_show",
+                "size": "MS",
+                "cams": [
+                    "qua vai mẹ khách, máy tĩnh, tua nhanh (timelapse)",
+                    "dọc quầy từ đầu trái, slider tiến chậm, tua nhanh (timelapse)",
+                    "dọc quầy từ đầu phải, máy tĩnh, tua nhanh (timelapse)",
+                    "từ lối đi giữa kệ, máy tĩnh, tua nhanh (timelapse)"
+                ],
+                "action": "Tua nhanh: nhân viên tư vấn, miệng nói nhanh tự nhiên nhưng không tiếng, nghiêng người qua quầy đưa lốc 4 trên lòng bàn tay về phía mẹ khách, tay kia mở lòng bàn tay giới thiệu mặt trước, mắt chuyển giữa lốc và mẹ khách; lốc xoay mặt trước về máy và luôn nét",
+                "anchor": "lốc trên lòng bàn tay, cả bàn tay đỡ",
+                "nf": {
+                    "cams": [
+                        "qua vai mẹ khách, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)",
+                        "dọc quầy từ đầu phải, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)"
+                    ],
+                    "action": "Tua nhanh: tay nhân viên đưa lốc 4 trên lòng bàn tay qua quầy về phía mẹ khách, tay kia mở lòng bàn tay giới thiệu mặt trước, cử chỉ tư vấn nhanh tự nhiên; chỉ thấy tay và thân, lốc xoay mặt trước về máy và luôn nét"
+                },
+                "kind": "show"
+            },
+            {
+                "id": "sell_read",
+                "size": "MCU",
+                "cams": [
+                    "qua vai mẹ khách, máy tĩnh, tua nhanh (timelapse)",
+                    "dọc quầy từ đầu phải, gimbal tiến chậm, tua nhanh (timelapse)",
+                    "dọc quầy từ đầu trái, máy tĩnh, tua nhanh (timelapse)",
+                    "góc thấp ngang mặt quầy, máy tĩnh, tua nhanh (timelapse)"
+                ],
+                "action": "Mẹ khách đỡ lốc 4 trên lòng bàn tay, mặt trước hướng về mẹ và về máy sau vai, mắt đọc dọc mặt hộp; bên kia quầy nhân viên tư vấn tua nhanh, miệng nói nhanh tự nhiên nhưng không tiếng, tay chỉ dọc mặt hộp",
+                "anchor": "lốc trên lòng bàn tay mẹ khách, cả bàn tay đỡ",
+                "nf": {
+                    "cams": [
+                        "qua vai mẹ khách, máy tĩnh, khung dưới cằm",
+                        "dọc quầy từ đầu phải, gimbal tiến chậm, khung dưới cằm, tua nhanh (timelapse)"
+                    ],
+                    "action": "Lòng bàn tay mẹ khách đỡ lốc 4, mặt trước hướng về máy sau vai, ngón cái lướt nhẹ dọc mép hộp; bên kia quầy chỉ thấy tay nhân viên đặt phẳng trên mặt kính chờ"
+                },
+                "kind": "read"
+            },
+            {
+                "id": "sell_bag",
+                "size": "MS",
+                "cams": [
+                    "dọc quầy từ đầu phải, máy tĩnh, tua nhanh (timelapse)",
+                    "dọc quầy từ đầu trái, slider ngang chậm, tua nhanh (timelapse)",
+                    "qua vai mẹ khách, máy tĩnh, tua nhanh (timelapse)",
+                    "góc thấp ngang mặt quầy, máy tĩnh, tua nhanh (timelapse)"
+                ],
+                "action": "Tua nhanh: nhân viên gói gọn, cho lốc 4 vào túi giấy, bốn nắp cam lộ trên miệng túi, túi cao hơn lốc nhiều; động tác dứt khoát, đều tay, mẹ khách chờ trước quầy",
+                "anchor": "túi cao hơn lốc nhiều, tay nhân viên giữ quai",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu phải, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)",
+                        "qua vai mẹ khách, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)"
+                    ],
+                    "action": "Tua nhanh: tay nhân viên cho lốc 4 vào túi giấy trên quầy, bốn nắp cam lộ trên miệng túi, túi cao hơn lốc nhiều; chỉ thấy tay và thân, động tác dứt khoát, đều tay"
+                },
+                "kind": "bag"
+            },
+            {
+                "id": "sell_listen",
+                "size": "MS",
+                "cams": [
+                    "qua vai mẹ khách, máy tĩnh, tua nhanh (timelapse)",
+                    "dọc quầy từ đầu trái, máy tĩnh, tua nhanh (timelapse)",
+                    "dọc quầy từ đầu phải, slider tiến chậm, tua nhanh (timelapse)",
+                    "từ lối đi giữa kệ, máy tĩnh, tua nhanh (timelapse)"
+                ],
+                "action": "Tua nhanh: nhân viên tư vấn, miệng nói nhanh tự nhiên nhưng không tiếng, nâng lốc 4 trên lòng bàn tay trước mặt mẹ khách; mẹ khách nghiêng người qua quầy lắng nghe, tay đặt lên mép quầy; lốc xoay mặt trước về máy và luôn nét",
+                "anchor": "lốc trên lòng bàn tay, cả bàn tay đỡ",
+                "nf": {
+                    "cams": [
+                        "qua vai mẹ khách, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)",
+                        "dọc quầy từ đầu phải, slider tiến chậm, khung dưới cằm, tua nhanh (timelapse)"
+                    ],
+                    "action": "Tua nhanh: tay nhân viên nâng lốc 4 trên lòng bàn tay trước mẹ khách, cử chỉ tư vấn nhanh tự nhiên; tay mẹ khách đặt lên mép quầy; chỉ thấy tay và thân, lốc xoay mặt trước về máy và luôn nét"
+                },
+                "kind": "listen"
+            },
+            {
+                "id": "sell_pick",
+                "size": "MCU",
+                "cams": [
+                    "qua vai mẹ khách, máy tĩnh, tua nhanh (timelapse)",
+                    "dọc quầy từ đầu phải, máy tĩnh, tua nhanh (timelapse)",
+                    "dọc quầy từ đầu trái, slider tiến chậm, tua nhanh (timelapse)",
+                    "góc thấp ngang mặt quầy, máy tĩnh, tua nhanh (timelapse)"
+                ],
+                "action": "Tua nhanh: nhân viên tư vấn, miệng nói nhanh tự nhiên nhưng không tiếng, đặt lốc 4 đứng giữa mặt quầy rồi mở lòng bàn tay mời; ngón tay mẹ khách chỉ về phía lốc rồi gật nhẹ; lốc mặt trước xoay về máy và luôn nét",
+                "anchor": "bàn tay nhân viên mở cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "qua vai mẹ khách, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)",
+                        "góc thấp ngang mặt quầy, máy tĩnh, chỉ thấy tay, tua nhanh (timelapse)"
+                    ],
+                    "action": "Tua nhanh: tay nhân viên đặt lốc 4 đứng giữa mặt quầy rồi mở lòng bàn tay mời; ngón tay mẹ khách chỉ về phía lốc; chỉ thấy tay, lốc mặt trước xoay về máy và luôn nét"
+                },
+                "kind": "pick"
+            },
+            {
+                "id": "sell_explain",
+                "size": "MS",
+                "cams": [
+                    "dọc quầy từ đầu phải, máy tĩnh, tua nhanh (timelapse)",
+                    "dọc quầy từ đầu trái, slider ngang chậm, tua nhanh (timelapse)",
+                    "qua vai mẹ khách, gimbal tiến chậm, tua nhanh (timelapse)",
+                    "từ lối đi giữa kệ, máy tĩnh, tua nhanh (timelapse)"
+                ],
+                "action": "Tua nhanh: nhân viên tư vấn, miệng nói nhanh tự nhiên nhưng không tiếng, một bàn tay đặt phẳng cạnh lốc 4 đứng trên mặt quầy, tay kia mở lòng bàn tay lướt ngang phía trên lốc như điểm qua từng ý, không chạm; mẹ khách gật nhẹ; lốc mặt trước xoay về máy",
+                "anchor": "bàn tay đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu phải, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)",
+                        "qua vai mẹ khách, gimbal tiến chậm, khung dưới cằm, tua nhanh (timelapse)"
+                    ],
+                    "action": "Tua nhanh: một bàn tay nhân viên đặt phẳng cạnh lốc 4 đứng trên mặt quầy, tay kia mở lòng bàn tay lướt ngang phía trên lốc như điểm qua từng ý, không chạm; chỉ thấy tay và thân, lốc mặt trước xoay về máy"
+                },
+                "kind": "explain"
+            },
+            {
+                "id": "sell_fetch",
+                "size": "MS",
+                "cams": [
+                    "dọc quầy từ đầu trái, máy tĩnh, tua nhanh (timelapse)",
+                    "từ lối đi giữa kệ, máy tĩnh, tua nhanh (timelapse)",
+                    "dọc quầy từ đầu phải, slider ngang chậm, tua nhanh (timelapse)",
+                    "qua vai mẹ khách, máy tĩnh, tua nhanh (timelapse)"
+                ],
+                "action": "Tua nhanh: nhân viên quay sang kệ sau lưng lấy lốc 4 xuống, đặt lên lòng bàn tay đưa về phía mẹ khách, miệng nói nhanh tự nhiên nhưng không tiếng; mẹ khách chờ trước quầy, lốc xoay mặt trước về máy và luôn nét",
+                "anchor": "lốc trên lòng bàn tay, cả bàn tay đỡ dưới",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu trái, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)",
+                        "từ lối đi giữa kệ, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)"
+                    ],
+                    "action": "Tua nhanh: tay nhân viên lấy lốc 4 từ kệ sau lưng xuống, đặt lên lòng bàn tay đưa qua quầy về phía mẹ khách; chỉ thấy tay và thân, lốc xoay mặt trước về máy và luôn nét"
+                },
+                "kind": "fetch"
+            },
+            {
+                "id": "sell_touch",
+                "size": "MCU",
+                "cams": [
+                    "dọc quầy từ đầu phải, slider tiến chậm, tua nhanh (timelapse)",
+                    "qua vai mẹ khách, máy tĩnh, tua nhanh (timelapse)",
+                    "dọc quầy từ đầu trái, máy tĩnh, tua nhanh (timelapse)",
+                    "góc thấp ngang mặt quầy, máy tĩnh, tua nhanh (timelapse)"
+                ],
+                "action": "Tua nhanh: lốc 4 đứng trên mặt quầy, mặt trước xoay về máy và luôn nét; bàn tay mẹ khách đặt phẳng cạnh lốc, bên kia quầy nhân viên tư vấn, miệng nói nhanh tự nhiên nhưng không tiếng, tay chỉ dọc mép hộp",
+                "anchor": "bàn tay mẹ khách đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu phải, slider tiến chậm, chỉ thấy tay, tua nhanh (timelapse)",
+                        "góc thấp ngang mặt quầy, máy tĩnh, chỉ thấy tay, tua nhanh (timelapse)"
+                    ],
+                    "action": "Tua nhanh: lốc 4 đứng trên mặt quầy, mặt trước xoay về máy và luôn nét; bàn tay mẹ khách đặt phẳng cạnh lốc, bên kia quầy bàn tay nhân viên chỉ dọc mép hộp"
+                },
+                "kind": "touch"
+            }
+        ],
+        "pay": [
+            {
+                "id": "pay_qr",
+                "size": "MCU",
+                "cams": [
+                    "dọc quầy từ đầu trái, máy tĩnh, tua nhanh (timelapse)",
+                    "qua vai mẹ khách, máy tĩnh, tua nhanh (timelapse)",
+                    "dọc quầy từ đầu phải, máy tĩnh, tua nhanh (timelapse)",
+                    "góc thấp ngang mặt quầy, máy tĩnh, tua nhanh (timelapse)"
+                ],
+                "action": "Tua nhanh: mẹ khách đưa điện thoại quét mã QR đặt trên quầy, lốc 4 đứng cạnh mã, mặt trước xoay về máy; nhân viên đặt phẳng bàn tay cạnh lốc, gật đầu khi máy báo xong",
+                "anchor": "bàn tay nhân viên đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu trái, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)",
+                        "dọc quầy từ đầu phải, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)"
+                    ],
+                    "action": "Tua nhanh: tay mẹ khách đưa điện thoại quét mã QR trên quầy, lốc 4 đứng cạnh mã, mặt trước xoay về máy; bàn tay nhân viên đặt phẳng cạnh lốc; không lộ mặt"
+                },
+                "kind": "qr"
+            },
+            {
+                "id": "pay_handbag",
+                "size": "MS",
+                "cams": [
+                    "dọc quầy từ đầu phải, máy tĩnh",
+                    "qua vai mẹ khách, gimbal tiến chậm",
+                    "dọc quầy từ đầu trái, máy tĩnh",
+                    "từ lối đi giữa kệ, máy tĩnh"
+                ],
+                "action": "Tốc độ thật: nhân viên trao túi giấy qua quầy, bốn nắp cam của lốc 4 lộ trên miệng túi; mẹ khách đón quai túi, tay nhân viên và tay mẹ khách gặp nhau trên mặt kính",
+                "anchor": "túi cao hơn lốc nhiều, tay cầm quai",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu phải, máy tĩnh, khung dưới cằm",
+                        "dọc quầy từ đầu trái, máy tĩnh, khung dưới cằm"
+                    ],
+                    "action": "Tốc độ thật: tay nhân viên trao túi giấy qua quầy, bốn nắp cam của lốc 4 lộ trên miệng túi; tay mẹ khách đón quai túi trên mặt kính; chỉ thấy tay"
+                },
+                "kind": "bag"
+            },
+            {
+                "id": "pay_register",
+                "size": "MS",
+                "cams": [
+                    "dọc quầy từ đầu trái, slider ngang chậm, tua nhanh (timelapse)",
+                    "dọc quầy từ đầu phải, máy tĩnh, tua nhanh (timelapse)",
+                    "qua vai mẹ khách, máy tĩnh, tua nhanh (timelapse)",
+                    "góc thấp ngang mặt quầy, máy tĩnh, tua nhanh (timelapse)"
+                ],
+                "action": "Tua nhanh: nhân viên gõ máy tính tiền, xé hóa đơn, quay lại đặt phẳng bàn tay cạnh lốc 4 đang đứng trên mặt quầy, lốc mặt trước xoay về máy; mẹ khách chờ ở mép khung",
+                "anchor": "bàn tay đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu trái, slider ngang chậm, khung dưới cằm, tua nhanh (timelapse)",
+                        "dọc quầy từ đầu phải, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)",
+                        "qua vai mẹ khách, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)"
+                    ],
+                    "action": "Tua nhanh: tay nhân viên gõ máy tính tiền, xé hóa đơn, rồi đặt phẳng bàn tay cạnh lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; không lộ mặt"
+                },
+                "kind": "register"
+            },
+            {
+                "id": "pay_cash",
+                "size": "MS",
+                "cams": [
+                    "dọc quầy từ đầu phải, máy tĩnh, tua nhanh (timelapse)",
+                    "qua vai mẹ khách, máy tĩnh, tua nhanh (timelapse)",
+                    "dọc quầy từ đầu trái, slider ngang chậm, tua nhanh (timelapse)",
+                    "góc thấp ngang mặt quầy, máy tĩnh, tua nhanh (timelapse)"
+                ],
+                "action": "Tua nhanh: mẹ khách đưa tờ tiền qua quầy, tay nhân viên nhận bỏ vào ngăn kéo rồi đặt lại tiền thối vào lòng bàn tay mẹ khách; lốc 4 đứng cạnh máy tính tiền, mặt trước xoay về máy và luôn nét",
+                "anchor": "bàn tay nhân viên đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu phải, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)",
+                        "góc thấp ngang mặt quầy, máy tĩnh, chỉ thấy tay, tua nhanh (timelapse)"
+                    ],
+                    "action": "Tua nhanh: tay mẹ khách đưa tờ tiền qua quầy, tay nhân viên nhận bỏ vào ngăn kéo rồi đặt lại tiền thối vào lòng bàn tay mẹ khách; lốc 4 đứng cạnh máy tính tiền, mặt trước xoay về máy và luôn nét; chỉ thấy tay"
+                },
+                "kind": "cash"
+            },
+            {
+                "id": "pay_receipt",
+                "size": "MCU",
+                "cams": [
+                    "dọc quầy từ đầu trái, máy tĩnh, tua nhanh (timelapse)",
+                    "dọc quầy từ đầu phải, slider ngang chậm, tua nhanh (timelapse)",
+                    "góc thấp ngang mặt quầy, máy tĩnh, tua nhanh (timelapse)",
+                    "qua vai mẹ khách, máy tĩnh, tua nhanh (timelapse)"
+                ],
+                "action": "Tua nhanh: nhân viên xé hóa đơn đặt lên mặt quầy cạnh lốc 4, đầu ngón tay giữ nhẹ tờ hóa đơn; lốc đứng yên nét, mặt trước xoay về máy, bàn tay mẹ khách vươn vào nhận",
+                "anchor": "bàn tay nhân viên đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu trái, máy tĩnh, chỉ thấy tay, tua nhanh (timelapse)",
+                        "góc thấp ngang mặt quầy, máy tĩnh, chỉ thấy tay, tua nhanh (timelapse)"
+                    ],
+                    "action": "Tua nhanh: tay nhân viên xé hóa đơn đặt lên mặt quầy cạnh lốc 4, đầu ngón tay giữ nhẹ tờ hóa đơn; lốc đứng yên nét, mặt trước xoay về máy, bàn tay mẹ khách vươn vào nhận; chỉ thấy tay"
+                },
+                "kind": "receipt"
+            },
+            {
+                "id": "pay_card",
+                "size": "MS",
+                "cams": [
+                    "qua vai mẹ khách, máy tĩnh, tua nhanh (timelapse)",
+                    "dọc quầy từ đầu trái, máy tĩnh, tua nhanh (timelapse)",
+                    "dọc quầy từ đầu phải, gimbal tiến chậm, tua nhanh (timelapse)",
+                    "từ lối đi giữa kệ, máy tĩnh, tua nhanh (timelapse)"
+                ],
+                "action": "Tua nhanh: mẹ khách chạm thẻ lên máy quẹt đặt trên quầy, màn hình sáng báo xong; lốc 4 đứng cạnh máy, mặt trước xoay về máy và luôn nét; bàn tay nhân viên đặt phẳng cạnh lốc",
+                "anchor": "bàn tay nhân viên đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "qua vai mẹ khách, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)",
+                        "dọc quầy từ đầu trái, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)"
+                    ],
+                    "action": "Tua nhanh: tay mẹ khách chạm thẻ lên máy quẹt đặt trên quầy, màn hình sáng báo xong; lốc 4 đứng cạnh máy, mặt trước xoay về máy và luôn nét; bàn tay nhân viên đặt phẳng cạnh lốc; chỉ thấy tay"
+                },
+                "kind": "card"
+            },
+            {
+                "id": "pay_scan",
+                "size": "MCU",
+                "cams": [
+                    "dọc quầy từ đầu phải, máy tĩnh, tua nhanh (timelapse)",
+                    "dọc quầy từ đầu trái, slider ngang chậm, tua nhanh (timelapse)",
+                    "góc thấp ngang mặt quầy, máy tĩnh, tua nhanh (timelapse)",
+                    "qua vai mẹ khách, máy tĩnh, tua nhanh (timelapse)"
+                ],
+                "action": "Tua nhanh: nhân viên cầm máy quét lướt ngang phía trên lốc 4 đứng trên mặt quầy, không chạm vào hộp; lốc đứng yên nét, mặt trước xoay về máy, bàn tay mẹ khách chờ trên mép quầy",
+                "anchor": "bàn tay nhân viên cầm máy quét cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu phải, máy tĩnh, chỉ thấy tay, tua nhanh (timelapse)",
+                        "góc thấp ngang mặt quầy, máy tĩnh, chỉ thấy tay, tua nhanh (timelapse)"
+                    ],
+                    "action": "Tua nhanh: tay nhân viên cầm máy quét lướt ngang phía trên lốc 4 đứng trên mặt quầy, không chạm vào hộp; lốc đứng yên nét, mặt trước xoay về máy, tay mẹ khách chờ trên mép quầy; chỉ thấy tay"
+                },
+                "kind": "scan"
+            },
+            {
+                "id": "pay_total",
+                "size": "MS",
+                "cams": [
+                    "dọc quầy từ đầu trái, slider ngang chậm, tua nhanh (timelapse)",
+                    "qua vai mẹ khách, máy tĩnh, tua nhanh (timelapse)",
+                    "dọc quầy từ đầu phải, máy tĩnh, tua nhanh (timelapse)",
+                    "từ lối đi giữa kệ, máy tĩnh, tua nhanh (timelapse)"
+                ],
+                "action": "Tua nhanh: nhân viên xoay màn hình thanh toán sang cho mẹ khách xem, mẹ khách gật nhẹ; lốc 4 đứng cạnh máy tính tiền, mặt trước xoay về máy và luôn nét, bàn tay nhân viên đặt phẳng cạnh lốc",
+                "anchor": "bàn tay nhân viên đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu trái, slider ngang chậm, khung dưới cằm, tua nhanh (timelapse)",
+                        "qua vai mẹ khách, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)"
+                    ],
+                    "action": "Tua nhanh: tay nhân viên xoay màn hình thanh toán sang cho mẹ khách xem; lốc 4 đứng cạnh máy tính tiền, mặt trước xoay về máy và luôn nét, bàn tay nhân viên đặt phẳng cạnh lốc; chỉ thấy tay và thân"
+                },
+                "kind": "total"
+            }
+        ],
+        "claim_point": [
+            {
+                "id": "cp_counter_20",
+                "size": "MCU",
+                "cams": [
+                    "góc thấp ngang mặt quầy, máy tĩnh",
+                    "dọc quầy từ đầu phải, slider tiến rất chậm",
+                    "dọc quầy từ đầu trái, máy tĩnh"
+                ],
+                "action": "Tốc độ thật, nhịp chậm lại: lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; đầu ngón trỏ nhân viên đặt lên con số 20% trên khiên canxi ở góc phải dưới của hộp ngoài cùng bên phải, giữ yên một nhịp, cả bàn tay trong khung",
+                "anchor": "đầu ngón trỏ trên khiên, cả bàn tay trong khung",
+                "nf": {
+                    "cams": [
+                        "góc thấp ngang mặt quầy, máy tĩnh, chỉ thấy tay",
+                        "dọc quầy từ đầu phải, slider tiến rất chậm, chỉ thấy tay"
+                    ],
+                    "action": "Tốc độ thật, nhịp chậm lại: lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; đầu ngón trỏ nhân viên đặt lên con số 20% trên khiên canxi ở góc phải dưới của hộp ngoài cùng bên phải, giữ yên một nhịp, cả bàn tay trong khung"
+                },
+                "hero": true
+            },
+            {
+                "id": "cp_palm_20",
+                "size": "MCU",
+                "cams": [
+                    "qua vai mẹ khách, máy tĩnh",
+                    "dọc quầy từ đầu trái, gimbal tiến chậm",
+                    "dọc quầy từ đầu phải, máy tĩnh",
+                    "góc thấp ngang mặt quầy, máy tĩnh"
+                ],
+                "action": "Tốc độ thật: nhân viên đỡ lốc 4 trên lòng bàn tay trước quầy, mặt trước xoay về máy; đầu ngón trỏ tay kia chạm con số 20% trên khiên canxi của hộp ngoài cùng bên phải, giữ yên một nhịp cho mẹ khách nhìn rõ",
+                "anchor": "lốc trên lòng bàn tay, ngón trỏ trên khiên",
+                "nf": {
+                    "cams": [
+                        "qua vai mẹ khách, máy tĩnh, chỉ thấy tay",
+                        "dọc quầy từ đầu trái, gimbal tiến chậm, chỉ thấy tay"
+                    ],
+                    "action": "Tốc độ thật: lòng bàn tay nhân viên đỡ lốc 4 trước quầy, mặt trước xoay về máy; đầu ngón trỏ tay kia chạm con số 20% trên khiên canxi của hộp ngoài cùng bên phải, giữ yên một nhịp"
+                },
+                "hero": true
+            },
+            {
+                "id": "cp_mom_hold_20",
+                "size": "MCU",
+                "cams": [
+                    "qua vai mẹ khách, máy tĩnh",
+                    "dọc quầy từ đầu phải, máy tĩnh",
+                    "dọc quầy từ đầu trái, gimbal tiến chậm"
+                ],
+                "action": "Tốc độ thật: mẹ khách đỡ lốc 4 trên lòng bàn tay, mặt trước xoay về máy; đầu ngón trỏ nhân viên qua quầy chạm con số 20% trên khiên canxi của hộp ngoài cùng bên phải, giữ yên một nhịp cho mẹ khách nhìn rõ",
+                "anchor": "lốc trên lòng bàn tay mẹ khách, ngón trỏ trên khiên",
+                "nf": {
+                    "cams": [
+                        "qua vai mẹ khách, máy tĩnh, chỉ thấy tay",
+                        "dọc quầy từ đầu phải, máy tĩnh, chỉ thấy tay"
+                    ],
+                    "action": "Tốc độ thật: lòng bàn tay mẹ khách đỡ lốc 4, mặt trước xoay về máy; đầu ngón trỏ nhân viên qua quầy chạm con số 20% trên khiên canxi của hộp ngoài cùng bên phải, giữ yên một nhịp"
+                },
+                "hero": true
+            },
+            {
+                "id": "cp_lean_20",
+                "size": "MS",
+                "cams": [
+                    "qua vai mẹ khách, máy tĩnh",
+                    "dọc quầy từ đầu trái, máy tĩnh",
+                    "dọc quầy từ đầu phải, slider tiến rất chậm",
+                    "từ lối đi giữa kệ, máy tĩnh"
+                ],
+                "action": "Tốc độ thật, nhịp chậm lại: lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; đầu ngón trỏ nhân viên chạm con số 20% trên khiên canxi của hộp ngoài cùng bên phải, giữ yên một nhịp; mẹ khách nghiêng người vào mép khung, mắt theo ngón tay",
+                "anchor": "đầu ngón trỏ trên khiên, cả bàn tay trong khung",
+                "nf": {
+                    "cams": [
+                        "qua vai mẹ khách, máy tĩnh, chỉ thấy tay",
+                        "dọc quầy từ đầu trái, máy tĩnh, chỉ thấy tay"
+                    ],
+                    "action": "Tốc độ thật, nhịp chậm lại: lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; đầu ngón trỏ nhân viên chạm con số 20% trên khiên canxi của hộp ngoài cùng bên phải, giữ yên một nhịp; tay mẹ khách đặt trên mép quầy"
+                },
+                "hero": true
+            },
+            {
+                "id": "cp_slide_20",
+                "size": "MCU",
+                "cams": [
+                    "góc thấp ngang mặt quầy, slider tiến rất chậm",
+                    "dọc quầy từ đầu trái, máy tĩnh",
+                    "dọc quầy từ đầu phải, máy tĩnh"
+                ],
+                "action": "Tốc độ thật, nhịp chậm lại: lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; đầu ngón trỏ nhân viên lướt nhẹ từ mép hộp ngoài cùng bên phải lên khiên canxi rồi dừng trên con số 20%, giữ yên một nhịp, cả bàn tay trong khung",
+                "anchor": "đầu ngón trỏ trên khiên, cả bàn tay trong khung",
+                "nf": {
+                    "cams": [
+                        "góc thấp ngang mặt quầy, slider tiến rất chậm, chỉ thấy tay",
+                        "dọc quầy từ đầu phải, máy tĩnh, chỉ thấy tay"
+                    ],
+                    "action": "Tốc độ thật, nhịp chậm lại: lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; đầu ngón trỏ nhân viên lướt nhẹ từ mép hộp ngoài cùng bên phải lên khiên canxi rồi dừng trên con số 20%, giữ yên một nhịp, cả bàn tay trong khung"
+                },
+                "hero": true
+            },
+            {
+                "id": "cp_tap_20",
+                "size": "MCU",
+                "cams": [
+                    "dọc quầy từ đầu phải, slider ngang chậm",
+                    "qua vai mẹ khách, máy tĩnh",
+                    "góc thấp ngang mặt quầy, máy tĩnh",
+                    "dọc quầy từ đầu trái, gimbal tiến chậm"
+                ],
+                "action": "Tốc độ thật: lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; đầu ngón trỏ nhân viên gõ nhẹ một lần lên con số 20% trên khiên canxi của hộp ngoài cùng bên phải rồi giữ yên một nhịp, bàn tay còn lại đặt phẳng cạnh lốc",
+                "anchor": "đầu ngón trỏ trên khiên, bàn tay kia đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu phải, slider ngang chậm, chỉ thấy tay",
+                        "góc thấp ngang mặt quầy, máy tĩnh, chỉ thấy tay"
+                    ],
+                    "action": "Tốc độ thật: lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; đầu ngón trỏ nhân viên gõ nhẹ một lần lên con số 20% trên khiên canxi của hộp ngoài cùng bên phải rồi giữ yên một nhịp, bàn tay còn lại đặt phẳng cạnh lốc"
+                },
+                "hero": true
+            },
+            {
+                "id": "cp_raise_20",
+                "size": "MS",
+                "cams": [
+                    "dọc quầy từ đầu trái, máy tĩnh",
+                    "qua vai mẹ khách, gimbal tiến chậm",
+                    "dọc quầy từ đầu phải, máy tĩnh",
+                    "từ lối đi giữa kệ, máy tĩnh"
+                ],
+                "action": "Tốc độ thật: nhân viên nâng lốc 4 trên lòng bàn tay lên ngang ngực trước quầy, mặt trước xoay về máy; đầu ngón trỏ tay kia chạm con số 20% trên khiên canxi của hộp ngoài cùng bên phải, giữ yên một nhịp; mẹ khách nghiêng người nhìn theo",
+                "anchor": "lốc trên lòng bàn tay, ngón trỏ trên khiên",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu trái, máy tĩnh, khung dưới cằm",
+                        "qua vai mẹ khách, gimbal tiến chậm, chỉ thấy tay"
+                    ],
+                    "action": "Tốc độ thật: lòng bàn tay nhân viên nâng lốc 4 lên ngang ngực trước quầy, mặt trước xoay về máy; đầu ngón trỏ tay kia chạm con số 20% trên khiên canxi của hộp ngoài cùng bên phải, giữ yên một nhịp; chỉ thấy tay và thân"
+                },
+                "hero": true
+            }
+        ],
+        "point_pack": [
+            {
+                "id": "pp_present",
+                "size": "MS",
+                "cams": [
+                    "dọc quầy từ đầu phải, máy tĩnh",
+                    "dọc quầy từ đầu trái, slider ngang chậm",
+                    "qua vai mẹ khách, máy tĩnh",
+                    "góc thấp ngang mặt quầy, slider ngang chậm"
+                ],
+                "action": "Lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; nhân viên mở lòng bàn tay hướng về lốc như mời, tay kia đặt phẳng cạnh lốc, mắt sang mẹ khách đứng mép khung; nhân viên chỉ thấy một phần, đứng vững, tươi",
+                "anchor": "bàn tay đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu phải, máy tĩnh, khung dưới cằm",
+                        "qua vai mẹ khách, máy tĩnh, khung dưới cằm"
+                    ],
+                    "action": "Lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; bàn tay nhân viên mở hướng về lốc như mời, tay kia đặt phẳng cạnh lốc; chỉ thấy tay và thân áo đồng phục"
+                },
+                "hero": true
+            },
+            {
+                "id": "pp_tap",
+                "size": "MCU",
+                "cams": [
+                    "góc thấp ngang mặt quầy, slider tiến rất chậm",
+                    "dọc quầy từ đầu trái, máy tĩnh",
+                    "dọc quầy từ đầu phải, máy tĩnh"
+                ],
+                "action": "Packshot: lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; ngón trỏ nhân viên gõ nhẹ lên giữa lốc rồi đặt phẳng bàn tay cạnh lốc, giữ yên",
+                "anchor": "bàn tay đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "góc thấp ngang mặt quầy, slider tiến rất chậm, chỉ thấy tay",
+                        "dọc quầy từ đầu phải, slider tiến rất chậm, chỉ thấy tay"
+                    ],
+                    "action": "Packshot: lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; ngón trỏ nhân viên gõ nhẹ lên giữa lốc rồi đặt phẳng bàn tay cạnh lốc, giữ yên"
+                },
+                "hero": true
+            },
+            {
+                "id": "pp_offer",
+                "size": "MS",
+                "cams": [
+                    "dọc quầy từ đầu phải, máy tĩnh",
+                    "qua vai mẹ khách, máy tĩnh",
+                    "dọc quầy từ đầu trái, slider ngang chậm",
+                    "từ lối đi giữa kệ, máy tĩnh"
+                ],
+                "action": "Nhân viên đặt lốc 4 đứng trên mặt quầy, cả bàn tay đỡ dưới đáy lúc đặt, mặt trước xoay về máy; rồi mở lòng bàn tay hướng về lốc như mời, mắt sang mẹ khách đứng mép khung; đứng vững, tươi",
+                "anchor": "bàn tay mở hướng về lốc, tay kia đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu phải, máy tĩnh, khung dưới cằm",
+                        "qua vai mẹ khách, máy tĩnh, khung dưới cằm"
+                    ],
+                    "action": "Tay nhân viên đặt lốc 4 đứng trên mặt quầy, cả bàn tay đỡ dưới đáy lúc đặt, mặt trước xoay về máy; rồi bàn tay mở hướng về lốc như mời; chỉ thấy tay và thân áo đồng phục"
+                },
+                "hero": true
+            },
+            {
+                "id": "pp_slide",
+                "size": "MCU",
+                "cams": [
+                    "góc thấp ngang mặt quầy, máy tĩnh",
+                    "dọc quầy từ đầu trái, slider ngang chậm",
+                    "dọc quầy từ đầu phải, máy tĩnh"
+                ],
+                "action": "Lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; nhân viên đẩy nhẹ lốc trượt trên mặt kính về phía mẹ khách bằng cạnh bàn tay đặt sát lốc, rồi dừng, giữ yên",
+                "anchor": "bàn tay đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "góc thấp ngang mặt quầy, máy tĩnh, chỉ thấy tay",
+                        "dọc quầy từ đầu trái, slider ngang chậm, chỉ thấy tay"
+                    ],
+                    "action": "Lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; tay nhân viên đẩy nhẹ lốc trượt trên mặt kính về phía mẹ khách bằng cạnh bàn tay đặt sát lốc, rồi dừng, giữ yên"
+                },
+                "hero": true
+            },
+            {
+                "id": "pp_pat",
+                "size": "MS",
+                "cams": [
+                    "dọc quầy từ đầu trái, máy tĩnh",
+                    "dọc quầy từ đầu phải, slider ngang chậm",
+                    "qua vai mẹ khách, máy tĩnh",
+                    "từ lối đi giữa kệ, máy tĩnh"
+                ],
+                "action": "Lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; nhân viên vỗ nhẹ lên mặt kính cạnh lốc như mời mẹ khách xem rồi đặt phẳng bàn tay cạnh lốc, giữ yên; nụ cười tươi, vững",
+                "anchor": "bàn tay đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu trái, máy tĩnh, khung dưới cằm",
+                        "dọc quầy từ đầu phải, slider ngang chậm, chỉ thấy tay"
+                    ],
+                    "action": "Lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; tay nhân viên vỗ nhẹ lên mặt kính cạnh lốc như mời rồi đặt phẳng bàn tay cạnh lốc, giữ yên; chỉ thấy tay và thân áo"
+                },
+                "hero": true
+            },
+            {
+                "id": "pp_square",
+                "size": "MCU",
+                "cams": [
+                    "dọc quầy từ đầu phải, slider tiến rất chậm",
+                    "góc thấp ngang mặt quầy, máy tĩnh",
+                    "dọc quầy từ đầu trái, máy tĩnh"
+                ],
+                "action": "Packshot: lốc 4 đứng trên mặt quầy; đầu ngón tay nhân viên chỉnh lốc đứng thẳng mép quầy, mặt trước xoay về máy, rồi đặt phẳng bàn tay cạnh lốc, giữ yên",
+                "anchor": "bàn tay đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu phải, slider tiến rất chậm, chỉ thấy tay",
+                        "góc thấp ngang mặt quầy, máy tĩnh, chỉ thấy tay"
+                    ],
+                    "action": "Packshot: lốc 4 đứng trên mặt quầy; đầu ngón tay nhân viên chỉnh lốc đứng thẳng mép quầy, mặt trước xoay về máy, rồi đặt phẳng bàn tay cạnh lốc, giữ yên"
+                },
+                "hero": true
+            },
+            {
+                "id": "pp_palm_open",
+                "size": "MS",
+                "cams": [
+                    "qua vai mẹ khách, slider tiến rất chậm",
+                    "dọc quầy từ đầu trái, máy tĩnh",
+                    "dọc quầy từ đầu phải, máy tĩnh",
+                    "từ lối đi giữa kệ, máy tĩnh"
+                ],
+                "action": "Lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; nhân viên mở lòng bàn tay hướng lên phía trước lốc như giới thiệu, tay kia đặt phẳng cạnh lốc; mẹ khách nghiêng người vào mép khung; nhân viên chỉ thấy một phần, tươi, vững",
+                "anchor": "bàn tay đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "qua vai mẹ khách, slider tiến rất chậm, khung dưới cằm",
+                        "dọc quầy từ đầu trái, máy tĩnh, chỉ thấy tay"
+                    ],
+                    "action": "Lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; bàn tay nhân viên mở hướng lên phía trước lốc như giới thiệu, tay kia đặt phẳng cạnh lốc; chỉ thấy tay và thân áo đồng phục"
+                },
+                "hero": true
+            }
+        ],
+        "packshot": [
+            {
+                "id": "ps_counter_flat",
+                "size": "MCU",
+                "cams": [
+                    "góc thấp ngang mặt quầy, máy tĩnh",
+                    "dọc quầy từ đầu phải, slider ngang chậm",
+                    "dọc quầy từ đầu trái, máy tĩnh"
+                ],
+                "action": "Packshot: lốc 4 đứng trên mặt quầy, mặt trước xoay về máy, bóng mờ trên mặt kính; bàn tay nhân viên đặt phẳng cạnh lốc, giữ yên; mép quầy chạy xiên trong khung, nền kệ mờ phía sau, không người",
+                "anchor": "bàn tay đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "góc thấp ngang mặt quầy, máy tĩnh, chỉ thấy tay",
+                        "dọc quầy từ đầu phải, slider ngang chậm, chỉ thấy tay"
+                    ],
+                    "action": "Packshot: lốc 4 đứng trên mặt quầy, mặt trước xoay về máy, bóng mờ trên mặt kính; bàn tay nhân viên đặt phẳng cạnh lốc, giữ yên; nền kệ mờ phía sau, không người"
+                },
+                "hero": true
+            },
+            {
+                "id": "ps_counter_rush",
+                "size": "MCU",
+                "cams": [
+                    "dọc quầy từ đầu trái, máy tĩnh",
+                    "góc thấp ngang mặt quầy, slider ngang chậm",
+                    "dọc quầy từ đầu phải, máy tĩnh"
+                ],
+                "action": "Packshot: lốc 4 đứng yên nét trên mặt quầy, mặt trước xoay về máy, bàn tay nhân viên đặt phẳng cạnh lốc; phía sau kệ sáng đèn mềm nhòe, không người, chỉ lốc và bàn tay nét",
+                "anchor": "bàn tay đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu trái, máy tĩnh, chỉ thấy tay",
+                        "góc thấp ngang mặt quầy, slider ngang chậm, chỉ thấy tay"
+                    ],
+                    "action": "Packshot: lốc 4 đứng yên nét trên mặt quầy, mặt trước xoay về máy, bàn tay nhân viên đặt phẳng cạnh lốc; phía sau kệ sáng đèn mềm nhòe, không người, chỉ lốc và bàn tay nét"
+                },
+                "hero": true
+            },
+            {
+                "id": "ps_glass_glow",
+                "size": "MCU",
+                "cams": [
+                    "góc thấp ngang mặt quầy, slider ngang chậm",
+                    "dọc quầy từ đầu trái, máy tĩnh",
+                    "dọc quầy từ đầu phải, máy tĩnh"
+                ],
+                "action": "Packshot: lốc 4 đứng trên mặt quầy, mặt trước xoay về máy, ánh đèn mềm hắt lên mặt kính tạo bóng mờ dưới chân lốc; bàn tay nhân viên đặt phẳng cạnh lốc, giữ yên; nền kệ mờ phía sau, không người",
+                "anchor": "bàn tay đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "góc thấp ngang mặt quầy, slider ngang chậm, chỉ thấy tay",
+                        "dọc quầy từ đầu trái, máy tĩnh, chỉ thấy tay"
+                    ],
+                    "action": "Packshot: lốc 4 đứng trên mặt quầy, mặt trước xoay về máy, ánh đèn mềm hắt lên mặt kính tạo bóng mờ dưới chân lốc; bàn tay nhân viên đặt phẳng cạnh lốc, giữ yên; nền kệ mờ phía sau, không người"
+                },
+                "hero": true
+            },
+            {
+                "id": "ps_shelf_soft",
+                "size": "MS",
+                "cams": [
+                    "dọc quầy từ đầu phải, máy tĩnh",
+                    "từ lối đi giữa kệ, máy tĩnh",
+                    "dọc quầy từ đầu trái, slider ngang chậm",
+                    "góc thấp ngang mặt quầy, máy tĩnh"
+                ],
+                "action": "Packshot: lốc 4 đứng trên mặt quầy, mặt trước xoay về máy, bàn tay nhân viên đặt phẳng cạnh lốc, giữ yên; kệ phía sau xếp thẳng, sáng đèn mềm nhòe, không người, chỉ lốc và bàn tay nét",
+                "anchor": "bàn tay đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu phải, máy tĩnh, chỉ thấy tay",
+                        "từ lối đi giữa kệ, máy tĩnh, chỉ thấy tay"
+                    ],
+                    "action": "Packshot: lốc 4 đứng trên mặt quầy, mặt trước xoay về máy, bàn tay nhân viên đặt phẳng cạnh lốc, giữ yên; kệ phía sau xếp thẳng, sáng đèn mềm nhòe, không người, chỉ lốc và bàn tay nét"
+                },
+                "hero": true
+            },
+            {
+                "id": "ps_wide_counter",
+                "size": "MS",
+                "cams": [
+                    "dọc quầy từ đầu trái, slider ngang chậm",
+                    "từ lối đi giữa kệ, máy tĩnh",
+                    "dọc quầy từ đầu phải, máy tĩnh",
+                    "góc thấp ngang mặt quầy, slider ngang chậm"
+                ],
+                "action": "Packshot: lốc 4 đứng trên mặt quầy ở giữa khung, mặt trước xoay về máy, bàn tay nhân viên đặt phẳng cạnh lốc, giữ yên; mặt quầy chạy xiên trong khung, khoảng trống phía trên lốc, không người",
+                "anchor": "bàn tay đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu trái, slider ngang chậm, chỉ thấy tay",
+                        "từ lối đi giữa kệ, máy tĩnh, chỉ thấy tay"
+                    ],
+                    "action": "Packshot: lốc 4 đứng trên mặt quầy ở giữa khung, mặt trước xoay về máy, bàn tay nhân viên đặt phẳng cạnh lốc, giữ yên; mặt quầy chạy xiên trong khung, khoảng trống phía trên lốc, không người"
+                },
+                "hero": true
+            },
+            {
+                "id": "ps_hand_left",
+                "size": "MCU",
+                "cams": [
+                    "dọc quầy từ đầu phải, máy tĩnh",
+                    "góc thấp ngang mặt quầy, máy tĩnh",
+                    "dọc quầy từ đầu trái, slider ngang chậm"
+                ],
+                "action": "Packshot: lốc 4 đứng yên nét trên mặt quầy, mặt trước xoay về máy; bàn tay nhân viên đặt phẳng bên trái lốc, giữ yên; phía sau kệ mờ nhẹ, không người",
+                "anchor": "bàn tay đặt phẳng bên trái lốc",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu phải, máy tĩnh, chỉ thấy tay",
+                        "góc thấp ngang mặt quầy, máy tĩnh, chỉ thấy tay"
+                    ],
+                    "action": "Packshot: lốc 4 đứng yên nét trên mặt quầy, mặt trước xoay về máy; bàn tay nhân viên đặt phẳng bên trái lốc, giữ yên; phía sau kệ mờ nhẹ, không người"
+                },
+                "hero": true
+            },
+            {
+                "id": "ps_slow_push",
+                "size": "MCU",
+                "cams": [
+                    "góc thấp ngang mặt quầy, slider tiến rất chậm",
+                    "dọc quầy từ đầu phải, slider tiến rất chậm",
+                    "dọc quầy từ đầu trái, máy tĩnh"
+                ],
+                "action": "Packshot: lốc 4 đứng trên mặt quầy, mặt trước xoay về máy, bóng mờ trên mặt kính; bàn tay nhân viên đặt phẳng bên phải lốc, giữ yên suốt nhát; nền kệ mờ phía sau, không người",
+                "anchor": "bàn tay đặt phẳng bên phải lốc",
+                "nf": {
+                    "cams": [
+                        "góc thấp ngang mặt quầy, slider tiến rất chậm, chỉ thấy tay",
+                        "dọc quầy từ đầu phải, slider tiến rất chậm, chỉ thấy tay"
+                    ],
+                    "action": "Packshot: lốc 4 đứng trên mặt quầy, mặt trước xoay về máy, bóng mờ trên mặt kính; bàn tay nhân viên đặt phẳng bên phải lốc, giữ yên suốt nhát; nền kệ mờ phía sau, không người"
+                },
+                "hero": true
+            }
+        ],
+        "drink": [
+            {
+                "id": "drink_kitchen",
+                "size": "MS",
+                "cams": [
+                    "máy tĩnh ngang tầm bé",
+                    "gimbal tiến chậm ngang tầm bé",
+                    "máy tĩnh ngang tầm bé, chếch từ bên trái",
+                    "slider ngang chậm ngang tầm bé, chếch từ bên phải"
+                ],
+                "action": "Cảnh phụ, tốc độ thật: bé mẫu giáo ngồi bàn bếp buổi sáng, ôm hộp sữa trong lòng bàn tay, uống bằng ống hút cắm ở nắp bạc, mắt lim dim thích thú, chân đung đưa dưới ghế; không có lốc trong khung",
+                "anchor": "hộp trong lòng bàn tay bé, cả bàn tay trong khung",
+                "nf": {
+                    "cams": [
+                        "máy tĩnh ngang tầm bé, khung dưới cằm",
+                        "gimbal tiến chậm ngang tầm bé, khung dưới cằm"
+                    ],
+                    "action": "Cảnh phụ, tốc độ thật: bé mẫu giáo ngồi bàn bếp buổi sáng, ôm hộp sữa trong lòng bàn tay, ống hút cắm ở nắp bạc đi lên ra khỏi khung, chân đung đưa dưới ghế; không có lốc trong khung; không lộ mặt"
+                },
+                "kind": "drink"
+            },
+            {
+                "id": "drink_schoolbag",
+                "size": "MS",
+                "cams": [
+                    "gimbal theo ngang tầm bé",
+                    "máy tĩnh góc thấp ngang tầm bé",
+                    "máy tĩnh ngang tầm bé, chếch từ bên phải",
+                    "slider ngang chậm ngang tầm bé"
+                ],
+                "action": "Cảnh phụ, tốc độ thật: ở cổng trường, bé rút hộp sữa từ túi bên balo, uống một hơi bằng ống hút rồi chạy vào lớp với bạn; không có lốc trong khung",
+                "anchor": "hộp trong lòng bàn tay bé, cả bàn tay trong khung",
+                "nf": {
+                    "cams": [
+                        "gimbal theo ngang tầm bé, khung dưới cằm",
+                        "máy tĩnh ngang tầm bé, chếch từ bên trái, khung dưới cằm"
+                    ],
+                    "action": "Cảnh phụ, tốc độ thật: ở cổng trường, tay bé rút hộp sữa từ túi bên balo, ống hút đi lên ra khỏi khung, rồi bé chạy vào lớp, chỉ thấy balo và chân bé; không có lốc trong khung; không lộ mặt"
+                },
+                "kind": "drink"
+            },
+            {
+                "id": "drink_after_play",
+                "size": "MS",
+                "cams": [
+                    "máy tĩnh ngang tầm bé",
+                    "slider ngang chậm ngang tầm bé",
+                    "máy tĩnh ngang tầm bé, chếch từ bên trái",
+                    "gimbal tiến chậm ngang tầm bé"
+                ],
+                "action": "Cảnh phụ, tốc độ thật: bé vừa chơi xong ở sân, ngồi bệt nghỉ, má ửng hồng, ôm hộp sữa uống bằng ống hút, thở ra một hơi khoan khoái; không có lốc trong khung",
+                "anchor": "hộp trong lòng bàn tay bé, cả bàn tay trong khung",
+                "nf": {
+                    "cams": [
+                        "máy tĩnh ngang tầm bé, khung dưới cằm",
+                        "slider ngang chậm ngang tầm bé, khung dưới cằm"
+                    ],
+                    "action": "Cảnh phụ, tốc độ thật: bé vừa chơi xong ở sân, ngồi bệt nghỉ, ôm hộp sữa trong lòng bàn tay, ống hút đi lên ra khỏi khung, giày thể thao lấm bụi; không có lốc trong khung; không lộ mặt"
+                },
+                "kind": "drink"
+            },
+            {
+                "id": "drink_sofa",
+                "size": "MS",
+                "cams": [
+                    "máy tĩnh ngang tầm bé, chếch từ bên trái",
+                    "gimbal tiến chậm ngang tầm bé",
+                    "slider ngang chậm ngang tầm bé, chếch từ bên phải"
+                ],
+                "action": "Cảnh phụ, tốc độ thật: bé mẫu giáo ngồi co chân trên sofa phòng khách, ôm hộp sữa trong lòng bàn tay, uống bằng ống hút cắm ở nắp bạc, mắt nhìn ra cửa sổ sáng, chân đung đưa; không có lốc trong khung",
+                "anchor": "hộp trong lòng bàn tay bé, cả bàn tay trong khung",
+                "nf": {
+                    "cams": [
+                        "máy tĩnh ngang tầm bé, chếch từ bên trái, khung dưới cằm",
+                        "slider ngang chậm ngang tầm bé, khung dưới cằm"
+                    ],
+                    "action": "Cảnh phụ, tốc độ thật: bé mẫu giáo ngồi co chân trên sofa phòng khách, ôm hộp sữa trong lòng bàn tay, ống hút cắm ở nắp bạc đi lên ra khỏi khung, chân đung đưa; không có lốc trong khung; không lộ mặt"
+                },
+                "kind": "drink"
+            },
+            {
+                "id": "drink_park",
+                "size": "MS",
+                "cams": [
+                    "gimbal theo ngang tầm bé",
+                    "máy tĩnh ngang tầm bé, chếch từ bên phải",
+                    "slider ngang chậm ngang tầm bé"
+                ],
+                "action": "Cảnh phụ, tốc độ thật: bé mẫu giáo ngồi trên ghế đá công viên nghỉ chân, ôm hộp sữa uống bằng ống hút, nắng xuyên qua tán cây, chân đung đưa không chạm đất; không có lốc trong khung",
+                "anchor": "hộp trong lòng bàn tay bé, cả bàn tay trong khung",
+                "nf": {
+                    "cams": [
+                        "gimbal theo ngang tầm bé, khung dưới cằm",
+                        "máy tĩnh ngang tầm bé, chếch từ bên phải, khung dưới cằm"
+                    ],
+                    "action": "Cảnh phụ, tốc độ thật: bé mẫu giáo ngồi trên ghế đá công viên nghỉ chân, ôm hộp sữa trong lòng bàn tay, ống hút đi lên ra khỏi khung, chân đung đưa không chạm đất; không có lốc trong khung; không lộ mặt"
+                },
+                "kind": "drink"
+            },
+            {
+                "id": "drink_desk",
+                "size": "MCU",
+                "cams": [
+                    "máy tĩnh ngang tầm bé, chếch từ bên trái",
+                    "slider ngang chậm ngang tầm bé",
+                    "gimbal tiến chậm ngang tầm bé"
+                ],
+                "action": "Cảnh phụ, tốc độ thật: bé mẫu giáo ngồi ở bàn học, tạm nghỉ tay khỏi mấy cây bút màu, cầm hộp sữa uống bằng ống hút, ngón tay còn dính chút màu; không có lốc trong khung",
+                "anchor": "hộp trong lòng bàn tay bé, cả bàn tay trong khung",
+                "nf": {
+                    "cams": [
+                        "máy tĩnh ngang tầm bé, chếch từ bên trái, khung dưới cằm",
+                        "slider ngang chậm ngang tầm bé, khung dưới cằm"
+                    ],
+                    "action": "Cảnh phụ, tốc độ thật: tay bé mẫu giáo ở bàn học cầm hộp sữa, ống hút đi lên ra khỏi khung, mấy cây bút màu rải bên cạnh; không có lốc trong khung; không lộ mặt"
+                },
+                "kind": "drink"
+            },
+            {
+                "id": "drink_car",
+                "size": "MS",
+                "cams": [
+                    "máy tĩnh ngang tầm bé, chếch từ bên phải",
+                    "gimbal tiến chậm ngang tầm bé",
+                    "slider ngang chậm ngang tầm bé, chếch từ bên trái"
+                ],
+                "action": "Cảnh phụ, tốc độ thật: bé mẫu giáo ngồi ghế sau ô tô, thắt dây an toàn, ôm hộp sữa uống bằng ống hút, mắt nhìn phố lướt qua cửa sổ; không có lốc trong khung",
+                "anchor": "hộp trong lòng bàn tay bé, cả bàn tay trong khung",
+                "nf": {
+                    "cams": [
+                        "máy tĩnh ngang tầm bé, chếch từ bên phải, khung dưới cằm",
+                        "gimbal tiến chậm ngang tầm bé, khung dưới cằm"
+                    ],
+                    "action": "Cảnh phụ, tốc độ thật: tay bé mẫu giáo ngồi ghế sau ô tô, thắt dây an toàn, ôm hộp sữa, ống hút đi lên ra khỏi khung, phố lướt qua cửa sổ; không có lốc trong khung; không lộ mặt"
+                },
+                "kind": "drink"
+            },
+            {
+                "id": "drink_door",
+                "size": "MS",
+                "cams": [
+                    "gimbal theo ngang tầm bé",
+                    "máy tĩnh ngang tầm bé, chếch từ bên trái",
+                    "slider ngang chậm ngang tầm bé, chếch từ bên phải"
+                ],
+                "action": "Cảnh phụ, tốc độ thật: bé mẫu giáo ngồi trên bậc cửa nhà xỏ giày đi học, cầm hộp sữa uống một hơi bằng ống hút, balo đã đeo trên vai; không có lốc trong khung",
+                "anchor": "hộp trong lòng bàn tay bé, cả bàn tay trong khung",
+                "nf": {
+                    "cams": [
+                        "gimbal theo ngang tầm bé, khung dưới cằm",
+                        "máy tĩnh ngang tầm bé, chếch từ bên trái, khung dưới cằm"
+                    ],
+                    "action": "Cảnh phụ, tốc độ thật: bé mẫu giáo ngồi trên bậc cửa nhà xỏ giày đi học, tay cầm hộp sữa, ống hút đi lên ra khỏi khung, balo đã đeo trên vai, chỉ thấy balo và chân bé; không có lốc trong khung; không lộ mặt"
+                },
+                "kind": "drink"
+            }
+        ],
+        "cta": [
+            {
+                "id": "cta_handover",
+                "size": "MS",
+                "cams": [
+                    "dọc quầy từ đầu phải, máy tĩnh",
+                    "qua vai mẹ khách, slider tiến rất chậm",
+                    "dọc quầy từ đầu trái, máy tĩnh"
+                ],
+                "action": "Nhân viên trao lốc 4 từ lòng bàn tay mình sang lòng bàn tay mẹ khách, cả bàn tay đỡ, lốc xoay mặt trước về máy; nhân viên và mẹ khách nghiêng mặt qua quầy, nụ cười mẹ đến chậm một nhịp; chừa 1/5 dưới khung",
+                "anchor": "lốc trên lòng bàn tay, cả bàn tay đỡ",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu phải, máy tĩnh, khung dưới cằm",
+                        "dọc quầy từ đầu trái, máy tĩnh, khung dưới cằm"
+                    ],
+                    "action": "Tay nhân viên trao lốc 4 từ lòng bàn tay mình sang lòng bàn tay mẹ khách qua quầy, cả bàn tay đỡ, lốc xoay mặt trước về máy; chỉ thấy tay và thân; chừa 1/5 dưới khung"
+                }
+            },
+            {
+                "id": "cta_counter_nod",
+                "size": "MS",
+                "cams": [
+                    "dọc quầy từ đầu trái, máy tĩnh",
+                    "góc thấp ngang mặt quầy, slider tiến rất chậm",
+                    "dọc quầy từ đầu phải, máy tĩnh",
+                    "qua vai mẹ khách, máy tĩnh"
+                ],
+                "action": "Lốc 4 đứng trên mặt quầy, mặt trước xoay về máy, bàn tay nhân viên đặt phẳng cạnh lốc; nhân viên ngẩng lên gật nhẹ mời, tay mẹ khách vươn vào nhận; chừa 1/5 dưới khung",
+                "anchor": "bàn tay đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu trái, máy tĩnh, chỉ thấy tay",
+                        "dọc quầy từ đầu phải, máy tĩnh, chỉ thấy tay"
+                    ],
+                    "action": "Lốc 4 đứng trên mặt quầy, mặt trước xoay về máy, bàn tay nhân viên đặt phẳng cạnh lốc; tay mẹ khách vươn vào nhận lốc; chỉ thấy tay; chừa 1/5 dưới khung"
+                }
+            },
+            {
+                "id": "cta_bag_out",
+                "size": "MS",
+                "cams": [
+                    "từ lối đi giữa kệ, máy tĩnh",
+                    "qua vai mẹ khách, gimbal lùi theo bước mẹ khách",
+                    "dọc quầy từ đầu phải, máy tĩnh",
+                    "dọc quầy từ đầu trái, máy tĩnh"
+                ],
+                "action": "Mẹ khách xách túi giấy, bốn nắp cam của lốc 4 lộ trên miệng túi, quay đi khỏi quầy, lưng về máy; sau quầy nhân viên nhìn theo, tay xếp lại mặt quầy, tươi, vững; chừa 1/5 dưới khung",
+                "anchor": "túi cao hơn lốc nhiều, tay cầm quai",
+                "nf": {
+                    "cams": [
+                        "từ lối đi giữa kệ, máy tĩnh, khung dưới cằm",
+                        "dọc quầy từ đầu phải, máy tĩnh, khung dưới cằm"
+                    ],
+                    "action": "Tay mẹ khách xách túi giấy, bốn nắp cam của lốc 4 lộ trên miệng túi, bước đi khỏi quầy, chỉ thấy thân và túi; sau quầy tay nhân viên xếp lại mặt quầy; chừa 1/5 dưới khung"
+                }
+            },
+            {
+                "id": "cta_slide_over",
+                "size": "MS",
+                "cams": [
+                    "dọc quầy từ đầu phải, máy tĩnh",
+                    "dọc quầy từ đầu trái, slider tiến rất chậm",
+                    "qua vai mẹ khách, máy tĩnh",
+                    "góc thấp ngang mặt quầy, slider tiến rất chậm"
+                ],
+                "action": "Nhân viên đẩy nhẹ lốc 4 trượt trên mặt kính quầy về phía mẹ khách bằng cạnh bàn tay đặt sát lốc, lốc mặt trước xoay về máy; bàn tay mẹ khách đặt phẳng chờ trên quầy, nụ cười mẹ đến chậm một nhịp; chừa 1/5 dưới khung",
+                "anchor": "bàn tay nhân viên đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu phải, máy tĩnh, chỉ thấy tay",
+                        "góc thấp ngang mặt quầy, slider tiến rất chậm, chỉ thấy tay"
+                    ],
+                    "action": "Tay nhân viên đẩy nhẹ lốc 4 trượt trên mặt kính quầy về phía mẹ khách bằng cạnh bàn tay đặt sát lốc, lốc mặt trước xoay về máy; bàn tay mẹ khách đặt phẳng chờ trên quầy; chỉ thấy tay; chừa 1/5 dưới khung"
+                }
+            },
+            {
+                "id": "cta_bag_ready",
+                "size": "MS",
+                "cams": [
+                    "dọc quầy từ đầu trái, máy tĩnh",
+                    "qua vai mẹ khách, slider tiến rất chậm",
+                    "dọc quầy từ đầu phải, máy tĩnh",
+                    "từ lối đi giữa kệ, máy tĩnh"
+                ],
+                "action": "Túi giấy đứng trên mặt quầy, bốn nắp cam của lốc 4 lộ trên miệng túi, túi cao hơn lốc nhiều; tay nhân viên đặt phẳng cạnh túi, tay mẹ khách vươn vào cầm quai; chừa 1/5 dưới khung",
+                "anchor": "túi cao hơn lốc nhiều, tay cầm quai",
+                "nf": {
+                    "cams": [
+                        "dọc quầy từ đầu trái, máy tĩnh, chỉ thấy tay",
+                        "qua vai mẹ khách, slider tiến rất chậm, chỉ thấy tay"
+                    ],
+                    "action": "Túi giấy đứng trên mặt quầy, bốn nắp cam của lốc 4 lộ trên miệng túi, túi cao hơn lốc nhiều; tay nhân viên đặt phẳng cạnh túi, tay mẹ khách vươn vào cầm quai; chỉ thấy tay; chừa 1/5 dưới khung"
+                }
+            },
+            {
+                "id": "cta_palm_up",
+                "size": "MCU",
+                "cams": [
+                    "qua vai mẹ khách, máy tĩnh",
+                    "dọc quầy từ đầu phải, slider tiến rất chậm",
+                    "dọc quầy từ đầu trái, máy tĩnh",
+                    "góc thấp ngang mặt quầy, máy tĩnh"
+                ],
+                "action": "Lòng bàn tay mẹ khách đỡ lốc 4 vừa nhận, cả bàn tay đỡ, lốc xoay mặt trước về máy; bàn tay nhân viên còn đặt phẳng trên mặt quầy cạnh tay mẹ khách; chừa 1/5 dưới khung",
+                "anchor": "lốc trên lòng bàn tay mẹ khách, cả bàn tay đỡ",
+                "nf": {
+                    "cams": [
+                        "qua vai mẹ khách, máy tĩnh, chỉ thấy tay",
+                        "dọc quầy từ đầu phải, slider tiến rất chậm, chỉ thấy tay"
+                    ],
+                    "action": "Lòng bàn tay mẹ khách đỡ lốc 4 vừa nhận, cả bàn tay đỡ, lốc xoay mặt trước về máy; bàn tay nhân viên còn đặt phẳng trên mặt quầy cạnh tay mẹ khách; chỉ thấy tay; chừa 1/5 dưới khung"
+                }
+            },
+            {
+                "id": "cta_stand_low",
+                "size": "MS",
+                "cams": [
+                    "góc thấp ngang mặt quầy, slider tiến rất chậm",
+                    "dọc quầy từ đầu phải, máy tĩnh",
+                    "dọc quầy từ đầu trái, máy tĩnh"
+                ],
+                "action": "Lốc 4 đứng trên mặt quầy, mặt trước xoay về máy, bàn tay nhân viên đặt phẳng cạnh lốc; phía sau mẹ khách quay đi về phía lối đi, lưng về máy, bóng mờ; chừa 1/5 dưới khung",
+                "anchor": "bàn tay đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "góc thấp ngang mặt quầy, slider tiến rất chậm, chỉ thấy tay",
+                        "dọc quầy từ đầu phải, máy tĩnh, chỉ thấy tay"
+                    ],
+                    "action": "Lốc 4 đứng trên mặt quầy, mặt trước xoay về máy, bàn tay nhân viên đặt phẳng cạnh lốc; phía sau mẹ khách quay đi về phía lối đi, lưng về máy, bóng mờ; chỉ thấy tay; chừa 1/5 dưới khung"
+                }
+            },
+            {
+                "id": "cta_aisle_reach",
+                "size": "MS",
+                "cams": [
+                    "từ lối đi giữa kệ, máy tĩnh",
+                    "dọc quầy từ đầu trái, slider ngang chậm",
+                    "qua vai mẹ khách, gimbal tiến chậm",
+                    "dọc quầy từ đầu phải, máy tĩnh"
+                ],
+                "action": "Nhân viên đứng sau quầy, bàn tay đặt phẳng cạnh lốc 4 đứng trên mặt quầy, mặt trước xoay về máy, mắt nhìn mẹ khách bước tới; tay mẹ khách đưa ra nhận lốc, lưng mẹ về máy; chừa 1/5 dưới khung",
+                "anchor": "bàn tay đặt phẳng cạnh lốc",
+                "nf": {
+                    "cams": [
+                        "từ lối đi giữa kệ, máy tĩnh, khung dưới cằm",
+                        "dọc quầy từ đầu trái, slider ngang chậm, chỉ thấy tay"
+                    ],
+                    "action": "Tay nhân viên đặt phẳng cạnh lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; tay mẹ khách đưa ra nhận lốc, lưng mẹ về máy; chỉ thấy tay và thân; chừa 1/5 dưới khung"
+                }
+            }
+        ]
     }
-   },
-   {
-    "id": "open_restock",
-    "size": "MS",
-    "cams": [
-     "dọc quầy từ đầu phải, máy tĩnh, tua nhanh (timelapse)",
-     "dọc quầy từ đầu trái, slider ngang chậm, tua nhanh (timelapse)"
-    ],
-    "action": "Tua nhanh: nhân viên lấy lốc 4 từ kệ sau lưng đặt lên mặt quầy rồi lau nhanh mặt kính; lốc đứng yên nét, mặt trước xoay về máy, tay cô đặt phẳng cạnh lốc; cửa hàng gọn, không có khách nào khác",
-    "anchor": "bàn tay đặt phẳng cạnh lốc",
-    "nf": {
-     "cams": [
-      "dọc quầy từ đầu phải, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)"
-     ],
-     "action": "Tua nhanh: tay nhân viên lấy lốc 4 từ kệ đặt lên mặt quầy rồi lau nhanh mặt kính; lốc đứng yên nét, mặt trước xoay về máy, bàn tay đặt phẳng cạnh lốc; cửa hàng gọn, không có khách nào khác; không lộ mặt"
-    }
-   },
-   {
-    "id": "open_greet",
-    "size": "MS",
-    "cams": [
-     "qua vai mẹ khách, gimbal tiến chậm",
-     "dọc quầy từ đầu phải, máy tĩnh"
-    ],
-    "action": "Mẹ khách bước tới quầy, lưng về máy; nhân viên đã nâng sẵn lốc 4 trên lòng bàn tay ngang ngực, lốc xoay mặt trước về máy, mắt nhìn mẹ khách, nụ cười quen thuộc đến tự nhiên; cửa hàng gọn, không có khách nào khác",
-    "anchor": "lốc trên lòng bàn tay, cả bàn tay đỡ dưới",
-    "nf": {
-     "cams": [
-      "qua vai mẹ khách, gimbal tiến chậm, khung dưới cằm"
-     ],
-     "action": "Mẹ khách bước tới quầy, lưng về máy; tay nhân viên đã nâng sẵn lốc 4 trên lòng bàn tay ngang ngực, lốc xoay mặt trước về máy; chỉ thấy thân và tay; cửa hàng gọn, không có khách nào khác"
-    }
-   }
-  ],
-  "sell": [
-   {
-    "id": "sell_show",
-    "size": "MS",
-    "cams": [
-     "qua vai mẹ khách, máy tĩnh, tua nhanh (timelapse)",
-     "dọc quầy từ đầu trái, slider tiến chậm, tua nhanh (timelapse)"
-    ],
-    "action": "Tua nhanh: nhân viên tư vấn, miệng nói nhanh tự nhiên nhưng không tiếng, nghiêng người qua quầy đưa lốc 4 trên lòng bàn tay về phía mẹ khách, tay kia mở lòng bàn tay giới thiệu mặt trước, mắt chuyển giữa lốc và mẹ khách; lốc xoay mặt trước về máy và luôn nét",
-    "anchor": "lốc trên lòng bàn tay, cả bàn tay đỡ",
-    "nf": {
-     "cams": [
-      "qua vai mẹ khách, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)"
-     ],
-     "action": "Tua nhanh: tay nhân viên đưa lốc 4 trên lòng bàn tay về phía mẹ khách, tay kia mở lòng bàn tay giới thiệu mặt trước, cử chỉ tư vấn nhanh tự nhiên; chỉ thấy tay và thân, lốc xoay mặt trước về máy và luôn nét"
-    },
-    "kind": "show"
-   },
-   {
-    "id": "sell_read",
-    "size": "MCU",
-    "cams": [
-     "qua vai mẹ khách, máy tĩnh, tua nhanh (timelapse)",
-     "dọc quầy từ đầu phải, gimbal tiến chậm, tua nhanh (timelapse)"
-    ],
-    "action": "Mẹ khách đỡ lốc 4 trên lòng bàn tay, mặt trước hướng về mẹ và về máy sau vai, mắt đọc dọc mặt hộp; bên kia quầy nhân viên tư vấn tua nhanh, miệng nói nhanh tự nhiên nhưng không tiếng, tay chỉ dọc mặt hộp",
-    "anchor": "lốc trên lòng bàn tay mẹ khách, cả bàn tay đỡ",
-    "nf": {
-     "cams": [
-      "qua vai mẹ khách, máy tĩnh, khung dưới cằm"
-     ],
-     "action": "Lòng bàn tay mẹ khách đỡ lốc 4, mặt trước hướng về máy sau vai, ngón cái lướt nhẹ dọc mép hộp; bên kia quầy chỉ thấy tay nhân viên đặt phẳng trên mặt kính chờ"
-    },
-    "kind": "read"
-   },
-   {
-    "id": "sell_bag",
-    "size": "MS",
-    "cams": [
-     "dọc quầy từ đầu phải, máy tĩnh, tua nhanh (timelapse)",
-     "dọc quầy từ đầu trái, slider ngang chậm, tua nhanh (timelapse)"
-    ],
-    "action": "Tua nhanh: nhân viên gói gọn, cho lốc 4 vào túi giấy, bốn nắp cam lộ trên miệng túi, túi cao hơn lốc nhiều; động tác dứt khoát, đều tay, mẹ khách chờ trước quầy",
-    "anchor": "túi cao hơn lốc nhiều, tay nhân viên giữ quai",
-    "nf": {
-     "cams": [
-      "dọc quầy từ đầu phải, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)"
-     ],
-     "action": "Tua nhanh: tay nhân viên cho lốc 4 vào túi giấy, bốn nắp cam lộ trên miệng túi, túi cao hơn lốc nhiều; chỉ thấy tay và thân, động tác dứt khoát, đều tay"
-    },
-    "kind": "bag"
-   }
-  ],
-  "pay": [
-   {
-    "id": "pay_qr",
-    "size": "MCU",
-    "cams": [
-     "dọc quầy từ đầu trái, máy tĩnh, tua nhanh (timelapse)",
-     "qua vai mẹ khách, máy tĩnh, tua nhanh (timelapse)"
-    ],
-    "action": "Tua nhanh: mẹ khách đưa điện thoại quét mã QR đặt trên quầy, lốc 4 đứng cạnh mã, mặt trước xoay về máy; nhân viên đặt phẳng bàn tay cạnh lốc, gật đầu khi máy báo xong",
-    "anchor": "bàn tay nhân viên đặt phẳng cạnh lốc",
-    "nf": {
-     "cams": [
-      "dọc quầy từ đầu trái, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)"
-     ],
-     "action": "Tua nhanh: tay mẹ khách đưa điện thoại quét mã QR trên quầy, lốc 4 đứng cạnh mã, mặt trước xoay về máy; bàn tay nhân viên đặt phẳng cạnh lốc; không lộ mặt"
-    },
-    "kind": "qr"
-   },
-   {
-    "id": "pay_handbag",
-    "size": "MS",
-    "cams": [
-     "dọc quầy từ đầu phải, máy tĩnh",
-     "qua vai mẹ khách, gimbal tiến chậm"
-    ],
-    "action": "Tốc độ thật: nhân viên trao túi giấy qua quầy, bốn nắp cam của lốc 4 lộ trên miệng túi; mẹ khách đón quai túi, tay nhân viên và tay mẹ khách gặp nhau trên mặt kính",
-    "anchor": "túi cao hơn lốc nhiều, tay cầm quai",
-    "nf": {
-     "cams": [
-      "dọc quầy từ đầu phải, máy tĩnh, khung dưới cằm"
-     ],
-     "action": "Tốc độ thật: tay nhân viên trao túi giấy qua quầy, bốn nắp cam của lốc 4 lộ trên miệng túi; tay mẹ khách đón quai túi trên mặt kính; chỉ thấy tay"
-    },
-    "kind": "bag"
-   },
-   {
-    "id": "pay_register",
-    "size": "MS",
-    "cams": [
-     "dọc quầy từ đầu trái, slider ngang chậm, tua nhanh (timelapse)",
-     "dọc quầy từ đầu phải, máy tĩnh, tua nhanh (timelapse)"
-    ],
-    "action": "Tua nhanh: nhân viên gõ máy tính tiền, xé hóa đơn, quay lại đặt phẳng bàn tay cạnh lốc 4 đang đứng trên mặt quầy, lốc mặt trước xoay về máy; mẹ khách chờ ở mép khung",
-    "anchor": "bàn tay đặt phẳng cạnh lốc",
-    "nf": {
-     "cams": [
-      "dọc quầy từ đầu trái, slider ngang chậm, khung dưới cằm, tua nhanh (timelapse)",
-      "dọc quầy từ đầu phải, máy tĩnh, khung dưới cằm, tua nhanh (timelapse)"
-     ],
-     "action": "Tua nhanh: tay nhân viên gõ máy tính tiền, xé hóa đơn, rồi đặt phẳng bàn tay cạnh lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; không lộ mặt"
-    },
-    "kind": "register"
-   }
-  ],
-  "claim_point": [
-   {
-    "id": "cp_counter_20",
-    "size": "MCU",
-    "cams": [
-     "góc thấp ngang mặt quầy, máy tĩnh",
-     "dọc quầy từ đầu phải, slider tiến rất chậm"
-    ],
-    "action": "Tốc độ thật, nhịp chậm lại: lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; đầu ngón trỏ nhân viên đặt lên con số 20% trên khiên canxi ở góc phải dưới của hộp ngoài cùng bên phải, giữ yên một nhịp, cả bàn tay trong khung",
-    "anchor": "đầu ngón trỏ trên khiên, cả bàn tay trong khung",
-    "nf": {
-     "cams": [
-      "góc thấp ngang mặt quầy, máy tĩnh, chỉ thấy tay"
-     ],
-     "action": "Tốc độ thật, nhịp chậm lại: lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; đầu ngón trỏ nhân viên đặt lên con số 20% trên khiên canxi ở góc phải dưới của hộp ngoài cùng bên phải, giữ yên một nhịp, cả bàn tay trong khung"
-    },
-    "hero": true
-   },
-   {
-    "id": "cp_palm_20",
-    "size": "MCU",
-    "cams": [
-     "qua vai mẹ khách, máy tĩnh",
-     "dọc quầy từ đầu trái, gimbal tiến chậm"
-    ],
-    "action": "Tốc độ thật: nhân viên đỡ lốc 4 trên lòng bàn tay, mặt trước xoay về máy; đầu ngón trỏ tay kia chạm con số 20% trên khiên canxi của hộp ngoài cùng bên phải, giữ yên một nhịp cho mẹ khách nhìn rõ",
-    "anchor": "lốc trên lòng bàn tay, ngón trỏ trên khiên",
-    "nf": {
-     "cams": [
-      "qua vai mẹ khách, máy tĩnh, chỉ thấy tay"
-     ],
-     "action": "Tốc độ thật: lòng bàn tay nhân viên đỡ lốc 4, mặt trước xoay về máy; đầu ngón trỏ tay kia chạm con số 20% trên khiên canxi của hộp ngoài cùng bên phải, giữ yên một nhịp"
-    },
-    "hero": true
-   }
-  ],
-  "point_pack": [
-   {
-    "id": "pp_present",
-    "size": "MS",
-    "cams": [
-     "dọc quầy từ đầu phải, máy tĩnh",
-     "dọc quầy từ đầu trái, slider ngang chậm"
-    ],
-    "action": "Lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; nhân viên mở lòng bàn tay hướng về lốc như mời, tay kia đặt phẳng cạnh lốc, mắt sang mẹ khách đứng mép khung; nhân viên chỉ thấy một phần, đứng vững, tươi",
-    "anchor": "bàn tay đặt phẳng cạnh lốc",
-    "nf": {
-     "cams": [
-      "dọc quầy từ đầu phải, máy tĩnh, khung dưới cằm"
-     ],
-     "action": "Lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; bàn tay nhân viên mở hướng về lốc như mời, tay kia đặt phẳng cạnh lốc; chỉ thấy tay và thân áo đồng phục"
-    },
-    "hero": true
-   },
-   {
-    "id": "pp_tap",
-    "size": "MCU",
-    "cams": [
-     "góc thấp ngang mặt quầy, slider tiến rất chậm",
-     "dọc quầy từ đầu trái, máy tĩnh"
-    ],
-    "action": "Packshot: lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; ngón trỏ nhân viên gõ nhẹ lên giữa lốc rồi đặt phẳng bàn tay cạnh lốc, giữ yên",
-    "anchor": "bàn tay đặt phẳng cạnh lốc",
-    "nf": {
-     "cams": [
-      "góc thấp ngang mặt quầy, slider tiến rất chậm, chỉ thấy tay"
-     ],
-     "action": "Packshot: lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; ngón trỏ nhân viên gõ nhẹ lên giữa lốc rồi đặt phẳng bàn tay cạnh lốc, giữ yên"
-    },
-    "hero": true
-   }
-  ],
-  "packshot": [
-   {
-    "id": "ps_counter_flat",
-    "size": "MCU",
-    "cams": [
-     "góc thấp ngang mặt quầy, máy tĩnh",
-     "dọc quầy từ đầu phải, slider ngang chậm"
-    ],
-    "action": "Packshot: lốc 4 đứng trên mặt quầy, mặt trước xoay về máy, bóng mờ trên mặt kính; bàn tay nhân viên đặt phẳng cạnh lốc, giữ yên; mép quầy chạy xiên trong khung, nền kệ mờ phía sau, không người",
-    "anchor": "bàn tay đặt phẳng cạnh lốc",
-    "nf": {
-     "cams": [
-      "góc thấp ngang mặt quầy, máy tĩnh, chỉ thấy tay"
-     ],
-     "action": "Packshot: lốc 4 đứng trên mặt quầy, mặt trước xoay về máy, bóng mờ trên mặt kính; bàn tay nhân viên đặt phẳng cạnh lốc, giữ yên; nền kệ mờ phía sau, không người"
-    },
-    "hero": true
-   },
-   {
-    "id": "ps_counter_rush",
-    "size": "MCU",
-    "cams": [
-     "dọc quầy từ đầu trái, máy tĩnh",
-     "góc thấp ngang mặt quầy, slider ngang chậm"
-    ],
-    "action": "Packshot: lốc 4 đứng yên nét trên mặt quầy, mặt trước xoay về máy, bàn tay nhân viên đặt phẳng cạnh lốc; phía sau kệ sáng đèn mềm nhòe, không người, chỉ lốc và bàn tay nét",
-    "anchor": "bàn tay đặt phẳng cạnh lốc",
-    "nf": {
-     "cams": [
-      "dọc quầy từ đầu trái, máy tĩnh, chỉ thấy tay"
-     ],
-     "action": "Packshot: lốc 4 đứng yên nét trên mặt quầy, mặt trước xoay về máy, bàn tay nhân viên đặt phẳng cạnh lốc; phía sau kệ sáng đèn mềm nhòe, không người, chỉ lốc và bàn tay nét"
-    },
-    "hero": true
-   }
-  ],
-  "drink": [
-   {
-    "id": "drink_kitchen",
-    "size": "MS",
-    "cams": [
-     "máy tĩnh ngang tầm bé",
-     "gimbal tiến chậm ngang tầm bé"
-    ],
-    "action": "Cảnh phụ, tốc độ thật: bé mẫu giáo ngồi bàn bếp buổi sáng, ôm hộp sữa trong lòng bàn tay, uống bằng ống hút cắm ở nắp bạc, mắt lim dim thích thú, chân đung đưa dưới ghế; không có lốc trong khung",
-    "anchor": "hộp trong lòng bàn tay bé, cả bàn tay trong khung",
-    "nf": {
-     "cams": [
-      "máy tĩnh ngang tầm bé, khung dưới cằm"
-     ],
-     "action": "Cảnh phụ, tốc độ thật: bé mẫu giáo ngồi bàn bếp buổi sáng, ôm hộp sữa trong lòng bàn tay, ống hút cắm ở nắp bạc đi lên ra khỏi khung, chân đung đưa dưới ghế; không có lốc trong khung; không lộ mặt"
-    },
-    "kind": "drink"
-   },
-   {
-    "id": "drink_schoolbag",
-    "size": "MS",
-    "cams": [
-     "gimbal theo ngang tầm bé",
-     "máy tĩnh góc thấp ngang tầm bé"
-    ],
-    "action": "Cảnh phụ, tốc độ thật: ở cổng trường, bé rút hộp sữa từ túi bên balo, uống một hơi bằng ống hút rồi chạy vào lớp với bạn; không có lốc trong khung",
-    "anchor": "hộp trong lòng bàn tay bé, cả bàn tay trong khung",
-    "nf": {
-     "cams": [
-      "gimbal theo ngang tầm bé, khung dưới cằm"
-     ],
-     "action": "Cảnh phụ, tốc độ thật: ở cổng trường, tay bé rút hộp sữa từ túi bên balo, ống hút đi lên ra khỏi khung, rồi bé chạy vào lớp, chỉ thấy balo và chân bé; không có lốc trong khung; không lộ mặt"
-    },
-    "kind": "drink"
-   },
-   {
-    "id": "drink_after_play",
-    "size": "MS",
-    "cams": [
-     "máy tĩnh ngang tầm bé",
-     "slider ngang chậm ngang tầm bé"
-    ],
-    "action": "Cảnh phụ, tốc độ thật: bé vừa chơi xong ở sân, ngồi bệt nghỉ, má ửng hồng, ôm hộp sữa uống bằng ống hút, thở ra một hơi khoan khoái; không có lốc trong khung",
-    "anchor": "hộp trong lòng bàn tay bé, cả bàn tay trong khung",
-    "nf": {
-     "cams": [
-      "máy tĩnh ngang tầm bé, khung dưới cằm"
-     ],
-     "action": "Cảnh phụ, tốc độ thật: bé vừa chơi xong ở sân, ngồi bệt nghỉ, ôm hộp sữa trong lòng bàn tay, ống hút đi lên ra khỏi khung, giày thể thao lấm bụi; không có lốc trong khung; không lộ mặt"
-    },
-    "kind": "drink"
-   }
-  ],
-  "cta": [
-   {
-    "id": "cta_handover",
-    "size": "MS",
-    "cams": [
-     "dọc quầy từ đầu phải, máy tĩnh",
-     "qua vai mẹ khách, slider tiến rất chậm"
-    ],
-    "action": "Nhân viên trao lốc 4 từ lòng bàn tay mình sang lòng bàn tay mẹ khách, cả bàn tay đỡ, lốc xoay mặt trước về máy; nhân viên và mẹ khách nghiêng mặt qua quầy, nụ cười mẹ đến chậm một nhịp; chừa 1/5 dưới khung",
-    "anchor": "lốc trên lòng bàn tay, cả bàn tay đỡ",
-    "nf": {
-     "cams": [
-      "dọc quầy từ đầu phải, máy tĩnh, khung dưới cằm"
-     ],
-     "action": "Tay nhân viên trao lốc 4 từ lòng bàn tay mình sang lòng bàn tay mẹ khách, cả bàn tay đỡ, lốc xoay mặt trước về máy; chỉ thấy tay và thân; chừa 1/5 dưới khung"
-    }
-   },
-   {
-    "id": "cta_counter_nod",
-    "size": "MS",
-    "cams": [
-     "dọc quầy từ đầu trái, máy tĩnh",
-     "góc thấp ngang mặt quầy, slider tiến rất chậm"
-    ],
-    "action": "Lốc 4 đứng trên mặt quầy, mặt trước xoay về máy, bàn tay nhân viên đặt phẳng cạnh lốc; nhân viên ngẩng lên gật nhẹ mời, tay mẹ khách vươn vào nhận; chừa 1/5 dưới khung",
-    "anchor": "bàn tay đặt phẳng cạnh lốc",
-    "nf": {
-     "cams": [
-      "dọc quầy từ đầu trái, máy tĩnh, chỉ thấy tay"
-     ],
-     "action": "Lốc 4 đứng trên mặt quầy, mặt trước xoay về máy, bàn tay nhân viên đặt phẳng cạnh lốc; tay mẹ khách vươn vào nhận lốc; chỉ thấy tay; chừa 1/5 dưới khung"
-    }
-   },
-   {
-    "id": "cta_bag_out",
-    "size": "MS",
-    "cams": [
-     "từ lối đi giữa kệ, máy tĩnh",
-     "qua vai mẹ khách, gimbal lùi theo bước mẹ khách"
-    ],
-    "action": "Mẹ khách xách túi giấy, bốn nắp cam của lốc 4 lộ trên miệng túi, quay đi khỏi quầy, lưng về máy; sau quầy nhân viên nhìn theo, tay xếp lại mặt quầy, tươi, vững; chừa 1/5 dưới khung",
-    "anchor": "túi cao hơn lốc nhiều, tay cầm quai",
-    "nf": {
-     "cams": [
-      "từ lối đi giữa kệ, máy tĩnh, khung dưới cằm"
-     ],
-     "action": "Tay mẹ khách xách túi giấy, bốn nắp cam của lốc 4 lộ trên miệng túi, bước đi khỏi quầy, chỉ thấy thân và túi; sau quầy tay nhân viên xếp lại mặt quầy; chừa 1/5 dưới khung"
-    }
-   }
-  ]
- }
 }

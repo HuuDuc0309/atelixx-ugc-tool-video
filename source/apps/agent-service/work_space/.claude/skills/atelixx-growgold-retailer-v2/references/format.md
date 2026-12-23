@@ -9,7 +9,7 @@ A bright store at the counter, cut fast: selling, advising, paying, the lốc 4 
 | Cut length | ≤ 3s each, the last cut ≤ 4s |
 | Ratio | 9:16 |
 | Platform | tiktok (default) |
-| Voice | **Voice-over made outside the video** (`generate_voice`), mixed in afterwards. Nobody on screen speaks it; no lip-sync. The VO text is the customer's note (mode A) or the composer's text (speaker `VO:`). |
+| Voice | **Voice-over made outside the video** (`generate_voice`), mixed in afterwards. Nobody on screen speaks it; no lip-sync. The VO text is the composer's text (speaker `VO:`), with the soft lines optionally polished (SKILL.md Step 2b); the customer's note is never copied as the VO. |
 | Sound | The video carries only energetic commercial instrumental music (pop ≈ 120–124 BPM), generated in the prompt; the voice-over is laid over it later and the music ducks under it. **No SFX.** |
 | People | staff behind the counter (the shop's uniform from the reference) · **one** mother customer in front; **no other customers or passers-by in the store** (past her shoulder, below the chin or side-on) · the child only in the drink cutaways |
 | Product | one lốc 4, at the counter in every store shot; the drink cutaway shows only the carton the child drinks from, never the lốc |
@@ -46,7 +46,7 @@ When the staff member advises, she **does talk**: in the script write it as "tua
 
 ## VO (the words that become the voice-over)
 - 15s ≈ 4 lines, 20s ≈ 5; each line ≤ 3.5 spoken syllables per second over the cuts it spans, 0.5s silent at the end.
-- Hook names the brand as milk in its spoken form ("sữa gờ râu gôn"). Two different claims from the menu, each in its own line. CTA in-app only on TikTok.
+- Hook names the brand as milk in its spoken form ("sữa grow gold"). Two different claims from the menu, each in its own line. CTA in-app only on TikTok.
 - The VO is a voice-over, never attributed to someone on screen (no "NV:", "Mẹ:").
 
 ## Variety axes

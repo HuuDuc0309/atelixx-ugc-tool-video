@@ -1,5 +1,5 @@
 {
-  "_note": "Vietnam mẹ & bé retail calendar. window = [MM-DD start, MM-DD end] (wraps over New Year when start > end). lunar_by_year = exact solar dates per year for lunar events; window_days = [days before, days after] that date. An event is ACTIVE inside its window (use it as a current hook), UPCOMING if it starts within 21 days (ok as 'sắp …'), otherwise OUT (only as a past reference: 'hồi …', 'đợt … vừa rồi'). scripts/season.py reads this file. 'short' is a 2–4 syllable opener the generator joins with a proof tail ('Sắp Ngày Nhà giáo, mã này các mom hỏi liên tục!').",
+  "_note": "Vietnam mẹ & bé retail calendar. window = [MM-DD start, MM-DD end] (wraps over New Year when start > end). lunar_by_year = exact solar dates per year for lunar or movable events (Tết, Trung thu, Ngày của Mẹ/Cha); window_days = [days before, days after] that date (a negative 'before' starts the window after the date: [-7, 21] = day+7 .. day+21). An event is ACTIVE inside its window (use it as a current hook), UPCOMING if it starts within 21 days (ok as 'sắp …' / 'sắm …'; only events whose 'short' starts with Sắp/Sắm are used that way), otherwise OUT (only as a past reference: 'hồi …', 'đợt … vừa rồi'). scripts/season.py reads this file. 'short' is a 2–4 syllable opener the generator joins with a proof tail ('Sắp Ngày Nhà giáo, mã này các mom hỏi liên tục!'). context_lines: compose.py only uses lines of at most 10 spoken syllables (scripts/pace.py syl), so keep every line short, with no digits, no prices/gifts/promotions and no health claims.",
   "past_markers": [
     "hồi",
     "vừa rồi",
@@ -26,7 +26,7 @@
       },
       "window_days": [
         30,
-        7
+        -1
       ],
       "words": [
         "tết",
@@ -38,7 +38,14 @@
       ],
       "context_lines": [
         "Sắm Tết sớm, sữa cho con cũng phải đủ nè.",
-        "Về quê ăn Tết, mang sữa theo cho con tiện lắm."
+        "Về quê ăn Tết, mang sữa theo cho con tiện lắm.",
+        "Sắm Tết rồi, đừng quên sữa cho con nha.",
+        "Tết đến nơi rồi, nhà mình sắm sửa chưa?",
+        "Chợ Tết đông vui, mẹ nhớ sắm sữa cho con.",
+        "Về quê ăn Tết, nhớ mang sữa cho con.",
+        "Tết này đông đủ, sữa cho con phải sẵn.",
+        "Gần Tết rồi, mẹ gom sữa cho con sớm nha.",
+        "Đi chợ Tết, mẹ ghé shop lấy sữa cho con."
       ],
       "short": "Sắm Tết rồi"
     },
@@ -64,7 +71,13 @@
       ],
       "context_lines": [
         "Trung thu này con rước đèn, nhớ mang sữa theo nha.",
-        "Mùa trung thu ở trường con vui chơi cả buổi."
+        "Mùa trung thu ở trường con vui chơi cả buổi.",
+        "Sắp Trung thu, con háo hức rước đèn.",
+        "Trung thu ở trường, con múa hát cả buổi.",
+        "Con xách đèn ông sao, vui lắm nè.",
+        "Trung thu sắp đến, mẹ nhớ sữa cho con.",
+        "Đêm Trung thu đi chơi, mang sữa theo nha.",
+        "Mùa Trung thu, nhà nào cũng rộn ràng."
       ],
       "short": "Mùa Trung thu"
     },
@@ -85,7 +98,14 @@
       ],
       "context_lines": [
         "Sắp khai giảng, mẹ lo đồ cho con đi học nè.",
-        "Năm học mới, mẹ chuẩn bị sữa cho con mang tới lớp."
+        "Năm học mới, mẹ chuẩn bị sữa cho con mang tới lớp.",
+        "Sắp khai giảng, mẹ sắm sữa cho con nha.",
+        "Khai giảng rồi, con vào lớp mới nè.",
+        "Năm học mới, balo của con có sữa chưa?",
+        "Ngày đầu đi học, mẹ hồi hộp hơn con.",
+        "Con mặc đồng phục mới, vui lắm nè.",
+        "Vào năm học mới, nhớ chuẩn bị sữa cho con.",
+        "Đi học lại rồi, cữ sữa của con phải đều."
       ],
       "short": "Vào năm học mới"
     },
@@ -105,7 +125,14 @@
       ],
       "context_lines": [
         "Hè này cả nhà đi biển, sữa phải mang theo.",
-        "Nghỉ hè con ở nhà chơi cả ngày, cữ sữa phải đều."
+        "Nghỉ hè con ở nhà chơi cả ngày, cữ sữa phải đều.",
+        "Hè này cả nhà đi chơi, sữa mang theo.",
+        "Nghỉ hè rồi, con ở nhà với mẹ cả ngày.",
+        "Hè nắng nóng, mẹ nhớ chuẩn bị sữa cho con.",
+        "Con nghỉ hè, mẹ đỡ chạy đưa đón.",
+        "Hè này mẹ đưa con về quê chơi.",
+        "Đi biển hè này, nhớ cho sữa vào túi.",
+        "Nghỉ hè dài, cữ sữa của con vẫn đều nha."
       ],
       "short": "Nghỉ hè rồi"
     },
@@ -122,7 +149,14 @@
         "mùng một tháng sáu"
       ],
       "context_lines": [
-        "Sắp Quốc tế Thiếu nhi, mẹ sắm quà cho con nè."
+        "Sắp Quốc tế Thiếu nhi, mẹ sắm quà cho con nè.",
+        "Sắp Quốc tế Thiếu nhi, con háo hức lắm.",
+        "Mùng một tháng sáu, con vui chơi cả ngày.",
+        "Ngày của con sắp tới, mẹ cưng con lắm.",
+        "Thiếu nhi này mẹ đưa con đi chơi nha.",
+        "Sắp tới ngày của con, mẹ chuẩn bị sẵn.",
+        "Ngày Thiếu nhi, nhà mình đi công viên.",
+        "Ngày Thiếu nhi sắp tới, mẹ ghé shop nha."
       ],
       "short": "Sắp Quốc tế Thiếu nhi"
     },
@@ -140,7 +174,14 @@
         "cuối năm học"
       ],
       "context_lines": [
-        "Cuối năm học con được lên lớp, mẹ vui lắm."
+        "Cuối năm học con được lên lớp, mẹ vui lắm.",
+        "Cuối năm học, cô nhắn nhủ mẹ nhiều điều.",
+        "Con tập văn nghệ tổng kết, mẹ xúc động.",
+        "Bế giảng sắp tới, con khoe áo mới nè.",
+        "Sắp nghỉ hè rồi, con háo hức lắm.",
+        "Một năm học trôi qua nhanh quá.",
+        "Cuối năm học rồi, con luyến tiếc cô lắm.",
+        "Tổng kết năm học, mẹ ghé shop sắm sữa."
       ],
       "short": "Cuối năm học"
     },
@@ -156,7 +197,13 @@
         "quốc tế phụ nữ"
       ],
       "context_lines": [
-        "Mùng tám tháng ba, con tặng mẹ bông hoa nhỏ xíu."
+        "Mùng tám tháng ba, con tặng mẹ bông hoa nhỏ xíu.",
+        "Mùng tám tháng ba, mẹ cũng cần nghỉ ngơi.",
+        "Ngày Quốc tế Phụ nữ, con ôm mẹ thật chặt.",
+        "Tám tháng ba, con vẽ tranh tặng mẹ nè.",
+        "Mẹ bận cả năm, hôm nay mẹ được thương.",
+        "Sắp tám tháng ba, con hái hoa tặng mẹ.",
+        "Tám tháng ba, mẹ ghé shop sắm sữa cho con."
       ],
       "short": "Mùng tám tháng ba"
     },
@@ -172,7 +219,13 @@
         "hai mươi tháng mười"
       ],
       "context_lines": [
-        "Hai mươi tháng mười, con vẽ thiệp tặng mẹ nè."
+        "Hai mươi tháng mười, con vẽ thiệp tặng mẹ nè.",
+        "Sắp hai mươi tháng mười, con tập hát tặng mẹ.",
+        "Hai mươi tháng mười, con ôm mẹ thật chặt.",
+        "Ngày Phụ nữ Việt Nam, mẹ được con thương.",
+        "Ngày của mẹ và cô, con tập văn nghệ nè.",
+        "Hai mươi tháng mười, con hái hoa cho mẹ.",
+        "Con tự tay làm thiệp tặng mẹ nè."
       ],
       "short": "Hai mươi tháng mười"
     },
@@ -188,7 +241,13 @@
         "hóa trang"
       ],
       "context_lines": [
-        "Halloween ở trường, con hóa trang vui lắm."
+        "Halloween ở trường, con hóa trang vui lắm.",
+        "Halloween sắp tới, con tập hóa trang nè.",
+        "Mùa hóa trang ở trường, con mê lắm.",
+        "Hóa trang ở lớp, con khoe mẹ cả buổi.",
+        "Con hóa trang đi chơi, mẹ chụp ảnh nè.",
+        "Con háo hức hóa trang, về là kể liền.",
+        "Mùa Halloween, trường con rộn ràng nè."
       ],
       "short": "Mùa Halloween"
     },
@@ -207,7 +266,15 @@
       ],
       "context_lines": [
         "Sắp Ngày Nhà giáo, con tập văn nghệ tặng cô mỗi chiều.",
-        "Tuần này con tập hát tặng cô, về là đòi sữa liền."
+        "Tuần này con tập hát tặng cô, về là đòi sữa liền.",
+        "Sắp Ngày Nhà giáo, con tập hát tặng cô.",
+        "Hai mươi tháng mười một, con vẽ thiệp cho cô.",
+        "Con làm thiệp cho cô, tự tay luôn nè.",
+        "Ngày Nhà giáo sắp tới, con háo hức lắm.",
+        "Con tập văn nghệ cho cô, về là đòi sữa.",
+        "Tri ân thầy cô, con ngoan lắm tuần này.",
+        "Con thuộc bài hát tặng cô rồi nè.",
+        "Tuần Nhà giáo, mẹ ghé shop sắm sữa nha."
       ],
       "short": "Sắp Ngày Nhà giáo"
     },
@@ -222,7 +289,14 @@
         "black friday"
       ],
       "context_lines": [
-        "Black Friday tới rồi, các mom gom sữa sớm nè."
+        "Black Friday tới rồi, các mom gom sữa sớm nè.",
+        "Black Friday tới, mẹ gom sữa nha.",
+        "Mua sắm cuối tháng, mẹ nhớ sữa cho con.",
+        "Black Friday rồi, mẹ ghé shop nha.",
+        "Mùa mua sắm rồi, mẹ gom sữa cho con.",
+        "Black Friday, mẹ sắm đồ nhớ sắm sữa.",
+        "Sắp hết tháng, mẹ gom sữa cho con nha.",
+        "Cuối tháng mua sắm, mẹ nhớ cả sữa cho con."
       ],
       "short": "Black Friday"
     },
@@ -240,7 +314,14 @@
       ],
       "context_lines": [
         "Sắp Noel, trường con tập văn nghệ rộn ràng lắm.",
-        "Noel này đưa con đi chơi, nhớ mang sữa theo."
+        "Noel này đưa con đi chơi, nhớ mang sữa theo.",
+        "Noel đến rồi, con háo hức lắm nè.",
+        "Trường con trang trí Noel, đẹp lắm nè.",
+        "Con tập hát Noel, về nhà hát suốt.",
+        "Đêm Noel đi chơi, nhớ mang sữa cho con.",
+        "Noel này nhà mình đi dạo phố nha.",
+        "Cây thông Noel ở trường, con khoe mẹ liền.",
+        "Mùa Noel rộn ràng, mẹ nhớ sữa cho con."
       ],
       "short": "Mùa Noel"
     },
@@ -258,7 +339,14 @@
       ],
       "context_lines": [
         "Cuối kỳ cô gửi nhận xét, mẹ càng muốn chăm con kỹ.",
-        "Cuối kỳ cô khen con, mẹ càng muốn chăm kỹ hơn."
+        "Cuối kỳ cô khen con, mẹ càng muốn chăm kỹ hơn.",
+        "Cuối kỳ rồi, con đi học đều nè.",
+        "Cuối kỳ cô nhận xét, mẹ nghe mà vui.",
+        "Học kỳ một sắp xong, con cố gắng lắm.",
+        "Cuối học kỳ, lịch của mẹ kín mít.",
+        "Cô khen con tuần này, mẹ vui cả ngày.",
+        "Nhà có anh chị ôn thi, mẹ càng bận.",
+        "Học kỳ một sắp qua, mẹ chuẩn bị sữa sẵn."
       ],
       "short": "Cuối kỳ rồi"
     },
@@ -274,7 +362,14 @@
         "năm mới dương lịch"
       ],
       "context_lines": [
-        "Tết dương lịch nhà đi chơi, sữa cho con phải sẵn."
+        "Tết dương lịch nhà đi chơi, sữa cho con phải sẵn.",
+        "Sắp Tết dương lịch, nhà mình đi chơi nha.",
+        "Tết dương lịch, cả nhà nghỉ ngơi đi chơi.",
+        "Nghỉ Tết dương lịch, sữa cho con phải sẵn.",
+        "Năm mới sắp đến, mẹ sắm sửa cho con.",
+        "Đếm ngược năm mới, nhà mình đi chơi nha.",
+        "Tết dương lịch, mẹ nhớ mang sữa theo nha.",
+        "Cuối năm đi chơi xa, sữa cho con cứ mang."
       ],
       "short": "Sắp Tết dương lịch"
     },
@@ -290,7 +385,14 @@
         "tiệc cuối năm"
       ],
       "context_lines": [
-        "Cuối năm tiệc tùng dồn dập, mẹ chuẩn bị sữa sẵn cho con."
+        "Cuối năm tiệc tùng dồn dập, mẹ chuẩn bị sữa sẵn cho con.",
+        "Tất niên rồi, nhà nào cũng bận rộn.",
+        "Tiệc tất niên đông vui, sữa cho con vẫn đều.",
+        "Cuối năm họp mặt, mẹ vẫn nhớ cữ sữa.",
+        "Cuối năm tiệc tùng, mẹ nhớ chuẩn bị sữa.",
+        "Tan tiệc tất niên, mẹ ghé shop lấy sữa.",
+        "Họp mặt cuối năm, cả nhà ai cũng rộn ràng.",
+        "Tiệc cuối năm dồn dập, sữa cho con phải sẵn."
       ],
       "short": "Mùa tất niên"
     },
@@ -308,7 +410,14 @@
         "rét đậm"
       ],
       "context_lines": [
-        "Trời trở lạnh, con ở nhà nhiều hơn, cữ sữa phải đều."
+        "Trời trở lạnh, con ở nhà nhiều hơn, cữ sữa phải đều.",
+        "Trời trở lạnh, mẹ nhớ chuẩn bị sữa cho con.",
+        "Gió mùa về rồi, mẹ nhớ giữ ấm cho con.",
+        "Rét đậm rồi, mẹ đón con cẩn thận nha.",
+        "Sáng lạnh đưa con đi học, mẹ vất vả ghê.",
+        "Trời rét, mẹ ghé shop mua sữa cho tiện.",
+        "Mùa lạnh, nhà mình ở trong nhà nhiều hơn.",
+        "Đường lạnh đưa đón con, mẹ nhớ mặc ấm nha."
       ],
       "short": "Trời trở lạnh"
     },
@@ -324,7 +433,14 @@
         "trở trời"
       ],
       "context_lines": [
-        "Giao mùa trở trời, mẹ nào cũng chăm con kỹ hơn."
+        "Giao mùa trở trời, mẹ nào cũng chăm con kỹ hơn.",
+        "Giao mùa rồi, mẹ nào cũng chăm con kỹ.",
+        "Trời trở gió, mẹ chuẩn bị cho con kỹ hơn.",
+        "Sáng se lạnh, trưa nắng, mẹ lo cho con.",
+        "Thời tiết thất thường, mẹ chăm con kỹ nha.",
+        "Giao mùa thu đông, mẹ nhớ sữa cho con.",
+        "Giao mùa rồi, mẹ ghé shop sắm sữa nha.",
+        "Chiều gió se, đón con mẹ nhớ mang áo."
       ],
       "short": "Giao mùa"
     },
@@ -340,7 +456,13 @@
         "trở trời"
       ],
       "context_lines": [
-        "Giao mùa trở trời, mẹ nào cũng chăm con kỹ hơn."
+        "Giao mùa xuân hè, trời nóng lạnh thất thường.",
+        "Chuyển nắng chuyển mưa, mẹ chăm con kỹ nha.",
+        "Xuân sang hè tới, mẹ chuẩn bị cho con.",
+        "Nắng lên rồi, mẹ nhớ mang nón cho con.",
+        "Trời mới nóng, mẹ chăm con kỹ hơn nha.",
+        "Chuyển mùa rồi, mẹ ghé shop sắm sữa nha.",
+        "Giao mùa trở trời, mẹ chăm con kỹ nè."
       ],
       "short": "Giao mùa"
     },
@@ -356,9 +478,468 @@
         "mùa cuối năm"
       ],
       "context_lines": [
-        "Cuối năm rồi, mẹ nào cũng tính chuyện chăm con kỹ hơn."
+        "Cuối năm rồi, mẹ nào cũng tính chuyện chăm con kỹ hơn.",
+        "Cuối năm rồi, mẹ bận rộn hơn hẳn.",
+        "Năm cũ sắp hết, mẹ lo trọn cho con.",
+        "Những tháng cuối năm, mẹ càng chăm con kỹ.",
+        "Cuối năm nhìn lại, mẹ thương con nhiều.",
+        "Cuối năm bận rộn, tan làm mẹ ghé shop.",
+        "Cuối năm bao việc, sữa cho con vẫn đều."
       ],
       "short": "Cuối năm rồi"
+    },
+    {
+      "id": "tet_can_ke",
+      "name": "Sát Tết (những ngày cuối)",
+      "lunar_by_year": {
+        "2026": "02-17",
+        "2027": "02-06",
+        "2028": "01-26",
+        "2029": "02-13",
+        "2030": "02-03"
+      },
+      "window_days": [
+        9,
+        -1
+      ],
+      "words": [
+        "sát tết",
+        "giáp tết",
+        "cận tết"
+      ],
+      "context_lines": [
+        "Còn mấy hôm nữa là Tết rồi.",
+        "Sát Tết rồi, mẹ sắm nốt đồ cho con.",
+        "Tết gần kề, nhà nào cũng tất bật.",
+        "Cận Tết bận rộn, mẹ nhớ sữa cho con nha.",
+        "Dọn nhà đón Tết, sữa cho con đừng quên.",
+        "Giáp Tết rồi, mẹ ghé shop sắm nốt nè."
+      ],
+      "short": "Sát Tết rồi"
+    },
+    {
+      "id": "mung_tet",
+      "name": "Mùng Tết",
+      "lunar_by_year": {
+        "2026": "02-17",
+        "2027": "02-06",
+        "2028": "01-26",
+        "2029": "02-13",
+        "2030": "02-03"
+      },
+      "window_days": [
+        0,
+        6
+      ],
+      "words": [
+        "mùng tết",
+        "đi chúc tết",
+        "đầu xuân"
+      ],
+      "context_lines": [
+        "Mùng Tết, con diện áo mới đi chúc Tết.",
+        "Đầu năm đi chơi, sữa cho con nhớ mang.",
+        "Tết này nhà mình đi thăm ông bà.",
+        "Năm mới vui vẻ, nhà mình bình an.",
+        "Ngày Tết đi chơi nhiều, mang sữa theo nha.",
+        "Đầu năm mẹ ghé shop sắm sữa cho con.",
+        "Tết đi chơi xa, sữa cho con cứ mang theo."
+      ],
+      "short": "Mùng Tết"
+    },
+    {
+      "id": "di_hoc_lai_sau_tet",
+      "name": "Đi học lại sau Tết",
+      "lunar_by_year": {
+        "2026": "02-17",
+        "2027": "02-06",
+        "2028": "01-26",
+        "2029": "02-13",
+        "2030": "02-03"
+      },
+      "window_days": [
+        -7,
+        21
+      ],
+      "words": [
+        "sau tết",
+        "hết tết",
+        "nghỉ tết xong",
+        "đi học lại sau tết"
+      ],
+      "context_lines": [
+        "Hết Tết, con đi học lại rồi nè.",
+        "Con đi học lại sau Tết, mẹ lo đủ sữa.",
+        "Sau Tết con vào lớp lại, nhớ mang sữa.",
+        "Hết Tết rồi, nếp học của con quay lại nè.",
+        "Đầu năm đi học, mẹ chuẩn bị sữa sẵn nha.",
+        "Con nhớ cô nhớ bạn, hôm nay đi học lại.",
+        "Nghỉ Tết xong, nhà mình vào guồng lại nè."
+      ],
+      "short": "Đi học lại"
+    },
+    {
+      "id": "hoc_ky_2",
+      "name": "Học kỳ hai",
+      "window": [
+        "02-15",
+        "04-15"
+      ],
+      "words": [
+        "học kỳ hai"
+      ],
+      "context_lines": [
+        "Học kỳ hai rồi, con đi học đều nè.",
+        "Vào học kỳ hai, con quen lớp quen cô.",
+        "Học kỳ hai bắt đầu, mẹ sắp xếp lại nè.",
+        "Con quen nếp đi học, mẹ cũng nhẹ lòng.",
+        "Học kỳ hai, sáng nào mẹ cũng đưa con đi.",
+        "Đầu học kỳ hai, mẹ chuẩn bị sữa cho con.",
+        "Con kể chuyện lớp suốt, học kỳ hai vui lắm."
+      ],
+      "short": "Học kỳ hai"
+    },
+    {
+      "id": "nom_am",
+      "name": "Trời nồm ẩm (miền Bắc)",
+      "window": [
+        "02-20",
+        "03-31"
+      ],
+      "words": [
+        "nồm ẩm",
+        "trời nồm"
+      ],
+      "context_lines": [
+        "Trời nồm ẩm, mẹ chăm con kỹ hơn nha.",
+        "Nồm ẩm cả tuần, mẹ giặt phơi mệt ghê.",
+        "Nồm ẩm quá, đồ của con khó khô lắm.",
+        "Trời nồm, mẹ ghé shop sắm sữa nhanh nha.",
+        "Nồm ẩm kéo dài, mẹ lo cho con nhiều.",
+        "Mùa nồm ẩm, nhà nào cũng ngại ra ngoài."
+      ],
+      "short": "Nồm ẩm rồi"
+    },
+    {
+      "id": "nghi_le_cuoi_thang_tu",
+      "name": "Nghỉ lễ cuối tháng tư",
+      "window": [
+        "04-20",
+        "05-03"
+      ],
+      "words": [
+        "nghỉ lễ dài",
+        "kỳ nghỉ lễ"
+      ],
+      "context_lines": [
+        "Nghỉ lễ dài ngày, cả nhà đi chơi xa.",
+        "Đi chơi dịp lễ, sữa cho con mang theo.",
+        "Kỳ nghỉ lễ, con được ba mẹ chở đi chơi.",
+        "Nghỉ lễ về quê, mẹ gom sữa cho con.",
+        "Lễ này nhà mình đi biển, nhớ sữa cho con.",
+        "Nghỉ lễ đường đông, mẹ nhớ mang sữa theo.",
+        "Trước kỳ nghỉ lễ, mẹ ghé shop lấy sữa nha."
+      ],
+      "short": "Nghỉ lễ dài"
+    },
+    {
+      "id": "nang_nong",
+      "name": "Trời nắng nóng",
+      "window": [
+        "04-15",
+        "08-31"
+      ],
+      "words": [
+        "nắng nóng",
+        "nóng bức",
+        "oi bức"
+      ],
+      "context_lines": [
+        "Trời nắng nóng, mẹ đón con cẩn thận nha.",
+        "Nắng nóng thế này, mẹ nhớ mang nón cho con.",
+        "Trưa nắng gắt, con ở nhà chơi với mẹ.",
+        "Nắng nóng rồi, mẹ ghé shop sắm sữa nha.",
+        "Nóng bức cả tuần, mẹ chuẩn bị cho con kỹ.",
+        "Trời nắng như đổ lửa, mẹ đón con sớm.",
+        "Hè nắng nóng, đi đâu mẹ cũng mang sữa."
+      ],
+      "short": "Nắng nóng rồi"
+    },
+    {
+      "id": "mua_mua",
+      "name": "Mùa mưa",
+      "window": [
+        "05-20",
+        "10-31"
+      ],
+      "words": [
+        "mùa mưa",
+        "trời mưa",
+        "mưa dầm",
+        "mưa rào"
+      ],
+      "context_lines": [
+        "Trời mưa, mẹ đón con cẩn thận nha.",
+        "Mưa cả ngày, mẹ ghé shop sắm sữa nhanh.",
+        "Mưa dầm rồi, con ở nhà với mẹ nè.",
+        "Mưa sớm đưa con đi học, mẹ che ô kỹ.",
+        "Mùa mưa đường trơn, mẹ đi đón con chậm.",
+        "Mưa rào bất chợt, mẹ nhớ mang áo mưa.",
+        "Mưa to, mẹ mua sữa gần nhà cho tiện."
+      ],
+      "short": "Mùa mưa"
+    },
+    {
+      "id": "ngay_cua_me",
+      "name": "Ngày của Mẹ",
+      "lunar_by_year": {
+        "2026": "05-10",
+        "2027": "05-09",
+        "2028": "05-14",
+        "2029": "05-13",
+        "2030": "05-12"
+      },
+      "window_days": [
+        10,
+        0
+      ],
+      "words": [
+        "ngày của mẹ"
+      ],
+      "context_lines": [
+        "Sắp Ngày của Mẹ, con vẽ tranh tặng mẹ.",
+        "Ngày của Mẹ, con ôm mẹ thật chặt.",
+        "Mẹ chăm con cả năm, hôm nay con thương mẹ.",
+        "Ngày của Mẹ, nhà mình đi ăn bữa ngon.",
+        "Con thì thầm cảm ơn mẹ, mẹ cười hoài.",
+        "Ngày của Mẹ sắp tới, con tập làm thiệp.",
+        "Ngày của Mẹ, mẹ cũng cần được thương."
+      ],
+      "short": "Ngày của Mẹ"
+    },
+    {
+      "id": "mua_thi_cuoi_nam_hoc",
+      "name": "Mùa thi cuối năm học",
+      "window": [
+        "05-10",
+        "06-10"
+      ],
+      "words": [
+        "mùa thi",
+        "ôn thi"
+      ],
+      "context_lines": [
+        "Mùa thi rồi, nhà có anh chị càng bận.",
+        "Mùa thi cuối năm, mẹ tất bật đưa đón.",
+        "Anh chị ôn thi, mẹ lo cơm lo sữa.",
+        "Mùa thi đến rồi, cả nhà đều bận.",
+        "Mùa thi cuối năm, mẹ nhớ chuẩn bị đủ sữa.",
+        "Nhà có sĩ tử, mẹ bận rộn lắm.",
+        "Mùa thi nóng bức, mẹ lo cho cả nhà."
+      ],
+      "short": "Mùa thi"
+    },
+    {
+      "id": "trai_he",
+      "name": "Trại hè / lớp hè",
+      "window": [
+        "06-05",
+        "07-31"
+      ],
+      "words": [
+        "trại hè",
+        "lớp hè",
+        "lớp kỹ năng hè"
+      ],
+      "context_lines": [
+        "Con đi trại hè, balo nhớ có sữa.",
+        "Lớp hè của con vui lắm, mẹ nhớ sữa.",
+        "Hè này con đi lớp mới, mẹ chuẩn bị sữa.",
+        "Con đi chơi hè với bạn, mẹ nhớ sữa.",
+        "Trại hè cuối tuần, mẹ nhớ cho sữa vào túi.",
+        "Lớp kỹ năng hè, con háo hức mỗi sáng.",
+        "Con đi lớp hè về, kể chuyện suốt."
+      ],
+      "short": "Trại hè"
+    },
+    {
+      "id": "ngay_cua_cha",
+      "name": "Ngày của Cha",
+      "lunar_by_year": {
+        "2026": "06-21",
+        "2027": "06-20",
+        "2028": "06-18",
+        "2029": "06-17",
+        "2030": "06-16"
+      },
+      "window_days": [
+        10,
+        0
+      ],
+      "words": [
+        "ngày của cha",
+        "ngày của ba"
+      ],
+      "context_lines": [
+        "Sắp Ngày của Cha, con vẽ tranh tặng ba.",
+        "Ngày của Cha, ba chở con đi chơi nè.",
+        "Ngày của Cha, nhà mình có bữa cơm vui.",
+        "Con ôm ba thật chặt, ba cười toe.",
+        "Ba cũng mê con lắm, nhà mình vui ghê.",
+        "Ngày của Cha, mẹ ghé shop sắm sữa nha."
+      ],
+      "short": "Ngày của Cha"
+    },
+    {
+      "id": "ngay_gia_dinh",
+      "name": "Ngày Gia đình Việt Nam",
+      "window": [
+        "06-18",
+        "06-28"
+      ],
+      "words": [
+        "ngày gia đình"
+      ],
+      "context_lines": [
+        "Ngày Gia đình Việt Nam, cả nhà quây quần.",
+        "Bữa cơm gia đình, ai cũng cười vui.",
+        "Gia đình đi chơi, sữa cho con phải sẵn.",
+        "Cả nhà ngồi cùng nhau, con kể chuyện lớp.",
+        "Ngày Gia đình, mẹ nấu bữa cơm ngon.",
+        "Cuối tuần gia đình, nhớ mang sữa cho con.",
+        "Bên nhau là vui, nhà mình đi dạo nha."
+      ],
+      "short": "Ngày Gia đình"
+    },
+    {
+      "id": "chuan_bi_nam_hoc",
+      "name": "Sắm đồ chuẩn bị năm học mới",
+      "window": [
+        "07-20",
+        "08-09"
+      ],
+      "words": [
+        "sắm đồ đi học",
+        "mua vở mua cặp"
+      ],
+      "context_lines": [
+        "Sắm đồ đi học, mẹ nhớ sắm cả sữa.",
+        "Sắp vào năm học mới, mẹ bận rộn nè.",
+        "Mua vở mua cặp, mẹ nhớ ghé shop nha.",
+        "Sắp tới năm học mới, mẹ lo nhiều thứ.",
+        "Đồ dùng học tập sắm xong, còn sữa nữa.",
+        "Chuẩn bị đi học, mẹ ghé shop lấy sữa nha.",
+        "Con háo hức đi học, mẹ chuẩn bị sẵn nè."
+      ],
+      "short": "Sắm đồ đi học"
+    },
+    {
+      "id": "nghi_le_quoc_khanh",
+      "name": "Nghỉ lễ đầu tháng chín",
+      "window": [
+        "08-25",
+        "09-03"
+      ],
+      "words": [
+        "nghỉ lễ ngắn"
+      ],
+      "context_lines": [
+        "Dịp nghỉ lễ, cả nhà đi chơi xa nha.",
+        "Nghỉ lễ ngắn, ba mẹ đưa con đi dạo.",
+        "Đường đi chơi đông, sữa cho con mang sẵn.",
+        "Lễ này nhà mình về quê thăm ông bà.",
+        "Nghỉ lễ rồi, con ở nhà vui chơi cả ngày.",
+        "Nghỉ lễ ghé shop, mẹ nhớ lấy sữa cho con.",
+        "Trước kỳ nghỉ lễ, mẹ gom sữa cho con."
+      ],
+      "short": "Nghỉ lễ ngắn"
+    },
+    {
+      "id": "tuan_dau_di_hoc",
+      "name": "Tuần đầu đi học",
+      "window": [
+        "09-01",
+        "09-20"
+      ],
+      "words": [
+        "tuần đầu đi học",
+        "tuần đầu đến lớp"
+      ],
+      "context_lines": [
+        "Tuần đầu đi học, con còn bỡ ngỡ lắm.",
+        "Con vào lớp mới, mẹ hồi hộp lắm nè.",
+        "Mới đi học lại, mẹ chuẩn bị sữa cho con.",
+        "Tuần đầu đến lớp, con kể chuyện suốt.",
+        "Sáng nào mẹ cũng bỏ sữa vào balo.",
+        "Đi học đều rồi, sữa cho con cũng đều nha.",
+        "Chiều đón con, con khoe bạn mới liền."
+      ],
+      "short": "Tuần đầu đi học"
+    },
+    {
+      "id": "se_lanh",
+      "name": "Trời se lạnh đầu đông",
+      "window": [
+        "10-20",
+        "11-30"
+      ],
+      "words": [
+        "se lạnh",
+        "heo may"
+      ],
+      "context_lines": [
+        "Trời se lạnh, mẹ chuẩn bị cho con kỹ.",
+        "Sáng sớm se lạnh, con chui trong chăn.",
+        "Gió heo may về, mẹ nhớ mang áo cho con.",
+        "Se lạnh rồi, mẹ ghé shop sắm sữa nha.",
+        "Mùa đông gần tới, mẹ chuẩn bị sẵn cho con.",
+        "Trời trở lạnh sớm, cả nhà mặc ấm nha.",
+        "Heo may sang, con thích ở nhà với mẹ."
+      ],
+      "short": "Se lạnh rồi"
+    },
+    {
+      "id": "mua_sam_cuoi_nam",
+      "name": "Mùa mua sắm cuối năm",
+      "window": [
+        "11-20",
+        "12-31"
+      ],
+      "words": [
+        "mua sắm cuối năm"
+      ],
+      "context_lines": [
+        "Mùa mua sắm cuối năm, mẹ nhớ cả sữa.",
+        "Mua sắm cuối năm, mẹ gom sữa cho con.",
+        "Cuối năm đi chợ nhiều, mẹ ghé shop nha.",
+        "Mẹ sắm đồ cuối năm, đừng quên sữa nha.",
+        "Lên danh sách mua sắm, nhớ ghi sữa cho con.",
+        "Phố đông người mua sắm, mẹ ghé shop em nè.",
+        "Mua sắm cả tháng, sữa cho con mẹ lo trước."
+      ],
+      "short": "Mua sắm cuối năm"
+    },
+    {
+      "id": "dau_nam_duong",
+      "name": "Đầu năm mới dương lịch",
+      "window": [
+        "01-02",
+        "01-15"
+      ],
+      "words": [
+        "đầu năm mới",
+        "sang năm mới"
+      ],
+      "context_lines": [
+        "Năm mới rồi, mẹ chăm con chu đáo hơn.",
+        "Đầu năm mới, mẹ ghé shop sắm sữa nha.",
+        "Năm mới đi học lại, con háo hức lắm.",
+        "Năm mới, mẹ đặt kế hoạch chăm con đều.",
+        "Con vào năm mới, vẫn đi học đều nè.",
+        "Năm mới bắt đầu, cữ sữa của con vẫn đều.",
+        "Mới sang năm, mẹ đã bận rộn nè."
+      ],
+      "short": "Năm mới"
     }
   ],
   "ngay_doi": {
@@ -368,7 +949,13 @@
       "ngày đôi"
     ],
     "context_lines": [
-      "Sale lớn sắp tới, các mom săn deal sớm nè."
+      "Sale lớn sắp tới, các mom săn deal sớm nè.",
+      "Ngày mua sắm lớn, mẹ nhớ gom sữa nha.",
+      "Sắp tới ngày mua sắm, mẹ gom sữa chưa?",
+      "Tới ngày mua sắm, mẹ ghé shop nhé.",
+      "Ngày mua sắm lớn, mẹ sắm sữa cho con.",
+      "Giữa tháng mua sắm rộn ràng, mẹ nhớ sữa.",
+      "Mua sắm giữa tháng, đừng quên sữa cho con."
     ],
     "short": "Sale lớn sắp tới",
     "note": "Never say 'ngày đôi' in the VO of a 4-pack video ('đôi' suggests a count of 2); say 'sale lớn'."

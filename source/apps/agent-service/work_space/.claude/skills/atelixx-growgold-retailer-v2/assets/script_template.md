@@ -22,6 +22,6 @@
 
 **Handoff cho bước prompt:**
 - Định dạng: lốc 4, đúng 4 hộp, mặt trước, có mốc tay mọi shot sản phẩm
-- Thoại: giữ nguyên dạng phiên âm "A bot gờ râu gôn" trong ngoặc kép
+- Thoại: viết thương hiệu đúng dạng nói "sữa grow gold" / "Abbott grow gold" (chữ thường, không phiên âm) trong ngoặc kép
 - Tham chiếu dùng: <Image 1 … theo README tham chiếu của dạng>
 - Không chữ do model vẽ; super thêm ở bước dựng

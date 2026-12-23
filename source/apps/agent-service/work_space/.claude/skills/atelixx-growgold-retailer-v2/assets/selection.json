@@ -1,0 +1,74 @@
+{
+ "_doc": "Núm chỉnh cách máy chọn kịch bản (scripts/compose.py). Số càng lớn = càng hay được chọn; 0 = tắt hẳn; để trống (không ghi) = 1. Chỉ là 'xúc xắc có trọng số': các luật cứng (không lặp hành động, đổi thiết lập mỗi nhát, packshot trước CTA, luật TikTok, vừa 15s) vẫn luôn đúng. Thiếu file này = máy chạy như trước đây. Mô tả từng núm: docs/retailer-v2-variation/parts/02-cach-chon-canh-va-claim.md",
+
+ "_claim_weights": "Claim chính: trọng số từng claim TRONG nhóm của nó (nhóm canxi / nhóm dưỡng chất). Tỉ lệ cuối cùng = calcium_share x (phần của claim trong nhóm).",
+ "claim_weights": {
+  "citrat_20": 1,
+  "d3_k2": 1,
+  "citrat_d3k2": 1,
+  "calcium_amount": 1,
+  "five_calcium": 1,
+  "dha_tryptophan": 1,
+  "brain_four": 1,
+  "tryptophan_learning": 1,
+  "vitamins_26": 1
+ },
+ "default_claim_weight": 1,
+
+ "_calcium_share": "Xác suất claim chính thuộc nhóm canxi (còn lại là nhóm dưỡng chất / não). 0.55 = 55% canxi, 45% dưỡng chất.",
+ "calcium_share": 0.55,
+
+ "_hero_claim": "Ép claim chính thành claim 'hero' (id bắt đầu bằng hero_claim_prefix, hiện là citrat_20 / citrat_d3k2) với xác suất này. 0 = tắt (mọi claim chia đều theo trọng số). Trước đây là 0.5, khiến citrat_20 chiếm 43%.",
+ "hero_claim_prob": 0,
+ "hero_claim_prefix": "citrat",
+
+ "_claim2": "Claim thứ hai (câu ngắn ở nhát point_pack / packshot): trọng số từng claim; other_share = khi claim 1 là canxi, xác suất claim 2 thuộc nhóm khác (não / dưỡng chất).",
+ "claim2_weights": {
+  "citrat_20": 1,
+  "d3_k2": 1,
+  "calcium_amount": 1,
+  "protein": 1,
+  "dha_tryptophan": 0.6,
+  "brain_four": 1,
+  "tryptophan_learning": 1
+ },
+ "default_claim2_weight": 1,
+ "claim2_other_share": 0.8,
+
+ "_shot_weights": "Cảnh: trọng số từng id cảnh (tên cảnh trong assets/pools.json › shots). Cảnh mới thêm vào pools mà chưa ghi ở đây = default_shot_weight.",
+ "shot_weights": {
+  "open_rush": 1,
+  "open_restock": 1,
+  "open_greet": 1,
+  "sell_show": 1,
+  "sell_read": 1,
+  "sell_bag": 1,
+  "pay_qr": 1,
+  "pay_handbag": 1,
+  "pay_register": 1,
+  "cp_counter_20": 1,
+  "cp_palm_20": 1,
+  "pp_present": 1,
+  "pp_tap": 1,
+  "ps_counter_flat": 1,
+  "ps_counter_rush": 1,
+  "drink_kitchen": 1,
+  "drink_schoolbag": 1,
+  "drink_after_play": 1,
+  "cta_handover": 1,
+  "cta_counter_nod": 1,
+  "cta_bag_out": 1
+ },
+ "default_shot_weight": 1,
+
+ "_setup": "Nâng cao. setup_soft_weight: cảnh chỉ 'đổi thiết lập vừa đủ' (không bị lỗi nhảy cắt) vẫn được chọn với trọng số này so với cảnh 'đổi hẳn chỗ / cỡ / góc' (=1). 0 = chỉ lấy cảnh đổi hẳn (cũ, hay lệch cảnh). default_place_by_type: cảnh mà mô tả không nêu địa điểm (và không có trường place) coi như ở chỗ này; retailer = store (quầy). Cảnh có thể ghi rõ trường place trong pools.json.",
+ "setup_soft_weight": 0.8,
+ "default_place_by_type": {"retailer": "store"},
+
+ "_season": "Câu mùa vụ (lễ, Tết, khai giảng...) chỉ có khi hôm nay có sự kiện. season_prob = xác suất MUỐN có câu mùa vụ, theo độ dài video (15, 20, default = mọi độ dài khác); video không có chỗ riêng cho câu này (hiện là 15s) thì câu được chèn ngay sau câu mở đầu, nhưng chỉ vừa giờ khi câu ngắn (cần thêm câu mùa vụ ≤ 6 âm tiết trong seasonal_calendar.json). optional_keep = xác suất MỖI câu tuỳ chọn (season, proof) được 'giữ chặt' khi kịch bản chật giờ: câu được giữ chỉ bị bỏ sau khi các câu khác đã rút gọn; câu không được giữ bị bỏ trước, thứ tự ngẫu nhiên.",
+ "season_prob": {"15": 0.55, "20": 0.5, "default": 0.5},
+ "optional_keep": {"season": 0.85, "proof": 0.5},
+
+ "_recent": "Chỉ có tác dụng khi truyền --recent (nhớ ngắn hạn theo khách). 0 = bỏ hẳn cảnh / claim / câu vừa dùng nếu còn lựa chọn khác (hết lựa chọn thì tự cho dùng lại). 0.1 = vẫn có thể chọn lại nhưng chỉ còn 10% cơ hội mỗi lần đã dùng.",
+ "recent_penalty": 0
+}

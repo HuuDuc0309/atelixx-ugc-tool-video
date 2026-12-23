@@ -374,16 +374,16 @@ def main():
     brand = [b.lower() for b in facts.get("brand_spoken", [])]
     first_half = " ".join(q for r in rows for q in re.findall(r"[\"“]([^\"”]+)[\"”]", col(r, "VO")) if start(r) < a.duration / 2).lower()
     if not any(b in vo_txt.lower() for b in brand):
-        E.append("commercial: the product name is never spoken ('A bot gờ râu gôn' / 'gờ râu gôn')")
+        E.append("commercial: the product name is never spoken ('grow gold' / 'Abbott grow gold')")
     elif not any(b in first_half for b in brand) and a.type != "tvc":
         W.append("commercial: the product name is first spoken in the second half; name it earlier")
     if any(bb in vo_txt.lower() for bb in brand):  # the first time the brand is heard, the viewer must hear that it is milk
         for when, q in vo_all:
-            m = re.search(r"(a bot gờ râu gôn|gờ râu gôn)", q.lower())
+            m = re.search("|".join(re.escape(b) for b in brand), q.lower())
             if m:
                 sent = re.split(r"[.!?]", q.lower()[:m.start()])[-1].split()[-3:]
                 if "sữa" not in [w.strip(",:;…") for w in sent]:
-                    E.append(f"{when}s first brand mention must be heard as milk: 'sữa gờ râu gôn' / 'sữa A bot gờ râu gôn' (got \"{q[:50]}\"); run scripts/phonetic.py")
+                    E.append(f"{when}s first brand mention must be heard as milk: 'sữa grow gold' / 'sữa Abbott grow gold' (got \"{q[:50]}\")")
                 break
     share = sum(dur(r) for r in rows if shows_p(r)) / a.duration if a.duration else 0
     if share < T["product_share"]:
