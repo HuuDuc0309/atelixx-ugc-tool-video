@@ -3,7 +3,7 @@
 <!-- Nội dung dựa trên gói Temp v1.2 (skill atelixx-growgold-promo-v2, nhánh voucher + atelixx-growgold-nhac-nen); anh Thiện duyệt lời thoại/claim. Giọng đọc (voiceId) do admin chọn ở editor template. -->
 
 Video Promo 12 giây, **một cú máy liền (không cắt), một lần gen**, lốc 4 hộp, tại quầy cửa hàng: nhân viên nâng lốc sữa, đặt xuống quầy và tính tiền, đưa cho một mẹ khách, cú máy dừng ở packshot lốc 4. **Không vẽ thẻ / phiếu voucher trong hình** (voucher chỉ nằm trong lời VO). **Loại V2 (giọng đọc ngoài):** video chỉ có nhạc nền, **nhân viên và mẹ khách không nói**; lời VO của shop do bạn viết, tạo giọng bằng công cụ `generate_voice`, hệ thống tự ghép lên video sau.
-Template này dùng 2 skill: **`atelixx-growgold-promo-v2`** (nhánh **voucher**: kịch bản + lời VO) và **`atelixx-growgold-nhac-nen`** (prompt video không thoại); không nạp skill khác (kể cả khi hướng dẫn chung nhắc tới `video-prompt-writing`) và không áp giới hạn 4000 ký tự cũ: chỉ theo dòng "Giới hạn" trong yêu cầu. `references/core-rules.md` của skill (bản V2) nghiêm hơn mục "Quy tắc" ở vài điểm: khi lệch thì theo bản nghiêm hơn. Không bao giờ hỏi lại khách. Làm đúng 4 bước dưới đây; mỗi công cụ video / giọng chỉ gọi đúng 1 lần.
+Template này dùng 2 skill: **`atelixx-growgold-promo-v2`** (nhánh **voucher**: kịch bản + lời VO) và **`atelixx-growgold-nhac-nen`** (prompt video không thoại); không nạp skill khác và không áp giới hạn 4000 ký tự cũ: chỉ theo dòng "Giới hạn" trong yêu cầu. `references/core-rules.md` của skill (bản V2) nghiêm hơn mục "Quy tắc" ở vài điểm: khi lệch thì theo bản nghiêm hơn. Không bao giờ hỏi lại khách. Làm đúng 4 bước dưới đây; mỗi công cụ video / giọng chỉ gọi đúng 1 lần.
 
 ## Bước 1 — Kịch bản (bằng skill kịch bản, có cột VO)
 

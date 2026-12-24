@@ -3,7 +3,7 @@
 <!-- Nội dung dựa trên bộ skill atelixx-growgold-ugc; anh Thiện duyệt lời thoại/claim. -->
 
 Video UGC 15 giây, **một clip, một lần gen, một dạng sản phẩm** (đúng 1 hộp lẻ 180ml, ống hút khi bé uống; không lốc, không hộp thứ hai). Mẹ nói chuyện với camera về một ngày của bé, xen các cảnh bé uống sữa / đi học / đi chơi / vận động.
-Template này dùng skill **`atelixx-growgold-ugc`** cho kịch bản và cấu trúc prompt; không nạp skill khác (kể cả khi hướng dẫn chung nhắc tới `video-prompt-writing`) và không áp giới hạn 4000 ký tự cũ: chỉ theo dòng "Giới hạn" trong yêu cầu. Không bao giờ hỏi lại khách. Làm đúng 3 bước dưới đây.
+Template này dùng skill **`atelixx-growgold-ugc`** cho kịch bản và cấu trúc prompt; không nạp skill khác và không áp giới hạn 4000 ký tự cũ: chỉ theo dòng "Giới hạn" trong yêu cầu. Không bao giờ hỏi lại khách. Làm đúng 3 bước dưới đây.
 
 ## Bước 1 — Kịch bản (bằng skill)
 

@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type { ProjectContextDto } from '@ugc/core';
 import { createLogger } from '@ugc/shared/agent';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -92,6 +95,33 @@ describe('runAgent', () => {
     const env = options.env as Record<string, string | undefined>;
     expect(env.ANTHROPIC_BASE_URL).toBe('http://router:20128');
     expect(env.ANTHROPIC_AUTH_TOKEN).toBe('secret');
+  });
+
+  it('drops a disabled skill from the SDK list and gates it; removing the flag restores it (T-937)', async () => {
+    const workSpaceDir = mkdtempSync(path.join(os.tmpdir(), 't937-sdk-'));
+    const file = path.join(workSpaceDir, '.claude', 'skills', 'video-prompt-writing', 'SKILL.md');
+    mkdirSync(path.dirname(file), { recursive: true });
+    const runWith = async (flag: string) => {
+      writeFileSync(file, `---\nname: video-prompt-writing\n${flag}---\n`);
+      const { impl, calls } = makeQuery([{ type: 'result', subtype: 'success', result: 'ok' }]);
+      await runAgent({ ...base, config: { ...config, workSpaceDir }, skills: ['video-prompt-writing', 'other'], queryImpl: impl });
+      const { options } = calls[0] as { options: Record<string, any> };
+      const gate = (tool_name: string, tool_input: unknown) =>
+        options.hooks.PreToolUse[0].hooks[0]({ hook_event_name: 'PreToolUse', tool_name, tool_input, tool_use_id: 't' }, 't', {
+          signal: new AbortController().signal,
+        });
+      return { skills: options.skills, read: await gate('Read', { file_path: file }), skill: await gate('Skill', { skill: 'video-prompt-writing' }) };
+    };
+    try {
+      const off = await runWith('disable-model-invocation: true\n');
+      expect(off.skills).toEqual(['other']);
+      expect(off.read).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } });
+      expect(off.skill).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } });
+
+      expect(await runWith('')).toEqual({ skills: ['video-prompt-writing', 'other'], read: {}, skill: {} });
+    } finally {
+      rmSync(workSpaceDir, { recursive: true, force: true });
+    }
   });
 
   it('adds injected MCP tool names to allowedTools', async () => {

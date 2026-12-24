@@ -3,7 +3,7 @@
 <!-- Nội dung dựa trên bộ skill atelixx-growgold-promo (nhánh voucher); anh Thiện duyệt lời thoại/claim. -->
 
 Video Promo 12 giây, **một cú máy liền (không cắt), một lần gen**, lốc 4 hộp, tại quầy cửa hàng: nhân viên nâng lốc sữa, đặt cạnh một tấm thẻ voucher **trơn** (không chữ, không số), đưa cho một mẹ khách, cú máy dừng ở packshot lốc 4 cạnh tấm thẻ. Giọng shop (ngoài hình) làm VO; nhân viên và mẹ khách không nói.
-Template này dùng skill **`atelixx-growgold-promo`** (nhánh **voucher**) cho kịch bản và cấu trúc prompt; không nạp skill khác (kể cả khi hướng dẫn chung nhắc tới `video-prompt-writing`) và không áp giới hạn 4000 ký tự cũ: chỉ theo dòng "Giới hạn" trong yêu cầu. Không bao giờ hỏi lại khách. Làm đúng 3 bước dưới đây.
+Template này dùng skill **`atelixx-growgold-promo`** (nhánh **voucher**) cho kịch bản và cấu trúc prompt; không nạp skill khác và không áp giới hạn 4000 ký tự cũ: chỉ theo dòng "Giới hạn" trong yêu cầu. Không bao giờ hỏi lại khách. Làm đúng 3 bước dưới đây.
 
 ## Bước 1 — Kịch bản (bằng skill)
 

@@ -14,6 +14,7 @@ import {
 import type { Logger } from '@ugc/shared/agent';
 import { query, type McpServerConfig, type Options } from '@anthropic-ai/claude-agent-sdk';
 import type { SdkRuntimeConfig } from './config.js';
+import { loadDisabledSkills, type DisabledSkills } from './skill-flags.js';
 import { createPreToolUseHook, createToolPolicy, denySkillShellHook } from './tool-policy.js';
 import { createStopAfterToolHook } from './stop-after-tool.js';
 
@@ -54,7 +55,7 @@ export type RunAgentParams = {
   systemPrompt: string;
   /** MCP servers + allowed tool names (empty in T-020 until T-021 wires the real tools). */
   mcp: AgentMcp;
-  /** Skills to load from work_space; defaults to the template's declared skills. */
+  /** Skills to load from work_space; defaults to the template's declared skills. Disabled ones are dropped. */
   skills?: string[];
   /** T-918: this run's scratch dir (readable by Read/Glob/Grep). Absent → script tools are not wired. */
   guard?: { scratchDir?: string };
@@ -290,7 +291,9 @@ export const runAgent: RunAgent = async (params) => {
   const { ctx, config, logger, systemPrompt } = params;
   const queryImpl = params.queryImpl ?? defaultQuery;
   const sleep = params.sleep ?? defaultSleep;
-  const skills = params.skills ?? ctx.template.skills;
+  // T-937: read per run, so toggling the flag in a SKILL.md needs no restart.
+  const disabledSkills = loadDisabledSkills(config.workSpaceDir, logger);
+  const skills = (params.skills ?? ctx.template.skills).filter((name) => !disabledSkills.names.has(name.toLowerCase()));
 
   const env: Record<string, string | undefined> = {
     ...cleanEnv(),
@@ -307,7 +310,7 @@ export const runAgent: RunAgent = async (params) => {
 
   let lastErrors: string[] = [];
   for (let attempt = 1; attempt <= config.maxAttempts; attempt++) {
-    const outcome = await runOnce({ params, queryImpl, env, skills, systemPrompt });
+    const outcome = await runOnce({ params, queryImpl, env, skills, disabledSkills, systemPrompt });
     if (outcome.ok) {
       params.debug?.step('result', { attempts: attempt, model: ctx.agentModel });
       return {
@@ -336,9 +339,10 @@ async function runOnce(args: {
   queryImpl: AgentQuery;
   env: Record<string, string | undefined>;
   skills: string[];
+  disabledSkills: DisabledSkills;
   systemPrompt: string;
 }): Promise<AttemptOutcome> {
-  const { params, queryImpl, env, skills, systemPrompt } = args;
+  const { params, queryImpl, env, skills, disabledSkills, systemPrompt } = args;
   const { ctx, config, logger, mcp } = params;
 
   const abort = new AbortController();
@@ -353,6 +357,7 @@ async function runOnce(args: {
   const policy = createToolPolicy({
     allowedTools: [...BASE_TOOLS, ...mcp.allowedTools],
     workSpaceDir: config.workSpaceDir,
+    disabledSkills,
     ...(params.guard?.scratchDir ? { scratchDir: params.guard.scratchDir } : {}),
     ...(config.claudeConfigDir ? { claudeConfigDir: config.claudeConfigDir } : {}),
   });

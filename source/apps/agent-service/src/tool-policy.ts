@@ -7,10 +7,13 @@
 //  - `mcp__*` tools must come from our in-process server (`source: 'sdk'`) when the CLI says so;
 //  - Read / Glob / Grep may only touch real paths inside: work_space, this run's scratch dir and
 //    `<CLAUDE_CONFIG_DIR>/projects` (the CLI parks oversized tool results there);
-//  - skills may not run shell commands embedded in their text (`PreSkillShellCommand`).
+//  - skills may not run shell commands embedded in their text (`PreSkillShellCommand`);
+//  - disabled skills (T-937, skill-flags.ts) cannot be invoked, read, searched or have scripts run.
 import path from 'node:path';
+import { MCP_SERVER_NAME, TOOL_RUN_SCRIPT } from '@ugc/core';
 import type { HookCallback, HookJSONOutput } from '@anthropic-ai/claude-agent-sdk';
-import { isInsideAny, realDirOrNull, resolveReal } from './fs-guard.js';
+import { isInside, isInsideAny, realDirOrNull, resolveReal } from './fs-guard.js';
+import type { DisabledSkills } from './skill-flags.js';
 
 export type ToolDecision = { allow: true } | { allow: false; reason: string };
 
@@ -20,6 +23,7 @@ export type ToolPolicyConfig = {
   workSpaceDir: string;
   scratchDir?: string;
   claudeConfigDir?: string;
+  disabledSkills?: DisabledSkills;
 };
 
 export type ToolPolicy = {
@@ -48,6 +52,29 @@ function isAbsoluteLike(value: string): boolean {
 export function createToolPolicy(config: ToolPolicyConfig): ToolPolicy {
   const allowed = new Set(config.allowedTools);
   const cwd = config.workSpaceDir;
+  const hiddenDirs = config.disabledSkills?.hiddenDirs ?? [];
+  const disabledNames = config.disabledSkills?.names ?? new Set<string>();
+
+  /**
+   * Whether `value` points into a hidden directory or, for a search root, contains one. Case is
+   * ignored (Windows and its bind mounts) and so is surrounding whitespace (the CLI trims paths).
+   */
+  const touchesHidden = (value: string, base: string, searchRoot: boolean): boolean => {
+    if (hiddenDirs.length === 0) return false;
+    return [value, value.trim()].some((candidate) => {
+      let real: string;
+      try {
+        real = resolveReal(path.isAbsolute(candidate) ? candidate : path.join(base, candidate));
+      } catch {
+        return true;
+      }
+      const target = real.toLowerCase();
+      return hiddenDirs.some((dir) => {
+        const hidden = dir.toLowerCase();
+        return isInside(target, hidden) || (searchRoot && isInside(hidden, target));
+      });
+    });
+  };
 
   /** Re-evaluated per call: scratch/claude dirs can appear after the policy is built. */
   const readRoots = (): string[] => {
@@ -91,6 +118,49 @@ export function createToolPolicy(config: ToolPolicyConfig): ToolPolicy {
     return pathAllowed(prefix.join('/') || '/', label);
   };
 
+  /** The deepest directory a Glob can be shown to stay in (a pattern without "/" matches at any depth). */
+  const globRoot = (pattern: string, dir: string): string => {
+    const absolute = isAbsoluteLike(pattern);
+    // On POSIX a backslash is an escape inside a glob, so such a segment is not a literal name.
+    let segments = pattern.split(path.sep === '\\' ? /[\\/]/ : '/');
+    if (!absolute) segments = segments.filter(Boolean);
+    const prefix: string[] = [];
+    for (const segment of segments.slice(0, -1)) {
+      if (GLOB_CHARS.test(segment) || segment.includes('\\')) break;
+      prefix.push(segment);
+    }
+    if (!absolute) return path.join(dir, ...prefix);
+    const root = prefix.join('/');
+    return root === '' || /^[A-Za-z]:$/.test(root) ? `${root}/` : root;
+  };
+
+  const searchAllowed = (root: string): ToolDecision =>
+    touchesHidden(root, cwd, true)
+      ? deny('search is too broad here; pass "path" for one folder, e.g. .claude/skills/<skill> or templates/<slug>')
+      : ALLOW;
+
+  const skillAllowed = (skill: unknown): ToolDecision => {
+    if (disabledNames.size === 0) return ALLOW;
+    if (typeof skill !== 'string') return deny('invalid Skill input');
+    const name = skill.trim().replace(/^\/+/, '').toLowerCase();
+    return disabledNames.has(name) || disabledNames.has(name.slice(name.lastIndexOf(':') + 1))
+      ? deny(`skill "${skill}" is not available`)
+      : ALLOW;
+  };
+
+  /** run_script must not execute, or be handed, a file of a disabled skill. */
+  const scriptAllowed = (input: Record<string, unknown> | null): ToolDecision => {
+    const refused = deny('script or argument is not available');
+    const script = input?.script;
+    if (typeof script === 'string' && touchesHidden(script, path.join(cwd, '.claude', 'skills'), false)) return refused;
+    for (const arg of Array.isArray(input?.args) ? input.args : []) {
+      if (typeof arg !== 'string') continue;
+      const value = arg.startsWith('-') ? arg.slice(arg.indexOf('=') + 1) : arg;
+      if (/[\\/]/.test(value) && touchesHidden(value, config.scratchDir ?? cwd, false)) return refused;
+    }
+    return ALLOW;
+  };
+
   return {
     decide(toolName, toolInput, mcpSource) {
       if (!allowed.has(toolName)) return deny(`tool "${toolName}" is not available`);
@@ -101,7 +171,9 @@ export function createToolPolicy(config: ToolPolicyConfig): ToolPolicy {
       switch (toolName) {
         case 'Read': {
           if (!input) return deny('invalid Read input');
-          return pathAllowed(input.file_path, 'file_path');
+          const d = pathAllowed(input.file_path, 'file_path');
+          if (d.allow && touchesHidden(input.file_path as string, cwd, false)) return deny('file_path is not available');
+          return d;
         }
         case 'Glob': {
           if (!input) return deny('invalid Glob input');
@@ -109,7 +181,10 @@ export function createToolPolicy(config: ToolPolicyConfig): ToolPolicy {
             const d = pathAllowed(input.path, 'path');
             if (!d.allow) return d;
           }
-          return globAllowed(input.pattern, 'pattern');
+          const d = globAllowed(input.pattern, 'pattern');
+          if (!d.allow) return d;
+          const dir = typeof input.path === 'string' ? input.path.trim() : cwd;
+          return searchAllowed(globRoot(input.pattern as string, path.resolve(cwd, dir)));
         }
         case 'Grep': {
           if (!input) return deny('invalid Grep input');
@@ -121,8 +196,12 @@ export function createToolPolicy(config: ToolPolicyConfig): ToolPolicy {
             const d = globAllowed(input.glob, 'glob');
             if (!d.allow) return d;
           }
-          return ALLOW;
+          return searchAllowed(typeof input.path === 'string' ? input.path : cwd);
         }
+        case 'Skill':
+          return skillAllowed(input?.skill);
+        case `mcp__${MCP_SERVER_NAME}__${TOOL_RUN_SCRIPT}`:
+          return scriptAllowed(input);
         default:
           return ALLOW;
       }

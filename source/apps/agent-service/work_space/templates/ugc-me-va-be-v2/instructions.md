@@ -3,7 +3,7 @@
 <!-- Nội dung dựa trên gói Temp v1.2 (skill atelixx-growgold-ugc-v2 + atelixx-growgold-nhac-nen); anh Thiện duyệt lời thoại/claim. Giọng đọc (voiceId) do admin chọn ở editor template. -->
 
 Video UGC 15 giây, **một clip, một lần gen, lốc 4** (cảnh bé uống chỉ có hộp bé đang uống, không có lốc trong khung). Mẹ và bé ở nhà: ôm, cù, vẽ tranh, buộc dây giày, bé uống sữa. **Loại V2 (giọng đọc ngoài):** video chỉ có nhạc nền, **không ai trên hình mở miệng nói**; lời VO do bạn viết, tạo giọng bằng công cụ `generate_voice`, hệ thống tự ghép lên video sau.
-Template này dùng 2 skill: **`atelixx-growgold-ugc-v2`** (kịch bản + lời VO) và **`atelixx-growgold-nhac-nen`** (prompt video không thoại); không nạp skill khác (kể cả khi hướng dẫn chung nhắc tới `video-prompt-writing`) và không áp giới hạn 4000 ký tự cũ: chỉ theo dòng "Giới hạn" trong yêu cầu. `references/core-rules.md` của skill (bản V2) nghiêm hơn mục "Quy tắc" ở vài điểm (không ai nhìn ống kính, VO ghép ngoài): khi lệch thì theo bản nghiêm hơn. Không bao giờ hỏi lại khách. Làm đúng 4 bước dưới đây; mỗi công cụ video / giọng chỉ gọi đúng 1 lần.
+Template này dùng 2 skill: **`atelixx-growgold-ugc-v2`** (kịch bản + lời VO) và **`atelixx-growgold-nhac-nen`** (prompt video không thoại); không nạp skill khác và không áp giới hạn 4000 ký tự cũ: chỉ theo dòng "Giới hạn" trong yêu cầu. `references/core-rules.md` của skill (bản V2) nghiêm hơn mục "Quy tắc" ở vài điểm (không ai nhìn ống kính, VO ghép ngoài): khi lệch thì theo bản nghiêm hơn. Không bao giờ hỏi lại khách. Làm đúng 4 bước dưới đây; mỗi công cụ video / giọng chỉ gọi đúng 1 lần.
 
 ## Bước 1 — Kịch bản (bằng skill kịch bản, có cột VO)
 

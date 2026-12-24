@@ -24,8 +24,9 @@ describe('SYSTEM_PROMPT (contract 09)', () => {
     expect(SYSTEM_PROMPT).toMatch(/file paths/);
   });
 
-  it('tells the agent to follow the video-prompt-writing skill', () => {
-    expect(SYSTEM_PROMPT).toContain('video-prompt-writing');
+  it('follows the skills the template names, without naming the hidden one (T-937)', () => {
+    expect(SYSTEM_PROMPT).toMatch(/skill\(s\) the template instructions name/);
+    expect(SYSTEM_PROMPT).not.toContain('video-prompt-writing');
   });
 
   it('states the master prompt is English and within MAX_PROMPT_CHARS', () => {

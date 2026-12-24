@@ -3,7 +3,7 @@
 <!-- Nội dung dựa trên bộ skill atelixx-growgold-retailer; anh Thiện duyệt lời thoại/claim. -->
 
 Video Retailer 15 giây, **một clip, một lần gen**, lốc 4 hộp: nhân viên đứng sau quầy tư vấn cho một mẹ khách, xen một cảnh phụ bé vui chơi (không có sản phẩm trong cảnh phụ). Một giọng nhân viên làm VO.
-Template này dùng skill **`atelixx-growgold-retailer`** cho kịch bản và cấu trúc prompt; không nạp skill khác (kể cả khi hướng dẫn chung nhắc tới `video-prompt-writing`) và không áp giới hạn 4000 ký tự cũ: chỉ theo dòng "Giới hạn" trong yêu cầu. Không bao giờ hỏi lại khách. Làm đúng 3 bước dưới đây.
+Template này dùng skill **`atelixx-growgold-retailer`** cho kịch bản và cấu trúc prompt; không nạp skill khác và không áp giới hạn 4000 ký tự cũ: chỉ theo dòng "Giới hạn" trong yêu cầu. Không bao giờ hỏi lại khách. Làm đúng 3 bước dưới đây.
 
 ## Bước 1 — Kịch bản (bằng skill)
 

@@ -1,5 +1,6 @@
 ---
 name: video-prompt-writing
+disable-model-invocation: true
 description: How to write the one English master prompt for a reference-to-video model (Gemini Omni, Wan 3) from a template, the customer's inputs and the reference image ids. Covers reference roles and order, product / scale / people / location locks, the shot timeline, anatomy and packaging safety (no warped packs, no extra hands), no on-screen text, audio, the Avoid line, length and a self-check. Use it every time before calling generate_video.
 ---
 
