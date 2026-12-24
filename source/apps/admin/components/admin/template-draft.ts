@@ -82,6 +82,7 @@ function normalizeImageSlot(raw: unknown): ImageSlot {
     hint: str(r.hint) || undefined,
     min: int(r.min, 0),
     max: int(r.max, 1),
+    ...(str(r.example) ? { example: str(r.example) } : {}),
   };
 }
 
@@ -212,6 +213,7 @@ export function toTemplateJson(draft: Template): string {
     ...(s.hint ? { hint: s.hint } : {}),
     min: s.min,
     max: s.max,
+    ...(s.example ? { example: s.example } : {}),
   }));
   const json = {
     slug: draft.slug,

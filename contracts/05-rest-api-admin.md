@@ -20,6 +20,16 @@
 - 200: `{ slug, removedFiles, removedBackups, sharedRefs: { skills: string[]; rules: string[] } }` — `removedFiles` = số tệp trong thư mục template; `removedBackups` = số tệp sao lưu trên đĩa; `sharedRefs` = skill/rule mà `template.json` từng tham chiếu (**không bị xoá**, để UI nhắc "còn dùng chung"; đọc được cả khi template lỗi). 404 nếu slug không tồn tại.
 - Project cũ của khách: `GET /api/projects/:id` vẫn trả 200 khi template đã mất — `template` là bản thay thế dựng từ `project.title` (`name` = phần trước " – dd/mm/yyyy", không cover/preview, `inputSchema` rỗng-tối-thiểu); `/api/projects` (lịch sử) đã chịu được (nhãn "Mẫu đã lưu", không thumbnail).
 
+### `PUT /api/admin/templates/:slug/slots/:slotKey/example` (v14, T-936)
+- `multipart/form-data`, part `file`: ảnh JPG/PNG/WEBP ≤ 10 MB; api kiểm mime **và** magic bytes. Ô phải có sẵn trong `template.json` đã lưu.
+- Ghi `templates/<slug>/example-<slotKey>.<ext>` (thêm hậu tố `-2`… nếu ô khác đang giữ tên đó), sửa đúng `imageSlots[].example` trong `template.json` (validate như PUT), backup cả hai; ảnh cũ không còn dùng → backup rồi xoá.
+- 200: `{ slug, slotKey, example }` · 400 `INVALID_PARAMS` (sai loại/quá cỡ) · 404 (không có mẫu/ô) · 422 `TEMPLATE_INVALID` (template đang lỗi; không ghi gì).
+
+### `DELETE /api/admin/templates/:slug/slots/:slotKey/example` (v14)
+- Bỏ field `example` của ô (backup `template.json`), backup rồi xoá file nếu không còn ai dùng. Ô chưa có ảnh → vẫn 200.
+- 200: `{ slug, slotKey, example: null }` · 404 · 422.
+- **Đồng bộ khi lưu (v14):** `PUT /api/admin/files` cho `template.json` bỏ một ô ảnh (hoặc bỏ `example`) → api backup rồi xoá file ảnh ví dụ không còn dùng. Đổi mã ô giữ nguyên ảnh; nhân bản template copy cả ảnh; xoá template xoá cả thư mục. Khôi phục bản cũ từ lịch sử không tự khôi phục file ảnh (khách chỉ không thấy ảnh ví dụ, tải lại là được).
+
 ### `GET /api/admin/templates/:slug/files`
 - 200: `{ files: { path: string; size: number; updatedAt: string }[] }` (path tương đối trong thư mục template).
 
@@ -35,7 +45,7 @@
 - 200: `{ path, updatedAt, backupPath }`.
 
 ### `DELETE /api/admin/files?path=<relative>`
-- Tệp: chỉ cho skill/rule/cover/preview/ảnh cố định (mọi ảnh/video trong thư mục template); có backup trước khi xoá. Không cho xoá `template.json`, `instructions.md`, `config/agent.json`.
+- Tệp: chỉ cho skill/rule/cover/preview/ảnh cố định/ảnh ví dụ (mọi ảnh/video trong thư mục template); có backup trước khi xoá. Không cho xoá `template.json`, `instructions.md`, `config/agent.json`.
 - Thư mục (T-905): chỉ thư mục **rỗng**, nằm dưới root được phép; không xoá `templates/`, `rules/`, `config/`, `.claude/`, `templates/<slug>`, `.claude/skills/<name>`. 200 `{ path, backupPath: '' }`.
 
 ### `POST /api/admin/files/mkdir` (T-905)

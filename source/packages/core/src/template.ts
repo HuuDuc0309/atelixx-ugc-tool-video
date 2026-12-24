@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   AGENT_MAX_TURNS,
   ApiPaths,
+  EXAMPLE_IMAGE_PREFIX,
   FIELD_KEY_REGEX,
   FIXED_REFERENCE_ID_PREFIX,
   MAX_REF_IMAGES,
@@ -62,16 +63,29 @@ export function selectFieldProblems(field: Pick<TextField, 'type' | 'options' | 
   return problems;
 }
 
-export const ImageSlotSchema = z
-  .object({
-    key: z.string().regex(FIELD_KEY_REGEX),
-    label: z.string().min(1).max(80),
-    /** e.g. "Chụp rõ mặt trước hộp sữa" */
-    hint: z.string().max(200).optional(),
-    min: z.number().int().min(0).max(MAX_REF_IMAGES),
-    max: z.number().int().min(1).max(MAX_REF_IMAGES),
-  })
-  .refine((s) => s.min <= s.max, { message: 'min must be <= max', path: ['min'] });
+/** File name of a slot's example image: `example-*.jpg|png|webp`, plain name inside the template folder. */
+export const SlotExampleFileSchema = z
+  .string()
+  .regex(new RegExp(`^${EXAMPLE_IMAGE_PREFIX}[A-Za-z0-9_-]{1,80}\\.(jpg|png|webp)$`, 'i'));
+
+const ImageSlotObjectSchema = z.object({
+  key: z.string().regex(FIELD_KEY_REGEX),
+  label: z.string().min(1).max(80),
+  /** e.g. "Chụp rõ mặt trước hộp sữa" */
+  hint: z.string().max(200).optional(),
+  min: z.number().int().min(0).max(MAX_REF_IMAGES),
+  max: z.number().int().min(1).max(MAX_REF_IMAGES),
+  /**
+   * T-936: example picture shown to the customer next to this slot ("what to upload"). Display
+   * only: it is never an input of the agent or the video model.
+   */
+  example: SlotExampleFileSchema.optional(),
+});
+
+const minNotAboveMax = (s: { min: number; max: number }): boolean => s.min <= s.max;
+const MIN_MAX_ISSUE = { message: 'min must be <= max', path: ['min'] };
+
+export const ImageSlotSchema = ImageSlotObjectSchema.refine(minNotAboveMax, MIN_MAX_ISSUE);
 export type ImageSlot = z.infer<typeof ImageSlotSchema>;
 
 export const TemplateInputSchemaSchema = z.object({
@@ -208,6 +222,17 @@ export const TemplateSchema = TemplateBaseSchema.superRefine((t, ctx) => {
     if (seen.has(key)) ctx.addIssue({ code: 'custom', message: `duplicate key "${key}"`, path });
     seen.add(key);
   }
+  // T-936: an example image must never double as a fixed reference (those go to the video model).
+  const examples = new Set(t.inputSchema.imageSlots.flatMap((s) => (s.example ? [s.example.toLowerCase()] : [])));
+  t.fixedReferences.forEach((ref, i) => {
+    if (examples.has(ref.file.toLowerCase())) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `"${ref.file}" is the example image of an image slot and cannot be a fixed reference`,
+        path: ['fixedReferences', i, 'file'],
+      });
+    }
+  });
   t.inputSchema.textFields.forEach((field, i) => {
     for (const message of selectFieldProblems(field)) {
       ctx.addIssue({ code: 'custom', message, path: ['inputSchema', 'textFields', i, 'options'] });
@@ -261,6 +286,15 @@ export function validateTemplateAgainstModels(
   return problems;
 }
 
+/** Image slot as the customer sees it: the stored `example` file name is replaced by a URL. */
+export const PublicImageSlotSchema = ImageSlotObjectSchema.omit({ example: true })
+  .extend({
+    /** T-936: `/api/templates/:slug/slots/:slotKey/example?v=…`; null when the slot has no example. */
+    exampleUrl: z.string().nullable().optional(),
+  })
+  .refine(minNotAboveMax, MIN_MAX_ISSUE);
+export type PublicImageSlot = z.infer<typeof PublicImageSlotSchema>;
+
 /** Customer-visible template (contract 01 "PublicTemplateDto"). */
 export const PublicTemplateDtoSchema = z.object({
   slug: z.string(),
@@ -272,11 +306,33 @@ export const PublicTemplateDtoSchema = z.object({
   previewUrl: z.string().nullable().default(null),
   /** Length of the sample video (= `video.params.durationSec`); only set together with `previewUrl`. */
   previewDurationSec: z.number().int().positive().nullable().default(null),
-  inputSchema: TemplateInputSchemaSchema,
+  inputSchema: TemplateInputSchemaSchema.extend({
+    imageSlots: z.array(PublicImageSlotSchema).max(MAX_REF_IMAGES),
+  }),
 });
 export type PublicTemplateDto = z.infer<typeof PublicTemplateDtoSchema>;
 
-export function toPublicTemplateDto(template: Template): PublicTemplateDto {
+function slotExampleUrl(
+  slug: string,
+  slot: Pick<ImageSlot, 'key' | 'example'>,
+  versions: Readonly<Record<string, string>> | undefined,
+): string | null {
+  if (!slot.example) return null;
+  if (!versions) return ApiPaths.templateSlotExample(slug, slot.key);
+  // `hasOwn`: a slot may legally be called "constructor".
+  return Object.hasOwn(versions, slot.key)
+    ? ApiPaths.templateSlotExample(slug, slot.key, versions[slot.key])
+    : null;
+}
+
+/**
+ * `exampleVersions` (T-936): slotKey → cache-busting token of every example image that really
+ * exists on disk. When given, a slot missing from it gets `exampleUrl: null`.
+ */
+export function toPublicTemplateDto(
+  template: Template,
+  exampleVersions?: Readonly<Record<string, string>>,
+): PublicTemplateDto {
   return {
     slug: template.slug,
     name: template.name,
@@ -284,7 +340,13 @@ export function toPublicTemplateDto(template: Template): PublicTemplateDto {
     coverUrl: template.cover ? ApiPaths.templateCover(template.slug) : null,
     previewUrl: template.preview ? ApiPaths.templatePreview(template.slug) : null,
     previewDurationSec: template.preview ? template.video.params.durationSec : null,
-    inputSchema: template.inputSchema,
+    inputSchema: {
+      textFields: template.inputSchema.textFields,
+      imageSlots: template.inputSchema.imageSlots.map(({ example, ...slot }) => ({
+        ...slot,
+        exampleUrl: slotExampleUrl(template.slug, { key: slot.key, example }, exampleVersions),
+      })),
+    },
   };
 }
 

@@ -9,8 +9,13 @@ import { randomBytes } from 'node:crypto';
 import { lstat, mkdir, readFile, readdir, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import {
+  ALLOWED_IMAGE_MIME,
   AgentConfigSchema,
   ApiPaths,
+  EXAMPLE_IMAGE_PREFIX,
+  MIME_TO_EXT,
+  SlotExampleFileSchema,
+  SlotExampleResSchema,
   AppError,
   CreateDirReqSchema,
   MAX_IMAGE_BYTES,
@@ -59,7 +64,9 @@ import {
   type FileTreeRes,
   type GenerationDetailDto,
   type GenerationLogDto,
+  type ImageMime,
   type ListAdminTemplatesRes,
+  type SlotExampleRes,
   type ListGenerationsRes,
   type ListLlmModelsRes,
   type ListTemplateFilesRes,
@@ -72,7 +79,7 @@ import {
 } from '@ugc/core';
 import type { Repositories } from '@ugc/db';
 import type { VideoModelListItem } from '@ugc/providers';
-import type { Workspace, WorkspaceFileInfo } from '../workspace/index.js';
+import { workspacePaths, type Workspace, type WorkspaceFileInfo } from '../workspace/index.js';
 
 const VERSIONS_DIR = '.versions';
 /** Top-level work_space folders a contract-05 path may start with. */
@@ -140,6 +147,10 @@ export type WorkspaceAdminService = {
   readFile(rel: string): Promise<AdminFileRead>;
   writeTextFile(rel: string, body: unknown): Promise<WriteFileRes>;
   writeImageFile(rel: string, upload: { mime: string; data: Buffer }): Promise<WriteFileRes>;
+  /** T-936: store the example picture of an image slot and name it in template.json. */
+  setSlotExample(slug: string, slotKey: string, upload: { mime: string; data: Buffer }): Promise<SlotExampleRes>;
+  /** T-936: drop the example picture of an image slot (file backed up, then removed). */
+  removeSlotExample(slug: string, slotKey: string): Promise<SlotExampleRes>;
   deleteFile(rel: string): Promise<DeleteFileRes>;
   /** T-905: create a folder inside the writable roots (mkdir -p). */
   createDir(body: unknown): Promise<CreateDirRes>;
@@ -169,6 +180,38 @@ function extension(rel: string): string {
 
 function binaryMime(rel: string): string | null {
   return BINARY_MIME[extension(rel)] ?? null;
+}
+
+/** Mime told by the first bytes (null = not a JPEG/PNG/WEBP), so a renamed file is refused. */
+export function sniffImageMime(data: Buffer): ImageMime | null {
+  if (data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return 'image/jpeg';
+  if (data.length >= 8 && data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+    return 'image/png';
+  }
+  if (data.length >= 12 && data.toString('latin1', 0, 4) === 'RIFF' && data.toString('latin1', 8, 12) === 'WEBP') {
+    return 'image/webp';
+  }
+  return null;
+}
+
+type RawSlot = Record<string, unknown>;
+
+/** `inputSchema.imageSlots` of an unvalidated template.json object ([] when absent). */
+function rawImageSlots(json: unknown): RawSlot[] {
+  const slots = (json as { inputSchema?: { imageSlots?: unknown } } | null)?.inputSchema?.imageSlots;
+  return Array.isArray(slots) ? slots.filter((s): s is RawSlot => typeof s === 'object' && s !== null) : [];
+}
+
+/** Valid example file names a template.json text declares ([] when unreadable). */
+function declaredExamples(text: string): string[] {
+  try {
+    return rawImageSlots(JSON.parse(text)).flatMap((s) => {
+      const file = SlotExampleFileSchema.safeParse(s.example);
+      return file.success ? [file.data] : [];
+    });
+  } catch {
+    return [];
+  }
 }
 
 /** `.versions/<ISO stamp>` — Windows forbids `:` in names, so ISO uses `-` (contract 01). */
@@ -790,8 +833,121 @@ export function createWorkspaceAdmin(deps: WorkspaceAdminDeps): WorkspaceAdminSe
     }
     const { content } = WriteFileReqSchema.parse(body ?? {});
     await validateWrite(rel, content);
+    // T-936: a saved template.json may drop a slot (or its example) → that picture goes too.
+    const slug = TEMPLATE_JSON_RE.exec(rel)?.[1];
+    const previous = slug && (await fileExists(rel)) ? declaredExamples(await workspace.readText(rel)) : [];
     const backupPath = await backupCurrent(rel);
-    return writeAndReport(rel, content, backupPath);
+    const result = await writeAndReport(rel, content, backupPath);
+    if (slug) await removeUnusedExamples(slug, previous, content);
+    return result;
+  }
+
+  // --- slot example images (T-936) ----------------------------------------------------
+
+  /**
+   * Delete (after a backup) the files of `candidates` that the template.json text no longer uses
+   * anywhere. Best effort: template.json is already saved, a leftover picture is harmless.
+   */
+  async function removeUnusedExamples(slug: string, candidates: readonly string[], text: string): Promise<void> {
+    if (candidates.length === 0) return;
+    const json = JSON.parse(text) as { cover?: unknown; preview?: unknown; fixedReferences?: unknown };
+    const fixed = Array.isArray(json.fixedReferences) ? json.fixedReferences : [];
+    const used = new Set(
+      [...declaredExamples(text), json.cover, json.preview, ...fixed.map((r) => (r as { file?: unknown } | null)?.file)]
+        .filter((f): f is string => typeof f === 'string')
+        .map((f) => f.toLowerCase()), // Windows / macOS file systems ignore case
+    );
+    for (const file of new Set(candidates)) {
+      if (used.has(file.toLowerCase())) continue;
+      const rel = `templates/${slug}/${file}`;
+      try {
+        if (!(await fileExists(rel))) continue;
+        await backupCurrent(rel);
+        await rm(await workspace.resolveSafePath(rel), { force: true });
+      } catch (err) {
+        logger.warn({ err, slug, file }, 'could not remove unused slot example image');
+      }
+    }
+  }
+
+  /** The stored template.json (raw object, to keep its keys as written) and one of its image slots. */
+  async function readStoredSlot(slug: string, slotKey: string) {
+    const rel = workspacePaths.templateFile(slug);
+    if (!SLUG_REGEX.test(slug) || !(await fileExists(rel))) {
+      throw new AppError('NOT_FOUND', 'Không tìm thấy mẫu này.');
+    }
+    const text = await workspace.readText(rel);
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch (err) {
+      throw templateInvalid([`${TEMPLATE_FILE} is not valid JSON: ${(err as Error).message}`]);
+    }
+    const slots = rawImageSlots(json);
+    const slot = slots.find((s) => s.key === slotKey);
+    if (!slot) {
+      throw new AppError('NOT_FOUND', 'Không tìm thấy ô ảnh này. Bấm Lưu rồi thử lại.', {
+        errors: [`template "${slug}" has no image slot "${slotKey}"`],
+      });
+    }
+    return { rel, text, json, slots, slot };
+  }
+
+  async function setSlotExample(
+    slug: string,
+    slotKey: string,
+    upload: { mime: string; data: Buffer },
+  ): Promise<SlotExampleRes> {
+    const stored = await readStoredSlot(slug, slotKey);
+    const mime = ALLOWED_IMAGE_MIME.find((m) => m === upload.mime);
+    if (!mime) {
+      throw new AppError('INVALID_PARAMS', 'Chỉ nhận ảnh JPG, PNG hoặc WEBP.', {
+        errors: [`content-type ${upload.mime} is not an allowed image`],
+      });
+    }
+    if (upload.data.length > MAX_IMAGE_BYTES) {
+      throw new AppError('INVALID_PARAMS', 'Ảnh quá lớn, tối đa 10 MB.', {
+        errors: [`upload is ${upload.data.length} bytes`],
+      });
+    }
+    if (sniffImageMime(upload.data) !== mime) {
+      throw new AppError('INVALID_PARAMS', 'Tệp này không phải ảnh hợp lệ.', {
+        errors: [`file content does not match ${mime}`],
+      });
+    }
+
+    // `example-<slotKey>.<ext>`; a suffix when a renamed slot still owns that name.
+    const taken = new Set(
+      stored.slots.filter((s) => s !== stored.slot).map((s) => String(s.example ?? '').toLowerCase()),
+    );
+    const base = `${EXAMPLE_IMAGE_PREFIX}${slotKey}`;
+    let file = `${base}.${MIME_TO_EXT[mime]}`;
+    for (let n = 2; taken.has(file.toLowerCase()); n += 1) file = `${base}-${n}.${MIME_TO_EXT[mime]}`;
+
+    const previous = declaredExamples(stored.text);
+    stored.slot.example = file;
+    const next = `${JSON.stringify(stored.json, null, 2)}\n`;
+    // Validate the whole template first: a refused upload leaves the folder untouched.
+    await parseTemplateText(slug, next);
+
+    const imageRel = `templates/${slug}/${file}`;
+    await writeAndReport(imageRel, upload.data, await backupCurrent(imageRel));
+    await writeAndReport(stored.rel, next, await backupCurrent(stored.rel));
+    await removeUnusedExamples(slug, previous, next);
+    return SlotExampleResSchema.parse({ slug, slotKey, example: file });
+  }
+
+  async function removeSlotExample(slug: string, slotKey: string): Promise<SlotExampleRes> {
+    const stored = await readStoredSlot(slug, slotKey);
+    if (stored.slot.example !== undefined) {
+      const previous = declaredExamples(stored.text);
+      delete stored.slot.example;
+      const next = `${JSON.stringify(stored.json, null, 2)}\n`;
+      await parseTemplateText(slug, next);
+      await writeAndReport(stored.rel, next, await backupCurrent(stored.rel));
+      await removeUnusedExamples(slug, previous, next);
+    }
+    return SlotExampleResSchema.parse({ slug, slotKey, example: null });
   }
 
   async function writeImageFile(rawRel: string, upload: { mime: string; data: Buffer }): Promise<WriteFileRes> {
@@ -1189,6 +1345,8 @@ export function createWorkspaceAdmin(deps: WorkspaceAdminDeps): WorkspaceAdminSe
     readFile: readFileEntry,
     writeTextFile,
     writeImageFile,
+    setSlotExample,
+    removeSlotExample,
     deleteFile,
     createDir,
     renamePath,

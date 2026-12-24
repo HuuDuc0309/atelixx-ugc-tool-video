@@ -49,6 +49,13 @@ export function createPublicRoutes(ctx: ApiContext): FastifyPluginAsync {
       return sendWorkspaceFile(reply, file, req.headers.range);
     });
 
+    // T-936: example picture of an image slot (gallery content, like the cover).
+    app.get('/templates/:slug/slots/:slotKey/example', async (req, reply) => {
+      const file = await projects.getTemplateSlotExample(pathParam(req, 'slug'), pathParam(req, 'slotKey'));
+      reply.header('x-content-type-options', 'nosniff');
+      return sendWorkspaceFile(reply, file);
+    });
+
     // Everything below needs a signed-in customer (T-933) and is scoped to that person (`req.auth`).
     await app.register(async (secured) => {
       secured.addHook('onRequest', guards.requireUser);

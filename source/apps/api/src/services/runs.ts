@@ -272,7 +272,14 @@ export function createRunsService(deps: RunsServiceDeps): RunsService {
         stub: project.stub,
       },
       run: activeRun ? { id: activeRun._id, status: activeRun.status } : null,
-      template,
+      // T-936: slot example images are for the customer's eyes only — the agent never gets them.
+      template: {
+        ...template,
+        inputSchema: {
+          ...template.inputSchema,
+          imageSlots: template.inputSchema.imageSlots.map(({ example: _example, ...slot }) => slot),
+        },
+      },
       instructions,
       rules,
       referenceImages: project.referenceImages.map((image) => ({

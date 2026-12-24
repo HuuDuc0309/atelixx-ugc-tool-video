@@ -26,6 +26,7 @@ import type {
   VoicePreviewReq,
   VoiceResolutionDto,
   ReadFileRes,
+  SlotExampleRes,
   RenameFileRes,
   RestoreFileRes,
   WriteFileRes,
@@ -61,6 +62,10 @@ export interface AdminApi {
   writeFile(path: string, content: string): Promise<WriteFileRes>;
   /** PUT /api/admin/files?path= multipart `file` (cover images) */
   uploadFile(path: string, file: Blob, fileName?: string): Promise<WriteFileRes>;
+  /** PUT /api/admin/templates/:slug/slots/:slotKey/example (T-936, multipart `file`). */
+  uploadSlotExample(slug: string, slotKey: string, file: File): Promise<SlotExampleRes>;
+  /** DELETE /api/admin/templates/:slug/slots/:slotKey/example (T-936). */
+  deleteSlotExample(slug: string, slotKey: string): Promise<SlotExampleRes>;
   /** DELETE /api/admin/files?path= (file or empty folder) */
   deleteFile(path: string): Promise<DeleteFileRes>;
   /** POST /api/admin/files/mkdir (T-905) */

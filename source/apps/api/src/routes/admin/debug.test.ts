@@ -425,6 +425,54 @@ describe('POST /api/admin/debug/runs', () => {
   });
 });
 
+// --- slot example images (T-936) --------------------------------------------------------
+
+describe('a debug run never takes a slot example image as input', () => {
+  const dir = () => join(workSpaceRoot, 'templates', 'counter-promo');
+  const withExample = () =>
+    templateJson({
+      inputSchema: {
+        textFields: [{ key: 'storeName', label: 'Tên cửa hàng', required: true, maxLength: 60 }],
+        imageSlots: [{ key: 'product', label: 'Ảnh sản phẩm', min: 1, max: 3, example: 'example-product.png' }],
+      },
+    });
+  const run = (state: State) =>
+    makeApp(state).inject({
+      method: 'POST',
+      url: '/api/admin/debug/runs',
+      payload: { templateSlug: 'counter-promo', inputValues: { storeName: 'Shop A' } },
+    });
+
+  beforeAll(async () => {
+    await writeFile(join(dir(), 'template.json'), JSON.stringify(withExample()));
+    await writeFile(join(dir(), 'example-product.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 1]));
+  });
+  afterAll(async () => {
+    await writeFile(join(dir(), 'template.json'), JSON.stringify(templateJson()));
+    await rm(join(dir(), 'example-product.png'), { force: true });
+  });
+
+  it('uses the sample image, not the example', async () => {
+    const state = createState();
+    const res = await run(state);
+    expect(res.statusCode).toBe(201);
+    expect(state.projects[0]!.referenceImages).toHaveLength(1);
+    expect(state.projects[0]!.referenceImages[0]!.mime).toBe('image/jpeg'); // product.jpg
+  });
+
+  it('400 when the folder only has the example (no sample image)', async () => {
+    await rm(join(dir(), 'product.jpg'));
+    try {
+      const state = createState();
+      const res = await run(state);
+      expect(res.statusCode).toBe(400);
+      expect(state.projects).toEqual([]);
+    } finally {
+      await writeFile(join(dir(), 'product.jpg'), SAMPLE_IMAGE);
+    }
+  });
+});
+
 // --- multipart (T-913) ----------------------------------------------------------------
 
 const BOUNDARY = '----ugc-debug-run-boundary';

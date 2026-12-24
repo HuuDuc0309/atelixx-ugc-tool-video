@@ -26,6 +26,7 @@ import {
   type FixedReferenceChange,
 } from '@/lib/template-fixed-refs';
 import { setCoverInJson, setPreviewInJson } from '@/lib/template-preview';
+import { savedImageSlots, setSlotExampleInJson, withSlotExample } from '@/lib/template-slot-example';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Chip } from '@/components/ui/chip';
@@ -42,6 +43,7 @@ import {
 import { FileHistoryPanel, type HistoryEntry } from './file-history';
 import { TemplateMediaControl } from './template-cover-control';
 import { TemplateFixedReferences } from './template-fixed-references';
+import { TemplateSlotExample } from './template-slot-example';
 import { TemplateVoiceCard } from './template-voice-card';
 import { DANGER_BUTTON, DeleteTemplateDialog, slugError } from './template-list';
 import {
@@ -133,6 +135,8 @@ export function TemplateEditor({ slug, onDeleted }: { slug: string; onDeleted?: 
   const [versionsError, setVersionsError] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // T-936: an example image upload/removal rewrites template.json, so "Lưu" waits for it.
+  const [exampleBusy, setExampleBusy] = useState(false);
   const savingRef = useRef(false);
 
   useEffect(() => {
@@ -234,6 +238,26 @@ export function TemplateEditor({ slug, onDeleted }: { slug: string; onDeleted?: 
       prev
         ? { ...prev, fixedReferences: prev.fixedReferences.map((r, i) => (i === index ? { ...r, ...patch } : r)) }
         : prev,
+    );
+  }
+
+  /** An example image was stored/removed in template.json: mirror it in the draft and the snapshot. */
+  function onExampleStored(slotKey: string, example: string | undefined) {
+    setDraft((prev) =>
+      prev
+        ? {
+            ...prev,
+            inputSchema: {
+              ...prev.inputSchema,
+              imageSlots: prev.inputSchema.imageSlots.map((s) =>
+                s.key === slotKey ? withSlotExample(s, example) : s,
+              ),
+            },
+          }
+        : prev,
+    );
+    setSaved((prev) =>
+      prev ? { ...prev, templateJson: setSlotExampleInJson(prev.templateJson, slotKey, example) } : prev,
     );
   }
 
@@ -414,6 +438,7 @@ export function TemplateEditor({ slug, onDeleted }: { slug: string; onDeleted?: 
   // Resolution is only offered when the model declares a list (the agent never picks it).
   const resolutionChoices = selectedModel?.output.resolutions ?? [];
   const issueFor = (path: string): string | undefined => issues[path];
+  const savedSlots = saved ? savedImageSlots(saved.templateJson) : [];
   const pendingIssues = loaded ? validateTemplateDraft(draft, videoModels).length : 0;
 
   return (
@@ -439,7 +464,12 @@ export function TemplateEditor({ slug, onDeleted }: { slug: string; onDeleted?: 
           >
             Xoá mẫu
           </Button>
-          <Button variant="primary" loading={saving} disabled={!dirty} onClick={() => void save()}>
+          <Button
+            variant="primary"
+            loading={saving}
+            disabled={!dirty || exampleBusy}
+            onClick={() => void save()}
+          >
             Lưu
           </Button>
         </div>
@@ -758,6 +788,15 @@ export function TemplateEditor({ slug, onDeleted }: { slug: string; onDeleted?: 
                               />
                             </AdminField>
                           </div>
+                          <TemplateSlotExample
+                            slug={slug}
+                            slot={slot}
+                            savedSlot={savedSlots.find((s) => s.key === slot.key)}
+                            busy={exampleBusy || saving}
+                            onBusyChange={setExampleBusy}
+                            onStored={onExampleStored}
+                            error={issueFor(`${path}.example`)}
+                          />
                           <div className="mt-2 flex justify-end">
                             <Button
                               variant="ghost"

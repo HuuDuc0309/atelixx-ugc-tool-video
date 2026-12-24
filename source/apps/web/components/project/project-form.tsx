@@ -15,6 +15,7 @@ import {
 } from '@ugc/core';
 import { Button } from '@/components/ui/button';
 import { ImageSlot } from '@/components/ui/image-slot';
+import { mediaUrl } from '@/lib/api';
 import type { PickedImage, ProjectInput } from './project-input';
 
 const MAX_IMAGE_MB = Math.round(MAX_IMAGE_BYTES / (1024 * 1024));
@@ -110,6 +111,7 @@ export function ProjectForm({ template, input, onChange, onSubmit, busy, error, 
               <ImageSlot
                 label={slot.label}
                 hint={slot.hint}
+                exampleUrl={mediaUrl(slot.exampleUrl)}
                 max={slot.max}
                 required={slot.min > 0}
                 disabled={busy}

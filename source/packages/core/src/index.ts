@@ -1,4 +1,4 @@
-// @ugc/core — single source of truth for contract types/schemas (CONTRACT_VERSION = 12).
+// @ugc/core — single source of truth for contract types/schemas (CONTRACT_VERSION = 14).
 // Pure: only depends on zod, no side effects, safe for Node and browser.
 export const PACKAGE_NAME = '@ugc/core';
 

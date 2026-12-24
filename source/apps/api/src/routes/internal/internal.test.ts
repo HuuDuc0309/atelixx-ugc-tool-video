@@ -413,6 +413,27 @@ describe('GET /internal/projects/:id/context', () => {
     expect(res.json().fixedReferences).toEqual([]);
   });
 
+  it('never hands the slot example image to the agent (T-936)', async () => {
+    const state = createFakeState();
+    const { project } = seedProject(state);
+    const base = templateJson() as { inputSchema: { imageSlots: Record<string, unknown>[] } };
+    base.inputSchema.imageSlots[0]!.example = 'example-product.jpg';
+    const file = join(workSpaceRoot, 'templates', 'counter-promo', 'template.json');
+    await writeFile(file, JSON.stringify(base));
+    try {
+      const res = await makeApp(state).inject({
+        method: 'GET',
+        url: `/internal/projects/${project._id}/context`,
+        headers: auth,
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.body).not.toContain('example-product');
+      expect(res.json().template.inputSchema.imageSlots[0]).not.toHaveProperty('example');
+    } finally {
+      await writeFile(file, JSON.stringify(templateJson()));
+    }
+  });
+
   it('404 for an unknown project', async () => {
     const app = makeApp(createFakeState());
     const res = await app.inject({

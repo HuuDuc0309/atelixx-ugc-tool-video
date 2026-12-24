@@ -2,7 +2,7 @@
 // Values are defaults; apps may override some via env (see contracts/11) — env may only
 // tighten limits, core schemas use these defaults as the hard upper bound.
 
-export const CONTRACT_VERSION = 13;
+export const CONTRACT_VERSION = 14;
 
 // --- Limits (00-glossary) ---
 /**
@@ -189,6 +189,12 @@ export const MIME_TO_EXT: Readonly<Record<ImageMime, 'jpg' | 'png' | 'webp'>> = 
 // --- work_space (01-template) ---
 export const SLUG_REGEX = /^[a-z0-9][a-z0-9-]{1,48}$/;
 export const FIELD_KEY_REGEX = /^[a-zA-Z][a-zA-Z0-9_]{0,39}$/;
+/**
+ * T-936: file name prefix of a slot's example image (`templates/<slug>/example-<slotKey>.<ext>`).
+ * `-` is not a legal slot key character, so such a file can never match the `<slotKey>.<ext>`
+ * sample images a debug run uses as real input.
+ */
+export const EXAMPLE_IMAGE_PREFIX = 'example-';
 export const WORKSPACE_ALLOWED_EXTENSIONS = [
   '.json',
   '.md',
@@ -318,6 +324,9 @@ export const SCRATCH_ALLOWED_EXTENSIONS = ['.md', '.txt', '.json', '.csv'] as co
 /** Admin-only media paths (T-911): a debug project is invisible to the public API. */
 export const AdminApiPaths = {
   debugVideo: (runId: string): string => `/api/admin/debug/runs/${runId}/video`,
+  /** T-936: PUT (multipart `file`) / DELETE the example image of one image slot. */
+  templateSlotExample: (slug: string, slotKey: string): string =>
+    `/api/admin/templates/${encodeURIComponent(slug)}/slots/${encodeURIComponent(slotKey)}/example`,
   /** T-922: the ORIGINAL video (no voice) of a composed debug run, same route + `?raw=1`. */
   debugRawVideo: (runId: string): string => `/api/admin/debug/runs/${runId}/video?raw=1`,
   /** T-922: mp3 of the run's voice clip (HTTP Range). */
@@ -333,6 +342,9 @@ export const AdminApiPaths = {
 export const ApiPaths = {
   templateCover: (slug: string): string => `/api/templates/${slug}/cover`,
   templatePreview: (slug: string): string => `/api/templates/${slug}/preview`,
+  /** T-936: example image of an image slot; `version` only busts the browser cache. */
+  templateSlotExample: (slug: string, slotKey: string, version?: string): string =>
+    `/api/templates/${slug}/slots/${slotKey}/example${version ? `?v=${encodeURIComponent(version)}` : ''}`,
   projectImage: (projectId: string, imageId: string): string =>
     `/api/projects/${projectId}/images/${imageId}`,
   projectVideo: (projectId: string): string => `/api/projects/${projectId}/video`,

@@ -2,7 +2,7 @@
 
 - Base: `http://localhost:4000` (env `NEXT_PUBLIC_API_URL` ở web). Prefix `/api`.
 - JSON, UTF-8. Lỗi theo body chuẩn ở `00-glossary.md`.
-- **v12 (T-933): cần đăng nhập Google.** Mọi route bên dưới **trừ** `GET /api/templates`, `/templates/:slug/cover`, `/templates/:slug/preview` đòi cookie phiên web (`401 UNAUTHORIZED` khi thiếu/hết hạn) và chỉ thấy dữ liệu của **chính mình**: project của người khác hoặc project legacy (không có `userId`) → `404 NOT_FOUND` (không phải 403, để không lộ tồn tại); áp cho cả `GET /api/projects/:id/events` (SSE). Project tạo mới gắn `userId` + `creditAccountId` của người đăng nhập. Gọi từ trình duyệt với `credentials: 'include'` (`EventSource` với `withCredentials: true`).
+- **v12 (T-933): cần đăng nhập Google.** Mọi route bên dưới **trừ** `GET /api/templates`, `/templates/:slug/cover`, `/templates/:slug/preview`, `/templates/:slug/slots/:slotKey/example` (v14) đòi cookie phiên web (`401 UNAUTHORIZED` khi thiếu/hết hạn) và chỉ thấy dữ liệu của **chính mình**: project của người khác hoặc project legacy (không có `userId`) → `404 NOT_FOUND` (không phải 403, để không lộ tồn tại); áp cho cả `GET /api/projects/:id/events` (SSE). Project tạo mới gắn `userId` + `creditAccountId` của người đăng nhập. Gọi từ trình duyệt với `credentials: 'include'` (`EventSource` với `withCredentials: true`).
 - CORS: `credentials: true`, origin cụ thể = `WEB_ORIGIN` + `ADMIN_ORIGIN` + `FRONTEND_URL` + `ADMIN_FRONTEND_URL` (mặc định `http://localhost:3000`/`3001`), không dùng `*`.
 - CSRF: POST/PUT/PATCH/DELETE tới `/api/*` phải có `Origin` (hoặc `Referer`) thuộc danh sách trên, sai → `403 FORBIDDEN`; cookie `SameSite=Lax`. Client không phải trình duyệt (không có `Origin`) vẫn qua được nhưng không có cookie nên bị 401.
 
@@ -46,6 +46,11 @@ type ProjectSummaryDto = Pick<ProjectDto, 'id' | 'title' | 'templateSlug' | 'sta
 ### `GET /api/templates/:slug/preview` (v4)
 - Video mẫu (`template.preview`, `video/mp4` | `video/webm`) đọc từ `work_space`. Hỗ trợ **một** `Range: bytes=…` → 206 + `Content-Range`; luôn có `Accept-Ranges: bytes`. Range không hợp lệ → 416.
 - 404 nếu template không có `preview`, file không còn, hoặc template không tồn tại. Web chỉ gọi khi `previewUrl != null`, và tải **lười** (khi hover / mở modal).
+
+### `GET /api/templates/:slug/slots/:slotKey/example` (v14, T-936)
+- Ảnh ví dụ của một ô ảnh, đọc từ `work_space`. Công khai như cover. **Chỉ** phục vụ đúng file khai ở `imageSlots[].example` của ô đó (request chỉ chọn ô, không truyền tên file). `Content-Type` theo đuôi, kèm `X-Content-Type-Options: nosniff`, cache như cover.
+- 404 nếu template/ô không tồn tại, ô không có ảnh ví dụ hoặc file không còn.
+- URL trong `PublicTemplateDto.inputSchema.imageSlots[].exampleUrl` có `?v=<mtime-size>` để đổi ảnh là thấy ngay.
 
 ### `POST /api/projects`
 - Body: `{ templateSlug: string }`

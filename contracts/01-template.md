@@ -10,6 +10,7 @@ source/apps/agent-service/work_space/
 │  ├─ instructions.md                # bắt buộc — hướng dẫn agent viết master prompt
 │  ├─ cover.jpg|png|webp             # tuỳ chọn — poster trên card (v4: giữ nguyên)
 │  ├─ ref-<key>.jpg|png|webp         # tuỳ chọn (v7) — ảnh cố định, khai báo trong `fixedReferences`
+│  ├─ example-<slotKey>.jpg|png|webp  # tuỳ chọn (v14) — ảnh ví dụ của 1 ô ảnh, khai báo ở `imageSlots[].example`
 │  └─ preview.mp4|webm               # tuỳ chọn (v4) — video mẫu phát khi hover/mở modal
 ├─ .claude/skills/<name>/SKILL.md    # skill agent nạp (settingSources: ['project'])
 ├─ rules/*.md                        # rule chung (nhãn, điều cấm…)
@@ -43,6 +44,8 @@ const ImageSlotSchema = z.object({
   hint: z.string().max(200).optional(),       // vd "Chụp rõ mặt trước hộp sữa"
   min: z.number().int().min(0).max(10),       // v7: trần = MAX_REF_IMAGES (10)
   max: z.number().int().min(1).max(10),
+  // v14 (T-936): ảnh ví dụ khách xem cạnh ô tải ảnh ("cần tải ảnh trông thế nào"). Chỉ để hiển thị.
+  example: z.string().regex(/^example-[A-Za-z0-9_-]{1,80}\.(jpg|png|webp)$/i).optional(),
 });                                            // refine: min <= max
 
 // v7 — ảnh cố định: gửi kèm cho model ở MỌI lần chạy, khách không thấy.
@@ -98,6 +101,7 @@ const TemplateSchema = z.object({
 **Refine khi lưu (api trả `422 TEMPLATE_INVALID`):**
 - `key` không trùng trong cùng template (gộp `textFields` + `imageSlots` + `fixedReferences`); tổng `imageSlots[].max` + `fixedReferences.length` ≤ `MAX_REF_IMAGES` (10).
 - **v7 ô chọn:** `type: 'select'` cần `options` 2–12, `value` không trống/không trùng/≤ `maxLength`. Khi submit giá trị phải thuộc `options` (rỗng chỉ được khi không `required`).
+- **v14 ảnh ví dụ:** `imageSlots[].example` là tên trơn bắt đầu `example-` (không có "/"), không được trùng với `fixedReferences[].file`. **Không** kiểm tra file tồn tại (giống `cover`): thiếu file thì khách chỉ không thấy ảnh ví dụ. Ảnh ví dụ **không bao giờ** là đầu vào của agent/model video: api bỏ field `example` khỏi context của agent; tiền tố `example-` (mã ô không có dấu `-`) nên không trùng ảnh mẫu chạy thử `<slotKey>.<ext>`.
 - **v7 ảnh:** mỗi `fixedReferences[].file` tồn tại trong thư mục template. Tổng ảnh tối đa (`imageSlots[].max` + ảnh cố định) ≤ `effectiveMaxRefImages(model)` = `min(MAX_REF_IMAGES, maxRefImages, inputs.images.maxCount)` và ≥ `model.minRefImages` (template chỉ có ảnh cố định vẫn hợp lệ nếu đủ). Khi submit: ảnh khách + ảnh cố định ≤ cùng giới hạn.
 - `video.provider/model` có trong catalog, `available=true`; `durationSec`, `aspectRatio` nằm trong giới hạn app của model (`10-video-provider.md`); `resolution` (nếu có) phải thuộc `output.resolutions` khi model khai báo danh sách đó (model `resolutions: null` thì không kiểm tra). Resolution quyết định giá credit (`VIDEO_PRICING.byResolution`). Model catalog-only vẫn hiện Admin nhưng không lưu được vào template chạy thật.
 - `instructionsFile` tồn tại; mọi `skills`/`rules` tồn tại.
@@ -106,7 +110,7 @@ const TemplateSchema = z.object({
 
 | Phần | Field | Trả ra màn khách? |
 |---|---|---|
-| Hiển thị | `slug`, `name`, `description`, `cover`, `preview`, `inputSchema` (gồm `type`/`options` của ô chọn) | ✅ (`PublicTemplateDto`) |
+| Hiển thị | `slug`, `name`, `description`, `cover`, `preview`, `inputSchema` (gồm `type`/`options` của ô chọn; v14: `imageSlots[].example` được đổi thành `exampleUrl`) | ✅ (`PublicTemplateDto`) |
 | Nội bộ | `fixedReferences` (v7), `video`, `agent`, `instructionsFile`, `skills`, `rules`, `enabled`, `order` | ❌ chỉ Admin + agent |
 
 ```ts
@@ -115,7 +119,13 @@ type PublicTemplateDto = {
   coverUrl: string | null;                    // /api/templates/:slug/cover
   previewUrl: string | null;                  // v4: /api/templates/:slug/preview (HTTP Range) — null nếu không có preview
   previewDurationSec: number | null;          // v4: = video.params.durationSec, chỉ có khi có preview (badge "0:08" trên card)
-  inputSchema: Template['inputSchema'];
+  inputSchema: {
+    textFields: Template['inputSchema']['textFields'];
+    // v14: mỗi ô ảnh KHÔNG có `example` (tên file), thay bằng URL do api tạo.
+    imageSlots: (Omit<ImageSlot, 'example'> & {
+      exampleUrl?: string | null;             // /api/templates/:slug/slots/:slotKey/example?v=<mtime-size> — null nếu không có ảnh/file
+    })[];
+  };
 };
 ```
 

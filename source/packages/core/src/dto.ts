@@ -353,6 +353,15 @@ export const DeleteTemplateResSchema = z.object({
 });
 export type DeleteTemplateRes = z.infer<typeof DeleteTemplateResSchema>;
 
+// PUT|DELETE /api/admin/templates/:slug/slots/:slotKey/example (T-936)
+export const SlotExampleResSchema = z.object({
+  slug: z.string(),
+  slotKey: z.string(),
+  /** File name now stored in `inputSchema.imageSlots[].example`; null after removal. */
+  example: z.string().nullable(),
+});
+export type SlotExampleRes = z.infer<typeof SlotExampleResSchema>;
+
 // GET /api/admin/templates/:slug/files
 export const WorkspaceFileInfoSchema = z.object({
   /** Relative to the template folder. */

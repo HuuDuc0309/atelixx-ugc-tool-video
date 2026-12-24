@@ -14,6 +14,7 @@ import type {
   WorkspaceFileInfo,
 } from '@ugc/core';
 import { ApiError } from '../api-error';
+import { withSlotExample } from '../template-slot-example';
 import type { ApiClient, ListGenerationsParams } from '../api-types';
 import {
   MOCK_VIDEO_URL,
@@ -108,6 +109,16 @@ function buildTemplate(req: CreateTemplateReq): Template {
     skills: base?.skills ?? [],
     rules: base?.rules ?? [],
   };
+}
+
+function setMockExample(slug: string, slotKey: string, example: string | undefined): void {
+  const index = ADMIN_TEMPLATES.findIndex((t) => t.slug === slug);
+  const template = ADMIN_TEMPLATES[index];
+  if (!template || template.valid !== true) throw notFound('Không tìm thấy mẫu này.');
+  const imageSlots = template.inputSchema.imageSlots.map((slot) =>
+    slot.key === slotKey ? withSlotExample(slot, example) : slot,
+  );
+  ADMIN_TEMPLATES[index] = { ...template, inputSchema: { ...template.inputSchema, imageSlots } };
 }
 
 // --- Mock work_space tree (mutable, so the file explorer can be demoed) --------------------
@@ -231,6 +242,17 @@ export function createMockApi(): ApiClient {
 
       async uploadFile(path) {
         return { path, updatedAt: NOW(), backupPath: `.backup/${Date.now()}-${path.replace(/\//g, '_')}` };
+      },
+
+      async uploadSlotExample(slug, slotKey) {
+        const example = `example-${slotKey}.png`;
+        setMockExample(slug, slotKey, example);
+        return { slug, slotKey, example };
+      },
+
+      async deleteSlotExample(slug, slotKey) {
+        setMockExample(slug, slotKey, undefined);
+        return { slug, slotKey, example: null };
       },
 
       async deleteFile(path) {

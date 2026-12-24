@@ -64,6 +64,13 @@ describe('template-draft — serialization', () => {
     expect(toTemplateJson(draft())).toBe(json);
   });
 
+  // T-936: the api deletes a picture that a saved template.json no longer names.
+  it('keeps a slot example image through load and save', () => {
+    const slot = { key: 'product', label: 'Ảnh', min: 1, max: 1, example: 'example-product.jpg' };
+    const loaded = normalizeTemplateDraft({ ...draft(), inputSchema: { textFields: [], imageSlots: [slot] } }, 'x');
+    expect(JSON.parse(toTemplateJson(loaded)).inputSchema.imageSlots[0]).toEqual(slot);
+  });
+
   it('normalizes an invalid list item so the form can still show and fix it', () => {
     const invalid = mockAdminTemplates.find((t) => !t.valid)!;
     const normalized = draftFromAdminDto(invalid);

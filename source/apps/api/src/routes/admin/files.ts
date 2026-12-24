@@ -24,13 +24,16 @@ function entryPathQuery(req: FastifyRequest): string {
  * The app-wide multipart cap is the 10 MB image limit; this route lifts it to the preview-video
  * cap and the service re-checks the per-type limit (images stay ≤ MAX_IMAGE_BYTES).
  */
-async function readImageUpload(req: FastifyRequest): Promise<{ mime: string; data: Buffer }> {
+export async function readImageUpload(
+  req: FastifyRequest,
+  maxBytes: number = MAX_PREVIEW_BYTES,
+): Promise<{ mime: string; data: Buffer }> {
   if (!req.isMultipart()) {
     throw new AppError('INVALID_PARAMS', 'Dữ liệu gửi lên chưa đúng định dạng.', {
       errors: ['expected JSON { content } or multipart/form-data with a "file" part'],
     });
   }
-  for await (const part of req.parts({ limits: { fileSize: MAX_PREVIEW_BYTES } })) {
+  for await (const part of req.parts({ limits: { fileSize: maxBytes } })) {
     if (part.type === 'file') {
       if (part.fieldname !== 'file') {
         await part.toBuffer(); // drain, an unread stream stalls the parser

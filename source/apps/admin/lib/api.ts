@@ -28,6 +28,7 @@ import {
   VoiceResolutionDtoSchema,
   RenameFileResSchema,
   RestoreFileResSchema,
+  SlotExampleResSchema,
   WriteFileResSchema,
   type AdjustCreditReq,
   type CreateDebugRunReq,
@@ -182,6 +183,13 @@ export function createHttpApi(baseUrl: string = API_URL, fetchImpl?: FetchLike):
         form.set('file', file, fileName ?? (file instanceof File ? file.name : 'file'));
         return request('PUT', `/api/admin/files${buildQuery({ path })}`, WriteFileResSchema, form);
       },
+      uploadSlotExample: (slug, slotKey, file) => {
+        const form = new FormData();
+        form.set('file', file, file.name);
+        return request('PUT', AdminApiPaths.templateSlotExample(slug, slotKey), SlotExampleResSchema, form);
+      },
+      deleteSlotExample: (slug, slotKey) =>
+        request('DELETE', AdminApiPaths.templateSlotExample(slug, slotKey), SlotExampleResSchema),
       deleteFile: (path) =>
         request('DELETE', `/api/admin/files${buildQuery({ path })}`, DeleteFileResSchema),
       createDir: (path) =>

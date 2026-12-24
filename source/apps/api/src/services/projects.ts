@@ -24,6 +24,7 @@ import {
   ProjectSchema,
   effectiveMaxRefImages,
   SubmitProjectReqSchema,
+  fixedReferenceMime,
   toPublicTemplateDto,
   validateSubmission,
   type AgentRunJob,
@@ -91,6 +92,8 @@ export type ProjectsService = {
   getTemplateCover(slug: string): Promise<{ path: string; mime: string; size: number }>;
   /** T-910: preview video file of a template (404 when it has none). */
   getTemplatePreview(slug: string): Promise<{ path: string; mime: string; size: number }>;
+  /** T-936: example image of one image slot — only the file template.json declares (404 otherwise). */
+  getTemplateSlotExample(slug: string, slotKey: string): Promise<{ path: string; mime: string; size: number }>;
   createProject(body: unknown, owner?: ProjectOwner): Promise<CreateProjectRes>;
   /**
    * T-911: create + submit an admin debug project. Same submit path as the customer, with
@@ -125,6 +128,7 @@ const PREVIEW_EXT_MIME: Readonly<Record<string, string>> = {
 
 const COVER_NOT_FOUND = 'Mẫu video chưa có ảnh bìa.';
 const PREVIEW_NOT_FOUND = 'Mẫu video chưa có video xem trước.';
+const EXAMPLE_NOT_FOUND = 'Ô ảnh này chưa có ảnh ví dụ.';
 
 /** Fields written by submit (validated with the core model before hitting Mongo). */
 const SubmitWriteSchema = ProjectSchema.pick({
@@ -165,7 +169,10 @@ export function removedTemplateDto(project: Pick<Project, 'templateSlug' | 'titl
     coverUrl: null,
     previewUrl: null,
     previewDurationSec: null,
-    inputSchema: { textFields: [], imageSlots: [{ key: 'image', label: 'Ảnh', min: 0, max: 1 }] },
+    inputSchema: {
+      textFields: [],
+      imageSlots: [{ key: 'image', label: 'Ảnh', min: 0, max: 1, exampleUrl: null }],
+    },
   };
 }
 
@@ -238,7 +245,46 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
       .map((entry) => entry.template)
       .filter((t): t is Template => t !== null && t.enabled);
     // listTemplates already sorts by order then name (contract 04).
-    return { templates: templates.map(toPublicTemplateDto) };
+    return { templates: await Promise.all(templates.map(publicTemplate)) };
+  }
+
+  /**
+   * T-936: DTO with `exampleUrl` per slot. The version token (mtime + size) makes a replaced picture
+   * show up at once despite the public cache header; a missing file means no `exampleUrl`.
+   */
+  async function publicTemplate(template: Template): Promise<PublicTemplateDto> {
+    const versions: Record<string, string> = {};
+    for (const slot of template.inputSchema.imageSlots) {
+      if (!slot.example) continue;
+      try {
+        const file = await workspace.statFile(`templates/${template.slug}/${slot.example}`);
+        versions[slot.key] = `${file.updatedAt.getTime().toString(36)}-${file.size.toString(36)}`;
+      } catch (err) {
+        // Display-only picture: a broken one must never take the template gallery down.
+        logger.warn({ err, slug: template.slug, slot: slot.key }, 'slot example image unavailable');
+      }
+    }
+    return toPublicTemplateDto(template, versions);
+  }
+
+  async function getTemplateSlotExample(
+    slug: string,
+    slotKey: string,
+  ): Promise<{ path: string; mime: string; size: number }> {
+    const template = await workspace.getTemplate(slug);
+    // The request only picks a slot; the file name always comes from template.json.
+    const example = template.inputSchema.imageSlots.find((s) => s.key === slotKey)?.example;
+    const mime = example ? fixedReferenceMime(example) : null;
+    if (!example || !mime) throw new AppError('NOT_FOUND', EXAMPLE_NOT_FOUND);
+    try {
+      const file = await workspace.statFile(`templates/${template.slug}/${example}`);
+      return { path: file.path, mime, size: file.size };
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw new AppError('NOT_FOUND', EXAMPLE_NOT_FOUND);
+      }
+      throw err;
+    }
   }
 
   async function getTemplateCover(
@@ -302,7 +348,10 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
 
   // --- T-911: admin debug run ---------------------------------------------------------
 
-  /** Sample image of a template folder for one slot (`<slotKey>.(jpg|png|webp)`), or null. */
+  /**
+   * Sample image of a template folder for one slot (`<slotKey>.(jpg|png|webp)`), or null. T-936
+   * example images (`example-*`) can never match: a slot key has no `-`.
+   */
   async function templateSampleImage(
     template: Template,
     slotKey: string,
@@ -420,7 +469,7 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
     if (project.debug) throw new AppError('NOT_FOUND');
     // A deleted template (T-916) must not hide the customer's old video: fall back to stored data.
     const template = await workspace.getTemplate(project.templateSlug).then(
-      toPublicTemplateDto,
+      publicTemplate,
       (err: unknown) => {
         if (err instanceof AppError && err.code === 'NOT_FOUND') return removedTemplateDto(project);
         throw err;
@@ -648,6 +697,7 @@ export function createProjectsService(deps: ProjectsServiceDeps): ProjectsServic
     listTemplates,
     getTemplateCover,
     getTemplatePreview,
+    getTemplateSlotExample,
     createProject,
     createDebugRun,
     listProjects,
