@@ -2,7 +2,7 @@
 // Values are defaults; apps may override some via env (see contracts/11) — env may only
 // tighten limits, core schemas use these defaults as the hard upper bound.
 
-export const CONTRACT_VERSION = 14;
+export const CONTRACT_VERSION = 18;
 
 // --- Limits (00-glossary) ---
 /**
@@ -13,10 +13,12 @@ export const MAX_PROMPT_CHARS = 25_000;
 /** Prompt limit used for a model that does not document one (`prompt.maxChars === null`). */
 export const DEFAULT_MODEL_PROMPT_CHARS = 20_000;
 /**
- * Global ceiling of reference images per video (customer uploads + template fixed images; T-917:
- * 6 → 10). The real limit is per model, see `effectiveMaxRefImages`.
+ * System-wide SAFETY ceiling of reference images per video (customer uploads + template fixed images),
+ * only for code that does not know the video model (schemas, job payloads, multipart limits). It is NOT
+ * the limit of a template or a submit: that is the model's own catalog limit, see `effectiveMaxRefImages`.
+ * Must never be lower than the largest limit in the provider catalog (T-944: Happy Wan, 50).
  */
-export const MAX_REF_IMAGES = 10;
+export const REF_IMAGES_HARD_CEILING = 50;
 /** `referenceImageIds` entry of a template fixed image is `fixed:<key>` (T-917, contract 01/09). */
 export const FIXED_REFERENCE_ID_PREFIX = 'fixed:';
 /** A `select` text field offers 2–12 options (T-917). */
@@ -175,8 +177,14 @@ export const COMPOSE_STALE_MS = 600_000;
 
 // --- Credit (02-data-model) ---
 export const DEFAULT_CREDIT_ACCOUNT_ID = 'default';
-/** Default env CREDIT_PER_USD: internal credit per 1 USD of provider cost (contracts/10, 11). */
-export const DEFAULT_CREDIT_PER_USD = 1000;
+/**
+ * Default env CREDIT_PER_USD: one internal credit is one VND, so this is the FX rate
+ * (VND per USD) used when USD provider/voice costs enter the wallet. RapidStory publishes
+ * its token prices in VND; 26,000 VND/USD is the one reference rate for every model.
+ */
+export const DEFAULT_CREDIT_PER_USD = 26_000;
+/** Highest plausible VIDEO_PRICING rate (USD per output second); above it = the old credit scale. */
+export const MAX_VIDEO_USD_PER_SEC = 10;
 
 // --- Storage (03-storage) ---
 /** File extension used in MinIO keys, by image mime. */
@@ -235,6 +243,14 @@ export const VOICE_SEGMENT_MAX_CHARS = 500;
 export const VOICE_PAUSE_MAX_SEC = 5;
 /** `generate_voice` may be called again after `INVALID_PARAMS` up to this many calls per run (like `generate_video`). */
 export const VOICE_MAX_INVALID_PARAMS_ATTEMPTS = 3;
+/**
+ * T-939: `template.voice.tempo`, the speed the voice track is played at (ffmpeg `atempo` in video-service,
+ * pitch kept). ElevenLabs `speed` is all but ignored by eleven_v4, so the speed-up happens at compose time.
+ * 1 = natural. A template without the field uses {@link VOICE_TEMPO_DEFAULT}.
+ */
+export const VOICE_TEMPO_MIN = 1;
+export const VOICE_TEMPO_MAX = 1.5;
+export const VOICE_TEMPO_DEFAULT = 1.3;
 /** At most one voice clip per run (a second call -> `GENERATION_EXISTS`). */
 export const VOICE_MAX_CLIPS_PER_RUN = 1;
 /** `template.voice.voiceId`: ElevenLabs ids are alphanumeric; the regex also keeps it safe as a URL path segment. */
@@ -299,7 +315,7 @@ export const FIT_AUDIO_DEFAULTS = {
   /** Each silent gap keeps at least this much after trimming (s). */
   gapKeepSec: 0.12,
   /** Largest `atempo` applied when trimming silence is not enough. */
-  maxTempo: 1.1,
+  maxTempo: 1.5,
 } as const;
 
 // --- Skill script sandbox (T-918, contracts/09 §"Script sandbox") ---

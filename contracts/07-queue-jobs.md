@@ -76,10 +76,11 @@ Chi tiết + lý do: `14-voice-and-video-service.md`. Chỉ có khi template b�
 { generationId, runId, projectId,                 // uuid
   videoKey, voiceKey, outputKey,                  // MinIO key (video gốc, mp3 VO, nơi ghi mp4 đã ghép)
   mix: { videoVolume, duckedVideoVolume, voiceVolume },        // gain 0–4; VIDEO_COMPOSE_MIX_DEFAULTS = 1 / 0.3 / 1
-  fit: { mode: 'trim-silence', maxDurationSec } }              // maxDurationSec = độ dài video thật
+  fit: { mode: 'trim-silence', maxDurationSec },               // maxDurationSec = độ dài video thật
+  voiceTempo? }                                                // v15 (T-939): 1–1.5, atempo cả track giọng trước khi fit; thiếu = 1
 
 // VideoComposeResultSchema — video-service → api, jobId = generationId
-{ generationId, runId, status: 'succeeded', outputKey, durationSec?, fitApplied?: { removedSec, gaps, tempoApplied?, hardTrimmedSec? } }
+{ generationId, runId, status: 'succeeded', outputKey, durationSec?, fitApplied?: { removedSec, gaps, tempoApplied?, hardTrimmedSec?, voiceTempo? } }
 | { generationId, runId, status: 'failed', error: { code, message } }
 ```
 - Options: `VIDEO_COMPOSE_JOB_OPTIONS` = `attempts: 2` + backoff mũ 5 s (chỉ lỗi tạm: tải MinIO, I/O); `VIDEO_COMPOSE_RESULT_JOB_OPTIONS` = `attempts: 3`; cả hai `removeOnComplete/Fail: 1000`.

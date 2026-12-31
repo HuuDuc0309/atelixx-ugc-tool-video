@@ -4,19 +4,13 @@ These rules are shared by all 7 template skills (Lead, UGC, Retailer, TVC, Promo
 
 **Tool note (Atelixx, V2).** In the tool you have no shell. Every `python3 scripts/<x>.py <args>` in this file means the `run_script` tool: `script: "<this skill>/scripts/<x>.py"`, `args: [...]` (an argv array: no quoting, no shell). Script input files (the script table `script.md`, the prompt `prompt.md`) are written with `write_scratch` and passed as a bare file name. Free-text args must not contain `/` or `\` (rewrite "24/7" as "24 7"). Never write into the skill folder. Nothing in the tool is asked of the customer: decide with the defaults the template instructions give. **V2 = voice-over outside the video:** the video itself is music-only (skill `atelixx-growgold-nhac-nen`); the VO column of the script is turned into a voice with the `generate_voice` tool and mixed over the finished video by the system.
 
-## 1. Mode: does the client have a note?
+## 1. The words
 
-| The user gives | Mode |
-|---|---|
-| A client note: caption, VO text, slogan, script, shot list (even partial) | **A: the note is the VO.** The client's words go into the VO column in their order. Only fit-to-duration edits, each shown in an "original vs adapted" table. Lines that break a rule stay and get flagged. |
-| No note, only references and a goal | **B: compose from the references.** Build a fresh script from the template's structure, rotating hooks, lines and shots (section 9). |
-| A note for some parts only | A for those parts, B for the rest; mark which is which. |
-
-State the mode in the first line of the reply.
+The script and its VO column come from the template's script skill (its own rules decide how the customer note is used). This prompt step never rewrites them and never turns a note into spoken lines.
 
 ## 2. Read the date and the references first (never ask what they answer)
 
-**Date (silent).** Take today's date from the context, or run `python3 scripts/season.py`. Use only events that are active now, or coming within 21 days ("Sắp …"). Out-of-season events (khai giảng in December, Trung thu in January) appear only as a past reference. In mode A keep an out-of-season line and flag it.
+**Date (silent).** Take today's date from the context, or run `python3 scripts/season.py`. Use only events that are active now, or coming within 21 days ("Sắp …"). Out-of-season events (khai giảng in December, Trung thu in January) appear only as a past reference.
 
 **References: answer two questions and report them in one line.**
 | Question | Result |
@@ -35,7 +29,7 @@ Example: "Tham chiếu: có lốc → dùng lốc 4 · không thấy tên cửa 
 
 TikTok rules, checked as ERRORs. **Client override (2026-12-21, Thiện chốt theo file Abbott Script Quality Check):** the client's approved scripts set the wording, and they are looser than AGG TIKTOK_COMPLIANCE v7.2:
 - **Allowed now:** chiều cao, cao lớn, xương ("đưa Canxi vào thẳng trong xương", "hỗ trợ phát triển chiều cao hiệu quả"), não bộ / trí não ("hỗ trợ phát triển não bộ", "lo cả chiều cao lẫn trí não"), đề kháng as a mention, "giúp tăng".
-- **Efficacy number allowed in one form only:** Canxi Citrat + "tăng hai mươi phần trăm khả năng hấp thu Canxi" + "so với công thức trước / bản cũ", all three together. Also allowed: "hai trăm chín mươi hai mi li gam" Canxi per hộp (super writes exactly 292mg/180ml), "nạp trăm phần, chỉ hấp thu chừng sáu mươi" (insight line), "A bot Hoa Kỳ hơn hai mươi lăm năm".
+- **Efficacy number allowed in one form only:** Canxi Citrat + "tăng hai mươi phần trăm khả năng hấp thu Canxi" + "so với công thức trước / bản cũ", all three together. Also allowed: "hai trăm chín mươi hai mi li gam" Canxi per hộp (super writes exactly 292mg/180ml), "nạp trăm phần, chỉ hấp thu chừng sáu mươi" (insight line), "Abbott Hoa Kỳ hơn hai mươi lăm năm".
 - **Still not allowed:** cân nặng / tăng cân, thần kinh, miễn dịch as a claim, any other number.
 - **No "số 1 / nhất / top"** about the product, price or sales → bằng chứng xã hội (được tin dùng rộng rãi, nhiều mẹ Việt lựa chọn, bán chạy). Real sales numbers are allowed when the shop confirms them.
 - **Age:** never "từ X tuổi" → "bé đi mẫu giáo".
@@ -48,12 +42,12 @@ TikTok rules, checked as ERRORs. **Client override (2026-12-21, Thiện chốt t
 - **Count before size:** exactly N units, each as slim as the reference.
 - **Every product shot has a scale anchor** written in the "Mốc tỉ lệ" column: on an open palm, a whole hand under it, a hand flat beside it, a bag or backpack much taller than it, or a character's hand.
 - **Front-only views.** Never: macro or extreme close-ups on the print, a product pushed at the lens, a product alone without a hand, orbits around the pack (units overlap and the count drops), a thrown product, whip pans or crash zooms.
-- **One format per video.** No word that suggests another count, VO or action: "hai", "đôi" (so "sale lớn", not "ngày đôi"), "nửa", "cả hai", "năm loại" in a 4-pack video; "lốc" for a single carton.
+- **One format per video, in the picture.** The "Hành động" column and the video prompt use no word that suggests another count: "hai", "đôi", "nửa", "cả hai" in a 4-pack video; "lốc" for a single carton. (The VO is a separate voice-over the video model never receives, so the customer's own offer or date may say a count.) Still say "sale lớn", not "ngày đôi".
 - Animation keeps the real pack design and proportions; the world can be stylised, the product cannot.
 
-## 5. The brand is written as it is spoken
+## 5. The brand is heard as milk
 
-In every spoken line, "Abbott Grow Gold" → **"A bot gờ râu gôn"**, "Grow Gold" → "gờ râu gôn", "Abbott" → "A bot". **The first time the brand is heard, it is heard as milk:** "sữa gờ râu gôn" / "sữa A bot gờ râu gôn" ("sữa" within the 3 words before the name, same sentence), so a viewer who has never seen the product knows it is a milk. phonetic.py adds it; the checker errors without it. Run `python3 scripts/phonetic.py --file <script.md>` on every script that comes in (client note, pasted script, old script). Only speech changes: packaging, supers and the handoff keep "Abbott Grow Gold". In mode A, list it as a pronunciation change.
+The script skill of the template decides how the brand is written in the VO. **The first time the brand is heard, it is heard as milk:** "sữa" within the 3 words before the name, same sentence, so a viewer who has never seen the product knows it is a milk. Packaging, supers and the handoff keep "Abbott Grow Gold".
 
 ## 6. At least two claims, from the menus (plus the promo where the template needs one)
 
@@ -61,7 +55,7 @@ Every script says **at least 2 different claims** from `claims_menu` (counts = t
 
 Client review rules (Abbott Script Quality Check): no comparatives ("tốt hơn", "hiệu quả hơn" → "tốt", "hiệu quả"); "hệ chất xơ kép Synergy 1", never "Synergy 1" alone; CTAs say "săn" and feel "hời" (giá hời, giá tốt), not "đặt ngay"; kindergarten context: "cho bé đi học", "bé mẫu giáo", never "khai giảng" / "chào cờ"; get to the nutrition early.
 - **Claims (counts):** Canxi Citrat + hấp thu · D3 K2 · Citrat + D3 K2 (6s+) · phức hợp năm loại Canxi (not in a 4-pack) · đạm (only after a calcium line) · DHA và Tryptophan · DHA, Cholin, Taurin, Tryptophan · Tryptophan học tập · hai mươi sáu vitamin (not in a 4-pack) · registry only: A, C, E miễn dịch, FOS Inulin, ngủ ngon, nóng bón (PS).
-- **Add-ons (never enough alone):** vị vani ngọt dịu · công thức đến từ Hoa Kỳ · pha sẵn (never the opening line) · nhập từ A bot 3A, tem nhãn rõ ràng (Trust).
+- **Add-ons (never enough alone):** vị vani ngọt dịu · công thức đến từ Hoa Kỳ · pha sẵn (never the opening line) · nhập từ Abbott 3A, tem nhãn rõ ràng (Trust).
 - **Promos:** deal độc quyền từ nhãn hàng · ưu đãi độc quyền chỉ có tại shop · chương trình riêng cho khách của shop · ba mươi deal cho khách mới · voucher hai trăm nghìn (thùng only) · voucher toàn sàn · giá sau ưu đãi (real approved price only) · quà tặng (the client's exact gift and condition) · the client's own deal.
 - A vague "đang có ưu đãi" does not count. Nothing outside the menus is added by the writer; a client claim outside them stays, marked **[CẦN DUYỆT]**.
 - **Vary the wording across a batch** with `claim_parts` (version phrase: bản cải tiến · bản mới · dòng nâng cấp · công thức cải tiến; Citrat descriptor: dễ hòa tan · hữu cơ cực xịn và quý · có độ hòa tan cao, dễ hấp thu) and the sentence frames. No two scripts say a claim the same way.
@@ -82,18 +76,18 @@ Client review rules (Abbott Script Quality Check): no comparatives ("tốt hơn"
 
 - **Pacing, cut by cut (types.json › _pace):** count syllables as spoken (`scripts/pace.py`: DHA = 3, Tryptophan = 3, Canxi = 2, D3 = 2). Each cut carries its own line at **≤ 3.5 syllables per second** (hard stop 4.0); the last cut keeps **0.5s silent** before the button. Size the cut to the line, not the line to the cut: a 10-syllable hook gets 3s, a 13-syllable one 4s, a cut longer than 5s is split. Whole-video ceiling = the template's `max_rate` (3.2 for social: 15s ≈ 35–48 syllables, 12s ≈ 30–38). Silent cuts (music only) are fine: a cutaway or a packshot can breathe.
 - Condense in this order: the claim's short wording (`short_variants_<platform>` in facts.json), the shortest CTA, drop the season line, drop the proof line, the shortest hook, a shorter claim. `compose.py` does this automatically and prints the seconds per cut.
-- Numbers as words, no emoji. A claim may run across two cuts with "…", each half within its own cut's budget.
-- Only the person speaking to camera looks into the lens; everyone else faces away or into the scene. **Retailer and UGC: nobody looks into the lens at all; no Retailer store shot is straight-on** (types.json `lens: forbid`; see each format).
-- **Voice-over is generated outside the video (V2; Retailer, UGC: types.json `voice: ref`).** Nobody speaks on screen: the video is music-only and the VO column holds the words the tool turns into a voice (`generate_voice`, ElevenLabs) and mixes over the finished video, so the script only has to keep every line inside its own cut's seconds. A VO column with speaker `VO:` is the voice-over (the customer's note in mode A, else the composer's text). The prompt step is the music-only skill (`atelixx-growgold-nhac-nen`); it keeps the script's cut seconds exactly. Nobody looks into the lens in these templates. **`generate_voice` is asynchronous (like `generate_video`):** it only accepts the lines and answers at once with `{ ok: true, accepted: true, audioId }`; the voice is made in the background and mixed in by the system. No duration, length, character count or cost comes back, so never wait for it, read it or fit the video prompt to it, and a `generate_voice` error never blocks `generate_video`.
+- Digits are fine in the VO (the voice reads "27/12", "20%", "292mg" correctly); no emoji. A claim may run across two cuts with "…", each half within its own cut's budget.
+- Only the person speaking to camera looks into the lens; everyone else faces away or into the scene. **Retailer and UGC: nobody looks into the lens at all; no Retailer store shot is straight-on, except a cut of nothing but the product and hands** (types.json `lens: forbid`; see each format).
+- **Voice-over is generated outside the video (V2; Retailer, UGC: types.json `voice: ref`).** Nobody speaks on screen: the video is music-only and the VO column holds the words the tool turns into a voice (`generate_voice`, ElevenLabs) and mixes over the finished video, so the script only has to keep every line inside its own cut's seconds. A VO column with speaker `VO:` is the voice-over (written by the template's script skill). The prompt step is the music-only skill (`atelixx-growgold-nhac-nen`); it keeps the script's cut seconds exactly. Nobody looks into the lens in these templates. **`generate_voice` is asynchronous (like `generate_video`):** it only accepts the lines and answers at once with `{ ok: true, accepted: true, audioId }`; the voice is made in the background and mixed in by the system. No duration, length, character count or cost comes back, so never wait for it, read it or fit the video prompt to it, and a `generate_voice` error never blocks `generate_video`.
 - **Talking without sound.** A staff member who advises still talks: "tua nhanh (timelapse), miệng nói nhanh tự nhiên nhưng không tiếng" in the script, "talks in sped-up time-lapse with no sound of her own" in the prompt. Any other talking on screen is an error in voice-over templates.
 - **Faces: `--faceless` (every template, opt-in).** Default: the composer mixes shots with faces and shots without (about one in three). Only when the user asks for "không lộ mặt" (`compose.py --faceless`): every shot of the script and the prompt hides every face (hands, from behind, framed below the chin); the header carries "Không lộ mặt", the prompt "No face is ever shown", the negative "a visible face". Check with `check_script.py --faceless` and, at the prompt step, the music-only skill's `assemble_prompt_json.py --faceless`. (The V2 templates do not offer it: leave `--faceless` off unless the template instructions say so.)
 - **Every hard cut changes the setup:** the next shot moves to a new place, or to a new camera position and (where it can) a new shot size. Never the same place, size and camera position twice in a row (a jump cut); `check_script.py` errors on it. Promo oneshots have no cuts.
-- **No extra people:** only the characters the script names. A store has the saleswoman and the one mother customer, never other customers, passers-by, queues or a rush-hour crowd.
+- **No extra people:** only the characters the script names. A store has the saleswoman, the one mother customer and, only when a script row shows it, her ONE kindergarten child (never a second one); never other customers, passers-by, queues or a rush-hour crowd.
 - **Music is generated in the prompt, commercial in feel:** Retailer = energetic (driving commercial pop ≈ 120–124 BPM); UGC and Promo = playful and bouncy, "nhí nhảnh" (ukulele, glockenspiel, xylophone, claps ≈ 110–120 BPM). Instrumental only.
 - **The child is always a kindergarten child (bé mẫu giáo)** for Grow Gold Vani 180ml: every script that shows a child says "bé mẫu giáo" in the header, every prompt says "kindergarten child"; never a toddler or a baby, never an age in the VO.
 - **No SFX.** The soundtrack is the voice plus instrumental music only: no sound effects in the script (no SFX column) and none in the video prompt (sound effects go in the negative). Cuts land on whole seconds, on the music's downbeats.
 
-## 9. Variety (mode B and batches)
+## 9. Variety (batches)
 
 Rotate across a batch: hook mechanism, opening action, camera, claim and its wording, CTA verb, setting detail. Two scripts in a batch never share a whole shot chain or the same claim sentence. The batch test: read five scripts in a row; if you can guess the sixth, change it before writing.
 

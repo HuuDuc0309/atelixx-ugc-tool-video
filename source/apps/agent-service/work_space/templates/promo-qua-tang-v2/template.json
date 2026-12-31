@@ -3,7 +3,7 @@
   "name": "Promo V2 · Quà tặng cho bé (giọng đọc)",
   "description": "Một cú máy liền quanh món quà của bé, kèm lốc sữa; lời giới thiệu quà do giọng đọc ghép lên sau.",
   "cover": "cover.jpg",
-  "enabled": true,
+  "enabled": false,
   "order": 12,
   "inputSchema": {
     "textFields": [
@@ -94,6 +94,11 @@
   "agent": {
     "model": null
   },
+  "voice": {
+    "provider": "elevenlabs",
+    "voiceId": "sX6cITSHF665hc5Ox1Ok",
+    "modelId": "eleven_v4"
+  },
   "instructionsFile": "instructions.md",
   "skills": [
     "atelixx-growgold-promo-v2",
@@ -101,9 +106,5 @@
   ],
   "rules": [
     "abbott-content.md"
-  ],
-  "voice": {
-    "provider": "elevenlabs",
-    "voiceId": "CHON_GIONG_O_ADMIN"
-  }
+  ]
 }

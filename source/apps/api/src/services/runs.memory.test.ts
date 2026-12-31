@@ -99,6 +99,47 @@ function setup(opts: { memory?: { size?: number; ttlDays?: number }; project?: P
 const seedUsage = (t: Fx, over: Partial<ScriptUsage> = {}) =>
   t.usages.push({ _id: `s${t.usages.length}`, userId: 'u1', templateSlug: 'tpl', runId: `old${t.usages.length}`, generationId: null, meta, createdAt: new Date(), ...over });
 
+describe('getProjectContext.voiceTempo (T-939)', () => {
+  const write = (slug: string, voice?: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    mkdir(join(root, 'templates', slug), { recursive: true }).then(() =>
+      Promise.all([
+        writeFile(join(root, 'templates', slug, 'instructions.md'), 'x'),
+        writeFile(
+          join(root, 'templates', slug, 'template.json'),
+          JSON.stringify({
+            slug,
+            name: 'T',
+            description: 'd',
+            enabled: true,
+            order: 1,
+            inputSchema: { textFields: [], imageSlots: [] },
+            video: { provider: 'gemini', model: 'gemini-omni-1.1-flash', params: { durationSec: 8 } },
+            ...(voice ? { voice } : {}),
+            ...extra,
+          }),
+        ),
+      ]),
+    );
+
+  it('passes template.shotConfig through, and omits it when unset (T-951)', async () => {
+    const shotConfig = { minShots: 6, maxShots: 9, minClaimShots: 1, maxClaimShots: 3 };
+    await write('shots', undefined, { shotConfig });
+    const of = async (templateSlug: string) => (await setup({ project: { templateSlug } }).svc.getProjectContext('p1')).shotConfig;
+    expect(await of('shots')).toEqual(shotConfig);
+    expect(await of('tpl')).toBeUndefined();
+  });
+
+  it('is the template tempo, 1.3 when the template sets none, and absent without voice', async () => {
+    const voice = { provider: 'elevenlabs', voiceId: 'voice_x' };
+    await write('vo-default', voice);
+    await write('vo-fast', { ...voice, tempo: 1.45 });
+    const of = async (templateSlug: string) => (await setup({ project: { templateSlug } }).svc.getProjectContext('p1')).voiceTempo;
+    expect(await of('vo-default')).toBe(1.3);
+    expect(await of('vo-fast')).toBe(1.45);
+    expect(await of('tpl')).toBeUndefined();
+  });
+});
+
 describe('getProjectContext.recentScripts', () => {
   it('is empty when memory is not configured (default off) or SCRIPT_MEMORY_SIZE=0', async () => {
     for (const memory of [undefined, { size: 0, ttlDays: 7 }]) {

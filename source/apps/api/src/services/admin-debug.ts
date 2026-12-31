@@ -12,6 +12,8 @@ import {
   DebugRunStatusDtoSchema,
   ListDebugEventsResSchema,
   debugEventsChannel,
+  displayGenerationCosts,
+  generationCostsUsd,
   type DebugEvent,
   type DebugRunStatusDto,
   type VoiceClipDto,
@@ -28,6 +30,8 @@ export type AdminDebugDeps = {
   runs: RunsService;
   repos: Pick<Repositories, 'projects' | 'runs' | 'generations' | 'voiceClips'>;
   redis: RedisClient;
+  /** env CREDIT_PER_USD (VND per USD), to show the costs of records written before T-955. */
+  creditPerUsd?: number;
 };
 
 export type AdminDebugService = {
@@ -92,6 +96,7 @@ export function createAdminDebugService(deps: AdminDebugDeps): AdminDebugService
           }
         : null;
       const rawReady = ready && generation?.rawOutput != null;
+      const costs = generation ? displayGenerationCosts(generation, deps.creditPerUsd) : undefined;
       return DebugRunStatusDtoSchema.parse({
         projectId: project._id,
         runId: run._id,
@@ -111,11 +116,12 @@ export function createAdminDebugService(deps: AdminDebugDeps): AdminDebugService
               model: generation.model,
               estimatedCost: generation.estimatedCost,
               actualCost: generation.actualCost,
+              ...generationCostsUsd(generation, deps.creditPerUsd),
               providerCost: generation.providerCost ?? null,
               videoUrl: ready ? AdminApiPaths.debugVideo(run._id) : null,
               error: generation.error,
               ...(rawReady ? { rawVideoUrl: AdminApiPaths.debugRawVideo(run._id) } : {}),
-              ...(generation.costs ? { costs: generation.costs } : {}),
+              ...(costs ? { costs } : {}),
               ...(generation.warnings && generation.warnings.length > 0 ? { warnings: generation.warnings } : {}),
               ...(generation.compose
                 ? {

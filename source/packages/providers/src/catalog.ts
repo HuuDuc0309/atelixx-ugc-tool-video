@@ -1,6 +1,7 @@
 // Static video model catalog (contracts/10-video-provider.md, CONTRACT_VERSION 3).
 // Every documented limit is copied from the cited sourceUrl; anything the docs do not state is `null`.
 import type { VideoModelInfo } from './types.js';
+export { RAPIDSTORY_MODEL, RAPIDSTORY_MODEL_INFO } from './rapidstory-model.js';
 
 export const GEMINI_MODEL = 'gemini-omni-1.1-flash';
 export const WAN_MODEL = 'alibaba/wan-3.0/reference-to-video';
@@ -27,7 +28,7 @@ const UNVERIFIED_LIMITS_NOTE =
   'Chưa xác minh: tài liệu chính thức không công bố giới hạn đồng thời/số request mỗi phút; app dùng mặc định (RATE_VIDEO_CONCURRENCY, RATE_VIDEO_PER_MIN) cho tới khi đặt VIDEO_LIMITS.';
 
 const internalPricing = {
-  unit: 'credit',
+  unit: 'USD',
   formula: 'perSec(resolution) * durationSec',
   perSec: null,
   byResolution: null,

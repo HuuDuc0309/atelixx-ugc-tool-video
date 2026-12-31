@@ -10,8 +10,8 @@ import {
 } from './pricing.js';
 
 const PRICING = {
-  'gemini:gemini-omni-1.1-flash': { perSec: 100 },
-  'higgsfield:alibaba/wan-3.0/reference-to-video': { perSec: 80 },
+  'gemini:gemini-omni-1.1-flash': { perSec: 0.1 },
+  'higgsfield:alibaba/wan-3.0/reference-to-video': { perSec: 0.08 },
 };
 
 describe('pricing', () => {
@@ -20,8 +20,8 @@ describe('pricing', () => {
   it('parses VIDEO_PRICING from env', () => {
     vi.stubEnv('VIDEO_PRICING', JSON.stringify(PRICING));
     expect(loadVideoPricing()).toEqual(PRICING);
-    expect(estimateCost('gemini', 'gemini-omni-1.1-flash', 8)).toBe(800);
-    expect(estimateCost('higgsfield', 'alibaba/wan-3.0/reference-to-video', 15)).toBe(1200);
+    expect(estimateCost('gemini', 'gemini-omni-1.1-flash', 8)).toBe(20_800);
+    expect(estimateCost('higgsfield', 'alibaba/wan-3.0/reference-to-video', 15)).toBe(31_200);
   });
 
   it('treats unset/empty env as no prices', () => {
@@ -37,10 +37,16 @@ describe('pricing', () => {
   });
 
   it('accepts an explicit pricing object', () => {
-    expect(getPricePerSec('gemini', 'gemini-omni-1.1-flash', PRICING)).toBe(100);
+    expect(getPricePerSec('gemini', 'gemini-omni-1.1-flash', PRICING)).toBe(0.1);
     expect(getPricePerSec('gemini', 'other', PRICING)).toBeNull();
     expect(hasPricing('higgsfield', 'alibaba/wan-3.0/reference-to-video', PRICING)).toBe(true);
-    expect(estimateCost('gemini', 'gemini-omni-1.1-flash', 3, PRICING)).toBe(300);
+    expect(estimateCost('gemini', 'gemini-omni-1.1-flash', 3, PRICING)).toBe(7800);
+  });
+
+  it('converts the USD price to credit with the given CREDIT_PER_USD', () => {
+    const rapid = { 'rapidstory:happywan/video': { byResolution: { '480p': 0.0675 } } };
+    expect(estimateCost('rapidstory', 'happywan/video', 15, rapid, '480p')).toBe(26_325);
+    expect(estimateCost('rapidstory', 'happywan/video', 15, rapid, '480p', 25_000)).toBe(25_312.5);
   });
 
   it('model without price -> AppError INVALID_PARAMS (400)', () => {
@@ -63,25 +69,25 @@ describe('pricing', () => {
 
   describe('byResolution', () => {
     const MIXED = {
-      'tein:magi-2': { perSec: 89, byResolution: { '720p': 48, '1080p': 89 } },
-      'higgsfield:happy': { byResolution: { '480p': 50, '720p': 100 } },
-      'gemini:old': { perSec: 100 },
+      'tein:magi-2': { perSec: 0.089, byResolution: { '720p': 0.048, '1080p': 0.089 } },
+      'higgsfield:happy': { byResolution: { '480p': 0.05, '720p': 0.1 } },
+      'gemini:old': { perSec: 0.1 },
     };
 
     it('uses byResolution when the resolution is listed', () => {
-      expect(getPricePerSec('tein', 'magi-2', MIXED, '720p')).toBe(48);
-      expect(estimateCost('tein', 'magi-2', 10, MIXED, '1080p')).toBe(890);
+      expect(getPricePerSec('tein', 'magi-2', MIXED, '720p')).toBe(0.048);
+      expect(estimateCost('tein', 'magi-2', 10, MIXED, '1080p')).toBe(23_140);
     });
 
     it('falls back to perSec for a missing or unknown resolution', () => {
-      expect(getPricePerSec('tein', 'magi-2', MIXED)).toBe(89);
-      expect(getPricePerSec('tein', 'magi-2', MIXED, null)).toBe(89);
-      expect(getPricePerSec('tein', 'magi-2', MIXED, '480p')).toBe(89);
-      expect(getPricePerSec('tein', 'magi-2', MIXED, 'constructor')).toBe(89);
+      expect(getPricePerSec('tein', 'magi-2', MIXED)).toBe(0.089);
+      expect(getPricePerSec('tein', 'magi-2', MIXED, null)).toBe(0.089);
+      expect(getPricePerSec('tein', 'magi-2', MIXED, '480p')).toBe(0.089);
+      expect(getPricePerSec('tein', 'magi-2', MIXED, 'constructor')).toBe(0.089);
     });
 
     it('old-style {perSec} entries ignore the resolution', () => {
-      expect(estimateCost('gemini', 'old', 5, MIXED, '1080p')).toBe(500);
+      expect(estimateCost('gemini', 'old', 5, MIXED, '1080p')).toBe(13_000);
       expect(hasPricing('gemini', 'old', MIXED, '720p')).toBe(true);
     });
 
@@ -95,7 +101,7 @@ describe('pricing', () => {
 
     it('loads byResolution from env JSON and rejects an empty entry', () => {
       const loaded = loadVideoPricing(JSON.stringify(MIXED));
-      expect(estimateCost('tein', 'magi-2', 2, loaded, '720p')).toBe(96);
+      expect(estimateCost('tein', 'magi-2', 2, loaded, '720p')).toBe(2496);
       expect(() => loadVideoPricing('{"tein:x":{}}')).toThrow(/VIDEO_PRICING invalid/);
     });
   });
@@ -105,7 +111,7 @@ describe('pricing', () => {
       expect(providerCostToCredit({ amount: 0.2, currency: 'USD' }, 1000)).toBe(200);
       expect(providerCostToCredit({ amount: 0.07, currency: 'USD' }, 1000)).toBe(70);
       expect(providerCostToCredit({ amount: 0.0123, currency: 'USD' }, 1000)).toBe(12.3);
-      expect(providerCostToCredit({ amount: 1, currency: 'USD' })).toBe(1000);
+      expect(providerCostToCredit({ amount: 1, currency: 'USD' })).toBe(26_000);
       expect(providerCostToCredit({ amount: 0, currency: 'USD' }, 1000)).toBe(0);
     });
 

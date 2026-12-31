@@ -22,7 +22,7 @@ export type ImageSlotProps = {
   exampleUrl?: string | null;
   /** Images already chosen/uploaded for this slot. */
   images: ImageSlotItem[];
-  /** 0..6 */
+  /** The slot's limit (template; bounded by the video model). */
   max: number;
   /** Dashed primary border while the slot is empty and required. */
   required?: boolean;

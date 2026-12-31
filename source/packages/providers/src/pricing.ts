@@ -1,9 +1,9 @@
 // Video pricing from env VIDEO_PRICING (contracts/10-video-provider.md).
-// estimateCost = rate(resolution) x durationSec (internal credit), where
-// rate = byResolution[resolution] ?? perSec. No price -> 400 INVALID_PARAMS.
+// Prices are USD per output second: rate = byResolution[resolution] ?? perSec.
+// estimateCost = rate x durationSec x CREDIT_PER_USD (internal credit). No price -> 400 INVALID_PARAMS.
 import {
   AppError,
-  DEFAULT_CREDIT_PER_USD,
+  usdToCredit,
   ProviderCostSchema,
   VideoPricingSchema,
   formatZodIssues,
@@ -45,7 +45,7 @@ export function getPricingEntry(
 }
 
 /**
- * Credit per second for `<provider>:<model>`, or null when the model has no price.
+ * USD per second for `<provider>:<model>`, or null when the model has no price.
  * `byResolution[resolution]` wins; an unknown/missing resolution falls back to `perSec`.
  */
 export function getPricePerSec(
@@ -73,7 +73,7 @@ export function hasPricing(
 }
 
 /**
- * rate(resolution) x durationSec. Throws AppError('INVALID_PARAMS') when the model has no
+ * Credit of one video: rate(resolution) x durationSec (USD) x creditPerUsd. Throws AppError('INVALID_PARAMS') when the model has no
  * price for that resolution (nor a `perSec` fallback) or durationSec is not a positive integer.
  */
 export function estimateCost(
@@ -82,6 +82,7 @@ export function estimateCost(
   durationSec: number,
   pricing: VideoPricing = loadVideoPricing(),
   resolution?: string | null,
+  creditPerUsd?: number,
 ): number {
   if (!Number.isInteger(durationSec) || durationSec <= 0) {
     throw new AppError('INVALID_PARAMS', undefined, {
@@ -96,7 +97,7 @@ export function estimateCost(
       ],
     });
   }
-  return perSec * durationSec;
+  return usdToCredit(perSec * durationSec, creditPerUsd);
 }
 
 /**
@@ -115,7 +116,7 @@ export function parseProviderCost(raw: unknown): ProviderCost | null {
  */
 export function providerCostToCredit(
   cost: ProviderCost,
-  creditPerUsd: number = DEFAULT_CREDIT_PER_USD,
+  creditPerUsd?: number,
 ): number {
-  return Math.round(cost.amount * creditPerUsd * 1e6) / 1e6;
+  return usdToCredit(cost.amount, creditPerUsd);
 }

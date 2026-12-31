@@ -49,6 +49,24 @@ def resolve_preset(value):
         return os.path.join(HERE, "..", "assets", "prompt_presets", PRESETS[value])
     return value
 
+def extra_key(ref_id):
+    """'fixed:case_scale2' -> 'case_scale'; 'fixed:carton_left' -> 'carton_left'; any other id -> None."""
+    m = re.match(r"`?fixed:((?:case|carton)_[a-z]+)", ref_id.strip())
+    return m.group(1) if m else None
+
+def extra_locks(extra):
+    """CASE / LOOSE CARTON lock text, negative additions and negative items to drop (assets/case_lock.json)."""
+    spec = json.load(open(os.path.join(HERE, "..", "assets", "case_lock.json"), encoding="utf-8"))
+    locks, add, drop = [], [], []
+    for b in spec["blocks"]:
+        if not any(k.startswith(b["when"]) for k in extra):
+            continue
+        lines = [b.get("intro", "")] + [t.replace("{ref}", ", ".join(extra[k])) for k, t in b.get("refs", {}).items() if k in extra]
+        locks.append("\n".join(x for x in lines if x))
+        add.append(b.get("negative", ""))
+        drop += b.get("drop_negative", [])
+    return "\n\n".join(x for x in locks if x), [x for x in add if x], drop
+
 def fenced(md, heading):
     m = re.search(r"^## " + re.escape(heading) + r"\s*\n+```[a-z]*\n(.*?)\n```", md, re.S | re.M)
     return m.group(1).strip() if m else None
@@ -62,14 +80,24 @@ def _sent(x):
     x = str(x).strip()
     return x if not x or x[-1] in ".!?" else x + "."
 
-def render_lock(pc, prod_ref, size_ref, mode="compact"):
-    """Plain-text PRODUCT LOCK for the single prompt string, rendered from the preset's product_C.
-    compact = what the video model needs (identity, printed text, top, count, size); full = everything."""
+def render_lock(pc, design_rows, size_ref, mode="compact"):
+    """Plain-text PRODUCT LOCK rendered from the preset and the runtime design refs.
+    The first design ref is primary; later refs are supplementary views of that same product."""
     full = mode == "full"
     sc = pc.get("scale_lock", {})
     L = []
-    head = f"PRODUCT LOCK (design source: {prod_ref}; size reference: {size_ref}; references are never a layout or a first frame)."
+    if isinstance(design_rows, str):  # pre-multi-ref callers passed the primary id directly
+        design_rows = [(design_rows, "")]
+    design_refs = [n for n, _ in design_rows]
+    primary = design_refs[0] if design_refs else "the product image"
+    prod_ref = primary
+    supplementary = design_refs[1:]
+    source = primary + (" (primary); supplementary design views: " + ", ".join(supplementary)
+                       if supplementary else " (primary)")
+    head = f"PRODUCT LOCK (design sources: {source}; size reference: {size_ref}; references are never a layout or a first frame)."
     L.append(head)
+    if pc.get("count_priority"):  # first in the lock: models drop a carton in close-ups
+        L.append(pc["count_priority"])
     L.append(_sent(pc.get("known_product_name", "")) + " " + _sent(pc.get("design_generation_flag", "")))
     bs = pc.get("brand_spelling_lock") or {}
     if bs:
@@ -107,18 +135,26 @@ def render_lock(pc, prod_ref, size_ref, mode="compact"):
     text = re.sub(r"\s*\(10% smaller than v\d+\)", "", text)   # internal version note, not for the model
     return text.replace("scale_lock", "scale lock")
 
-def build_final(prompt, neg, pc, preset, prod_row, size_row, mode):
+def build_final(prompt, neg, pc, preset, design_rows, size_row, mode, extra=None):
     """The one string the video model receives. Internal names (product_C, scale_lock) never leak into it."""
-    prod_ref = prod_row[0] if prod_row else "the product image"
+    if isinstance(design_rows, tuple) and len(design_rows) == 2 and all(isinstance(x, str) for x in design_rows):
+        design_rows = [design_rows]  # pre-multi-ref callers passed one row
+    prod_ref = design_rows[0][0] if design_rows else "the product image"
     size_ref = size_row[0] if size_row else "the size image"
-    lock = render_lock(pc, prod_ref, size_ref, mode)
+    lock = render_lock(pc, design_rows, size_ref, mode)
     add = re.sub(r"Image \d+", prod_ref, str(preset.get("negative_prompt_addendum_product_C", "")).strip().rstrip("."))
     add = add.replace("scale_lock", "the scale lock in the PRODUCT LOCK")
     negative = neg.strip().rstrip(".") + (", " + add if add else "")
+    if extra:  # case / loose-carton references: extra lock, and no negative that forbids what they show
+        more_lock, more_neg, drop = extra_locks(extra)
+        lock = lock.replace(" This is the only format that appears in the video.", "") + "\n\n" + more_lock
+        kept = [x.strip() for x in negative.split(",") if x.strip().lower() not in drop]
+        negative = ", ".join(kept + more_neg)
     body = prompt.strip()
     body = re.sub(r"\(see product_C\)", "(see the PRODUCT LOCK below)", body)
     body = re.sub(r"product_C scale_lock", "the scale lock in the PRODUCT LOCK below", body)
     body = body.replace("product_C", "the PRODUCT LOCK below").replace("scale_lock", "scale lock")
+    body = re.sub(r"only from Image \d+", "from the design reference images", body, flags=re.I)
     return body + "\n\n" + lock + "\n\nNegative prompt: " + negative, lock, negative
 
 def main():
@@ -152,28 +188,39 @@ def main():
     if not refs:
         warns.append("no references table rows found (| Image 1 | ... | ... |)")
 
-    # bind the product lock to the real uploads: the design ref and the hand/size ref by Image number + file
+    # Bind the product lock to runtime rows. The first design row is primary; all later
+    # design rows remain supplementary views of the same product and stay in reference order.
     rows = re.findall(r"^\|\s*((?:Image|Video|Audio) \d+)\s*\|(.+?)\|(.+?)\|\s*$", md, re.M)
-    prod_row = next(((n, f.strip()) for n, f, r in rows if "design only" in r and re.search(r"4-pack|carton", r)), None)
-    size_row = next(((n, f.strip()) for n, f, r in rows if r.strip().lower().startswith("size reference")), None)
+    extra = {}  # key -> Image names; these rows are never a 4-pack design view or the pack size reference
+    for n, f, r in rows:
+        if extra_key(f):
+            extra.setdefault(extra_key(f), []).append(n)
+    pack_rows = [x for x in rows if not extra_key(x[1])]
+    if any(k.startswith("case_") for k in extra) and "case_front" not in extra:
+        errors.append("case references need the fixed:case_front row: it is the only source of the case artwork")
+    design_rows = [(n, f.strip()) for n, f, r in pack_rows
+                   if re.search(r"design only|design reference", r, re.I) and re.search(r"4-pack|carton|product", r, re.I)]
+    size_row = next(((n, f.strip()) for n, f, r in pack_rows if r.strip().lower().startswith("size reference")), None)
     pc = json.loads(json.dumps(preset["product_C"]))
+    prod_row = design_rows[0] if design_rows else None
     if prod_row:
         rip = pc.get("reference_image_product", {})
-        rip["source"] = f"{prod_row[0]} — {prod_row[1]} (uploaded; the only source of the product design)"
+        primary = f"{prod_row[0]} — {prod_row[1]}"
+        extras = "; supplementary design views: " + ", ".join(n for n, _ in design_rows[1:]) if len(design_rows) > 1 else ""
+        rip["source"] = f"{primary} (uploaded; primary product design){extras}"
         pc["reference_image_product"] = rip
         pc = json.loads(re.sub(r"Image \d+", prod_row[0], json.dumps(pc, ensure_ascii=False)))
     else:
-        errors.append("references table has no product design row (role '... 4-pack/carton: design only'); product_C cannot point at a real image")
+        errors.append("references table has no product design row (role '... design only'); product_C cannot point at a real image")
     if size_row:
         pc["reference_image_scale"] = f"{size_row[0]} — {size_row[1]} (uploaded; real adult hand with the product: the size every shot keeps)"
     else:
         errors.append("references table has no 'size reference' row (hand + product); the scale lock has no image to follow")
     if "UPLOAD_REFERENCE_IMAGE" in json.dumps(pc) or "ref_fourpack_clean" in json.dumps(pc):
         errors.append("product_C still points at a placeholder image name")
-    prod_ref = prod_row[0] if prod_row else None
     final = lock_txt = None
     if a.final:
-        final, lock_txt, final_neg = build_final(prompt, neg, pc, preset, prod_row, size_row, a.lock)
+        final, lock_txt, final_neg = build_final(prompt, neg, pc, preset, design_rows, size_row, a.lock, extra)
         s = final
         if a.final_out:
             if os.path.basename(a.final_out) != a.final_out:
@@ -233,6 +280,8 @@ def main():
     # 3. banned terms in the positive prompt (they prime the wrong format/count)
     low = prompt.lower()
     for t in preset.get("positive_prompt_banned_terms", []):
+        if t.lower() == "case" and any(k.startswith("case_") for k in extra):
+            continue  # the template really shows the shipping case
         if re.search(r"(?<![a-z])" + re.escape(t.lower()) + r"(?![a-z])", low):
             errors.append(f"creative_prompt contains banned term '{t}' (remove it; do not move it to negative_prompt either)")
         if re.search(r"(?<![a-z])" + re.escape(t.lower()) + r"(?![a-z])", locks.lower()):

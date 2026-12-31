@@ -2,6 +2,10 @@
 
 > Tài liệu này tổng hợp **mọi thứ vừa được mở rộng** ở template Retailer V2 (video 15 giây, voice-over ElevenLabs) để các video không bị lặp. Anh Thiện đọc phần tóm tắt, rồi chỉ cần **comment vào các cột "Ý kiến anh Thiện"** trong từng bảng ở các phần bên dưới.
 
+> **Mới (24/12): đọc [Phần 5 · Sửa cảnh theo comment của nhóm](parts/05-sua-theo-comment-nhom.md) trước.** Một số cảnh, góc máy và động tác tay ở **Phần 1 đã được thay** (tính tiền, đưa túi, cảnh bé, kiểu tay); chỗ nào khác nhau thì theo Phần 5.
+
+> **Từ 24/12: muốn sửa hay thêm luật về lời và giọng đọc, sửa đúng một file** [`vo.md`](../../source/apps/agent-service/work_space/.claude/skills/atelixx-growgold-retailer-v2/references/vo.md) (`source/apps/agent-service/work_space/.claude/skills/atelixx-growgold-retailer-v2/references/vo.md`). Cách thêm: kéo xuống mục **"Thêm luật mới ở đây"** cuối file, mỗi luật viết một dòng gạch đầu dòng bằng tiếng Việt, rồi lưu. Luật ở mục đó được ưu tiên nếu khác các mục trên. Lưu ý: máy kiểm (độ dài, từ cấm...) không tự đổi theo file này; luật mới trái với máy kiểm thì báo dev.
+
 ## Cách dùng tài liệu này
 1. Đọc **"Tóm tắt thay đổi"** (1 phút).
 2. Trả lời các câu ở **"Những điều cần anh Thiện quyết định"** (gom từ cả 4 phần).

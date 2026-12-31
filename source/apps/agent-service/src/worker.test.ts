@@ -604,6 +604,31 @@ describe('per-customer script memory (T-934)', () => {
     expect(calls.handoff).toHaveLength(1);
   });
 
+  it('writes voice.json with the tempo the api resolved, and nothing without one (T-939)', async () => {
+    const fast = spySandbox();
+    await processAgentRun(job, deps(fakeClient({ context: { ...ctx, voiceTempo: 1.3 } }).client, fast));
+    expect(fast.written).toEqual([{ path: 'voice.json', content: '{"tempo":1.3}' }]);
+
+    const none = spySandbox(); // an older api / a template without voice: the scripts keep natural speed
+    await processAgentRun(job, deps(fakeClient().client, none));
+    expect(none.written).toEqual([]);
+
+    const { client, calls } = fakeClient({ context: { ...ctx, voiceTempo: 1.5 } });
+    await processAgentRun(job, deps(client, spySandbox(meta, true))); // a failed write never fails the run
+    expect(calls.handoff).toHaveLength(1);
+  });
+
+  it('writes shot_config.json only when the template has a shot budget (T-951)', async () => {
+    const shotConfig = { minShots: 6, maxShots: 9, minClaimShots: 1, maxClaimShots: 3 };
+    const set = spySandbox();
+    await processAgentRun(job, deps(fakeClient({ context: { ...ctx, shotConfig } }).client, set));
+    expect(set.written).toEqual([{ path: 'shot_config.json', content: JSON.stringify(shotConfig) }]);
+
+    const none = spySandbox();
+    await processAgentRun(job, deps(fakeClient().client, none));
+    expect(none.written).toEqual([]);
+  });
+
   it('sends the META captured by the sandbox with the hand-off once generate_video accepted', async () => {
     const { client, calls } = fakeClient();
     await processAgentRun(job, deps(client, spySandbox()));

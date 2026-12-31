@@ -12,6 +12,9 @@ import {
   VOICE_SEGMENTS_MAX,
   VOICE_SEGMENTS_MIN,
   VOICE_SEGMENT_MAX_CHARS,
+  VOICE_TEMPO_DEFAULT,
+  VOICE_TEMPO_MAX,
+  VOICE_TEMPO_MIN,
   VOICE_MIME,
   VOICE_MODEL_PREFERENCE,
   VOICE_PREVIEW_MAX_CHARS,
@@ -46,8 +49,19 @@ export const VoiceConfigSchema = z.object({
   similarityBoost: z.number().min(0).max(1).optional(),
   style: z.number().min(0).max(1).optional(),
   speed: z.number().min(0.7).max(1.2).optional(),
+  /**
+   * T-939: playback speed of the finished voice track (1–1.5, pitch kept), applied by video-service when it
+   * mixes the video; never sent to the voice provider. Absent = `VOICE_TEMPO_DEFAULT` (1.3), see
+   * {@link resolveVoiceTempo}.
+   */
+  tempo: z.number().min(VOICE_TEMPO_MIN).max(VOICE_TEMPO_MAX).optional(),
 });
 export type VoiceConfig = z.infer<typeof VoiceConfigSchema>;
+
+/** T-939: the tempo a voice template really uses (`tempo`, else 1.3). */
+export function resolveVoiceTempo(voice: Pick<VoiceConfig, 'tempo'>): number {
+  return voice.tempo ?? VOICE_TEMPO_DEFAULT;
+}
 
 /** True while the template still carries the placeholder `voiceId` (api refuses to synthesize). */
 export function isVoicePlaceholder(voice: Pick<VoiceConfig, 'voiceId'>): boolean {

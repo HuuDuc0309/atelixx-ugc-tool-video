@@ -4,10 +4,11 @@
 import {
   FIELD_KEY_REGEX,
   FixedReferenceSchema,
-  MAX_REF_IMAGES,
+  REF_IMAGES_HARD_CEILING,
   SELECT_MAX_OPTIONS,
   SELECT_MIN_OPTIONS,
   SLUG_REGEX,
+  ShotConfigSchema,
   VOICE_ID_REGEX,
   VoiceConfigSchema,
   checkVideoParams,
@@ -19,6 +20,7 @@ import {
   type FixedReference,
   type ImageSlot,
   type SelectOption,
+  type ShotConfig,
   type Template,
   type TextField,
   type VoiceConfig,
@@ -33,7 +35,6 @@ export type TemplateIssueMap = Record<string, string>;
 const PROVIDERS: readonly VideoProviderId[] = VIDEO_PROVIDER_IDS;
 const ASPECTS: readonly AspectRatio[] = ['9:16', '16:9'];
 const MAX_TEXT_FIELDS = 10;
-const MAX_IMAGE_SLOTS = MAX_REF_IMAGES;
 
 function str(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value : fallback;
@@ -95,6 +96,14 @@ function optionalNumber(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
+/** `template.shotConfig` (T-951): all blank = not set; a partial object is kept so the form can flag it. */
+export function normalizeShotConfig(raw: unknown): ShotConfig | undefined {
+  const r = record(raw);
+  const keys = ['minShots', 'maxShots', 'minClaimShots', 'maxClaimShots'] as const;
+  const set = keys.filter((k) => optionalNumber(r[k]) !== undefined);
+  return set.length > 0 ? (Object.fromEntries(set.map((k) => [k, r[k]])) as ShotConfig) : undefined;
+}
+
 /** `template.json › voice` (T-922): absent/not an object = no voice; invalid numbers are kept so the form can flag them. */
 function normalizeVoice(raw: unknown): VoiceConfig | undefined {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
@@ -103,6 +112,7 @@ function normalizeVoice(raw: unknown): VoiceConfig | undefined {
   const similarityBoost = optionalNumber(r.similarityBoost);
   const style = optionalNumber(r.style);
   const speed = optionalNumber(r.speed);
+  const tempo = optionalNumber(r.tempo);
   return {
     provider: 'elevenlabs',
     voiceId: str(r.voiceId),
@@ -111,6 +121,7 @@ function normalizeVoice(raw: unknown): VoiceConfig | undefined {
     ...(similarityBoost !== undefined ? { similarityBoost } : {}),
     ...(style !== undefined ? { style } : {}),
     ...(speed !== undefined ? { speed } : {}),
+    ...(tempo !== undefined ? { tempo } : {}),
   };
 }
 
@@ -123,6 +134,7 @@ export function normalizeTemplateDraft(raw: unknown, fallbackSlug: string): Temp
   const provider = str(video.provider);
   const aspectRatio = str(params.aspectRatio);
   const voice = normalizeVoice(r.voice);
+  const shotConfig = normalizeShotConfig(r.shotConfig);
   return {
     slug: str(r.slug, fallbackSlug),
     name: str(r.name),
@@ -151,6 +163,7 @@ export function normalizeTemplateDraft(raw: unknown, fallbackSlug: string): Temp
     },
     agent: { model: str(record(r.agent).model) || null },
     ...(voice ? { voice } : {}),
+    ...(shotConfig ? { shotConfig } : {}),
     instructionsFile: str(r.instructionsFile, 'instructions.md'),
     skills: stringList(r.skills),
     rules: stringList(r.rules),
@@ -190,6 +203,7 @@ function voiceJson(voice: VoiceConfig): VoiceConfig {
     ...(voice.similarityBoost !== undefined ? { similarityBoost: voice.similarityBoost } : {}),
     ...(voice.style !== undefined ? { style: voice.style } : {}),
     ...(voice.speed !== undefined ? { speed: voice.speed } : {}),
+    ...(voice.tempo !== undefined ? { tempo: voice.tempo } : {}),
   };
 }
 
@@ -238,6 +252,7 @@ export function toTemplateJson(draft: Template): string {
     agent: draft.agent,
     // T-922: only a template with voice-over carries the key (turning it off removes it).
     ...(draft.voice ? { voice: voiceJson(draft.voice) } : {}),
+    ...(draft.shotConfig ? { shotConfig: draft.shotConfig } : {}),
     instructionsFile: draft.instructionsFile,
     skills: draft.skills,
     rules: draft.rules,
@@ -364,8 +379,12 @@ export function validateTemplateDraft(
     }
   });
 
-  if (imageSlots.length > MAX_IMAGE_SLOTS) {
-    push(issues, 'inputSchema.imageSlots', `Tối đa ${MAX_IMAGE_SLOTS} ô ảnh.`);
+  // T-944: the image limit is the selected model's; the hard ceiling only covers an unknown model.
+  const model = findVideoModel(models, draft.video.provider, draft.video.model);
+  const refLimit = model ? effectiveMaxRefImages(model) : REF_IMAGES_HARD_CEILING;
+
+  if (imageSlots.length > refLimit) {
+    push(issues, 'inputSchema.imageSlots', `Tối đa ${refLimit} ô ảnh.`);
   }
   imageSlots.forEach((slot, index) => {
     const path = `inputSchema.imageSlots.${index}`;
@@ -373,11 +392,11 @@ export function validateTemplateDraft(
     if (!slot.label.trim()) push(issues, `${path}.label`, 'Nhãn không được để trống.');
     else if (slot.label.length > 80) push(issues, `${path}.label`, 'Nhãn tối đa 80 ký tự.');
     if ((slot.hint ?? '').length > 200) push(issues, `${path}.hint`, 'Gợi ý tối đa 200 ký tự.');
-    if (!Number.isInteger(slot.min) || slot.min < 0 || slot.min > MAX_REF_IMAGES) {
-      push(issues, `${path}.min`, `Số ảnh tối thiểu từ 0 đến ${MAX_REF_IMAGES}.`);
+    if (!Number.isInteger(slot.min) || slot.min < 0 || slot.min > refLimit) {
+      push(issues, `${path}.min`, `Số ảnh tối thiểu từ 0 đến ${refLimit}.`);
     }
-    if (!Number.isInteger(slot.max) || slot.max < 1 || slot.max > MAX_REF_IMAGES) {
-      push(issues, `${path}.max`, `Số ảnh tối đa từ 1 đến ${MAX_REF_IMAGES}.`);
+    if (!Number.isInteger(slot.max) || slot.max < 1 || slot.max > refLimit) {
+      push(issues, `${path}.max`, `Số ảnh tối đa từ 1 đến ${refLimit}.`);
     }
     if (slot.min > slot.max) {
       push(issues, `${path}.min`, 'Số ảnh tối thiểu phải nhỏ hơn hoặc bằng tối đa.');
@@ -395,18 +414,17 @@ export function validateTemplateDraft(
     if (!ref.role.trim()) push(issues, `${path}.role`, 'Vai trò của ảnh không được để trống.');
     else if (ref.role.length > 300) push(issues, `${path}.role`, 'Vai trò tối đa 300 ký tự.');
   });
-  if (draft.fixedReferences.length > MAX_REF_IMAGES) {
-    push(issues, 'fixedReferences', `Tối đa ${MAX_REF_IMAGES} ảnh cố định.`);
+  if (draft.fixedReferences.length > refLimit) {
+    push(issues, 'fixedReferences', `Tối đa ${refLimit} ảnh cố định.`);
   }
 
   // Customer images (slots, at most) + template fixed images share the model's image budget.
   const slotsMax = imageSlots.reduce((sum, slot) => sum + slot.max, 0);
   const totalMax = slotsMax + draft.fixedReferences.length;
-  if (totalMax > MAX_REF_IMAGES) {
-    push(issues, 'inputSchema.imageSlots', `Tổng số ảnh tối đa (${totalMax}) vượt giới hạn ${MAX_REF_IMAGES}.`);
+  if (!model && totalMax > REF_IMAGES_HARD_CEILING) {
+    push(issues, 'inputSchema.imageSlots', `Tổng số ảnh tối đa (${totalMax}) vượt giới hạn ${REF_IMAGES_HARD_CEILING}.`);
   }
 
-  const model = findVideoModel(models, draft.video.provider, draft.video.model);
   if (!model) {
     push(issues, 'video.model', 'Model video không có trong danh sách.');
   } else {
@@ -434,12 +452,11 @@ export function validateTemplateDraft(
         push(issues, 'video.params', 'Thông số không hợp lệ cho model này.');
       }
     }
-    const modelMax = effectiveMaxRefImages(model);
-    if (totalMax > modelMax) {
+    if (totalMax > refLimit) {
       push(
         issues,
         'inputSchema.imageSlots',
-        `Model này nhận tối đa ${modelMax} ảnh tham chiếu (gồm ảnh cố định ${draft.fixedReferences.length}, ảnh khách tối đa ${slotsMax}).`,
+        `Model này nhận tối đa ${refLimit} ảnh tham chiếu (gồm ảnh cố định ${draft.fixedReferences.length}, ảnh khách tối đa ${slotsMax}).`,
       );
     } else if (totalMax < model.minRefImages) {
       push(
@@ -465,6 +482,7 @@ export function validateTemplateDraft(
       ['similarityBoost', 'Độ tương đồng', 'từ 0 đến 1'],
       ['style', 'Phong cách', 'từ 0 đến 1'],
       ['speed', 'Tốc độ', 'từ 0.7 đến 1.2'],
+      ['tempo', 'Tốc độ giọng', 'từ 1.0 đến 1.5'],
     ];
     for (const [key, label, range] of ranges) {
       const value = voice[key];
@@ -476,11 +494,28 @@ export function validateTemplateDraft(
     }
   }
 
+  if (draft.shotConfig && !ShotConfigSchema.safeParse(draft.shotConfig).success) {
+    push(
+      issues,
+      'shotConfig',
+      'Điền đủ 4 ô (hoặc để trống cả 4): số cảnh 4–15, cảnh claim 1–5, “ít nhất” không lớn hơn “nhiều nhất”, cảnh claim không quá số cảnh.',
+    );
+  }
+
   if (!draft.instructionsFile.trim()) {
     push(issues, 'instructionsFile', 'Cần tên file hướng dẫn.');
   }
 
   return issues;
+}
+
+/** T-944: the image budget of the selected model and how much of it the draft uses. */
+export function refImageLimitHint(
+  model: Pick<AdminVideoModelDto, 'maxRefImages' | 'inputs'>,
+  draft: Pick<Template, 'inputSchema' | 'fixedReferences'>,
+): string {
+  const used = draft.inputSchema.imageSlots.reduce((sum, slot) => sum + slot.max, draft.fixedReferences.length);
+  return `Model đang chọn nhận tối đa ${effectiveMaxRefImages(model)} ảnh (ảnh khách + ảnh cố định). Đang dùng ${used}.`;
 }
 
 /** path → message map for rendering under fields. */
@@ -506,7 +541,7 @@ const TRANSLATIONS: ReadonlyArray<[RegExp, string]> = [
   [/Too big: expected string/i, 'Quá dài.'],
   [/min must be <= max/i, 'Số ảnh tối thiểu phải nhỏ hơn hoặc bằng tối đa.'],
   [/duplicate key/i, 'Trùng mã với mục khác.'],
-  [/exceeds MAX_REF_IMAGES/i, `Tổng số ảnh vượt giới hạn ${MAX_REF_IMAGES}.`],
+  [/exceeds REF_IMAGES_HARD_CEILING/i, `Tổng số ảnh vượt giới hạn ${REF_IMAGES_HARD_CEILING}.`],
   [/select needs|select option|duplicate select/i, 'Ô chọn chưa hợp lệ: cần 2–12 lựa chọn, giá trị không trùng.'],
   [/reference images exceed/i, 'Tổng số ảnh (cố định + khách) vượt giới hạn của model.'],
   [/reference images below/i, 'Model cần thêm ảnh: thêm ô ảnh hoặc ảnh cố định.'],

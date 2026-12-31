@@ -9,8 +9,10 @@ import {
   MAX_IMAGE_BYTES,
   MAX_NOTE_CHARS,
   MAX_PROMPT_CHARS,
-  MAX_REF_IMAGES,
+  REF_IMAGES_HARD_CEILING,
   SLUG_REGEX,
+  VOICE_TEMPO_MAX,
+  VOICE_TEMPO_MIN,
   WORKSPACE_ALLOWED_EXTENSIONS,
 } from './constants.js';
 import { GenerationCostsSchema } from './costs.js';
@@ -37,6 +39,7 @@ import { EffectiveVideoLimitsSchema, ProviderCostSchema, VideoModelInfoSchema } 
 import {
   AgentConfigSchema,
   PublicTemplateDtoSchema,
+  ShotConfigSchema,
   TemplateBaseSchema,
   TemplateSchema,
   type TemplateInputSchema,
@@ -187,7 +190,7 @@ export type SubmissionIssue = {
 export type SubmissionLimits = {
   /** Template fixed reference images (T-917): they take room from the same per-model image budget. */
   fixedCount?: number;
-  /** Most reference images of the template's video model (default `MAX_REF_IMAGES`). */
+  /** Most reference images of the template's video model (unknown model: `REF_IMAGES_HARD_CEILING`). */
   maxImages?: number;
 };
 
@@ -260,7 +263,7 @@ export function validateSubmission(
     if (!slotKeys.has(img.slot))
       issues.push({ field: `images.${img.slot}`, message: 'Ảnh không đúng mục yêu cầu.' });
   }
-  const room = (limits.maxImages ?? MAX_REF_IMAGES) - (limits.fixedCount ?? 0);
+  const room = (limits.maxImages ?? REF_IMAGES_HARD_CEILING) - (limits.fixedCount ?? 0);
   if (submission.images.length > room) {
     issues.push({
       field: 'images',
@@ -539,6 +542,9 @@ export const GenerationLogDtoSchema = z.object({
   error: ErrorInfoSchema.nullable(),
   estimatedCost: z.number(),
   actualCost: z.number().nullable(),
+  /** T-955: `estimatedCost` / `actualCost` (credit) in USD, converted by the api for the admin app. */
+  estimatedCostUsd: z.number().optional(),
+  actualCostUsd: z.number().nullable().optional(),
   /** Real provider cost (USD) when reported, for reconciliation. */
   providerCost: ProviderCostSchema.nullable().optional(),
   videoUrl: z.string().nullable(),
@@ -631,6 +637,9 @@ export const DebugRunStatusDtoSchema = z.object({
       model: z.string(),
       estimatedCost: z.number(),
       actualCost: z.number().nullable(),
+      /** T-955: the same two amounts in USD. */
+      estimatedCostUsd: z.number().optional(),
+      actualCostUsd: z.number().nullable().optional(),
       providerCost: ProviderCostSchema.nullable(),
       videoUrl: z.string().nullable(),
       error: ErrorInfoSchema.nullable(),
@@ -665,6 +674,36 @@ export const AdjustCreditReqSchema = z.object({
 export type AdjustCreditReq = z.infer<typeof AdjustCreditReqSchema>;
 export const AdjustCreditResSchema = z.object({ balance: z.number() });
 export type AdjustCreditRes = z.infer<typeof AdjustCreditResSchema>;
+
+/** Admin-visible customer wallet summary. Google subject and session data are never exposed. */
+export const CreditUserDtoSchema = z.object({
+  id: z.string().min(1),
+  email: z.string().min(3),
+  name: z.string(),
+  accountId: z.string().min(1),
+  balance: z.number(),
+});
+export type CreditUserDto = z.infer<typeof CreditUserDtoSchema>;
+export const ListCreditUsersResSchema = z.object({ users: z.array(CreditUserDtoSchema) });
+export type ListCreditUsersRes = z.infer<typeof ListCreditUsersResSchema>;
+
+/** POST /api/admin/credit/add — add credit to one signed-in customer's wallet. */
+export const AddCreditReqSchema = z.object({
+  userId: z.string().min(1, { message: 'Chưa chọn người dùng.' }),
+  amount: z
+    .number({ message: 'Số credit không hợp lệ.' })
+    .int({ message: 'Số credit phải là số nguyên.' })
+    .positive({ message: 'Số credit phải lớn hơn 0.' })
+    .max(Number.MAX_SAFE_INTEGER, { message: 'Số credit quá lớn.' }),
+  note: z.string().max(500, { message: 'Ghi chú tối đa 500 ký tự.' }).default(''),
+});
+export type AddCreditReq = z.infer<typeof AddCreditReqSchema>;
+export const AddCreditResSchema = z.object({
+  userId: z.string().min(1),
+  accountId: z.string().min(1),
+  balance: z.number(),
+});
+export type AddCreditRes = z.infer<typeof AddCreditResSchema>;
 
 // =====================================================================================
 // Internal (contracts/06-internal-api.md) — header X-Service-Token required
@@ -728,6 +767,14 @@ export const ProjectContextDtoSchema = z.object({
    * or nothing remembered. Ids only; the agent writes it to `recent.json` for `compose.py --recent`.
    */
   recentScripts: z.array(ScriptMetaSchema).default([]),
+  /**
+   * T-939: the voice tempo of a voice template (`template.voice.tempo`, default applied). agent-service writes it
+   * to `voice.json` in the run's scratch folder for the script tools. Absent = no voice (or an older api: the
+   * scripts then keep the natural-speed budget).
+   */
+  voiceTempo: z.number().min(VOICE_TEMPO_MIN).max(VOICE_TEMPO_MAX).optional(),
+  /** T-951: `template.shotConfig`; agent-service writes it to `shot_config.json` in scratch. Absent = not set. */
+  shotConfig: ShotConfigSchema.optional(),
   /** Resolved: template.agent.model → agentConfig.defaultModel → env AGENT_MODEL. */
   agentModel: z.string(),
   agentConfig: AgentConfigSchema,
@@ -808,11 +855,11 @@ export const CreateMediaJobReqSchema = z.object({
     prompt: z.string().min(1).max(MAX_PROMPT_CHARS),
     /**
      * Customer image ids (must belong to the project) and/or `fixed:<key>` (must be in the template);
-     * 1..min(MAX_REF_IMAGES, model.maxRefImages) of them (≥ 1 after merging: a fixed-only template
-     * passes its `fixed:*` ids), no duplicates, checked by api. The order is the order the model
+     * 1..model.maxRefImages of them (≥ 1 after merging: a fixed-only template passes its
+     * `fixed:*` ids), no duplicates, checked by api; the schema only applies the hard ceiling. The order is the order the model
      * receives them (Image 1..N).
      */
-    referenceImageIds: z.array(z.string().min(1)).min(1).max(MAX_REF_IMAGES),
+    referenceImageIds: z.array(z.string().min(1)).min(1).max(REF_IMAGES_HARD_CEILING),
     /** Default: template.video.params.durationSec. */
     durationSec: z.number().int().min(1).optional(),
     /** Default: template.video.params.aspectRatio. */

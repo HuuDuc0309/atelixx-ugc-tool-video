@@ -25,7 +25,7 @@ describe('VideoModelInfo capability schema', () => {
     expect(info.inputs.images.maxSizeMb).toBeNull();
     expect(info.output.fps).toBeNull();
     expect(info.pricing.provider.rates).toBeNull();
-    expect(info.pricing.internal).toMatchObject({ unit: 'credit', perSec: null });
+    expect(info.pricing.internal).toMatchObject({ unit: 'USD', perSec: null });
   });
 
   it('rejects malformed metadata (empty env alternatives, bad source url, inverted range)', () => {

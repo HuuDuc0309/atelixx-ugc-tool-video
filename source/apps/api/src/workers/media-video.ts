@@ -172,7 +172,7 @@ export type Deps = {
   /** Wire @ugc/providers.probeVideo; null means ffprobe is unavailable (fail closed). */
   probe(data: Uint8Array): Promise<VideoProbe | null>;
   credit: Pick<CreditService, 'reserve' | 'finalize' | 'refund'>;
-  /** env CREDIT_PER_USD: credit per USD when the provider reports its real cost. Default 1000. */
+  /** env CREDIT_PER_USD: VND (= credit) per USD when the provider reports its real cost. */
   creditPerUsd?: number;
   publisher: EventPublisher;
   /**

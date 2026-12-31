@@ -4,7 +4,7 @@
   "description": "Nhân viên cửa hàng tư vấn cho mẹ tại quầy, xen cảnh bé vui chơi.",
   "cover": "cover.jpg",
   "preview": "preview.mp4",
-  "enabled": true,
+  "enabled": false,
   "order": 1,
   "inputSchema": {
     "textFields": [

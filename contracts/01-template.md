@@ -42,7 +42,7 @@ const ImageSlotSchema = z.object({
   key: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/),
   label: z.string().min(1).max(80),
   hint: z.string().max(200).optional(),       // vd "Chụp rõ mặt trước hộp sữa"
-  min: z.number().int().min(0).max(10),       // v7: trần = MAX_REF_IMAGES (10)
+  min: z.number().int().min(0).max(10),       // v16: trần an toàn REF_IMAGES_HARD_CEILING (50); giới hạn thật theo model
   max: z.number().int().min(1).max(10),
   // v14 (T-936): ảnh ví dụ khách xem cạnh ô tải ảnh ("cần tải ảnh trông thế nào"). Chỉ để hiển thị.
   example: z.string().regex(/^example-[A-Za-z0-9_-]{1,80}\.(jpg|png|webp)$/i).optional(),
@@ -89,20 +89,29 @@ const TemplateSchema = z.object({
   voice: z.object({
     provider: z.literal('elevenlabs'),
     voiceId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),   // placeholder hợp lệ: 'CHON_GIONG_O_ADMIN' (api từ chối đọc với placeholder: TEMPLATE_INVALID)
-    modelId: z.string().min(1).max(100).optional(),       // mặc định env ELEVENLABS_DEFAULT_MODEL → 'eleven_multilingual_v2'
+    modelId: z.string().min(1).max(100).optional(),       // thiếu = api tự chọn theo giọng (14); cuối cùng ELEVENLABS_DEFAULT_MODEL → 'eleven_v4'
     stability: z.number().min(0).max(1).optional(),
     similarityBoost: z.number().min(0).max(1).optional(),
     style: z.number().min(0).max(1).optional(),
-    speed: z.number().min(0.7).max(1.2).optional(),
+    speed: z.number().min(0.7).max(1.2).optional(),       // thông số ElevenLabs; model v4 gần như bỏ qua
+    // v15 (T-939): tốc độ phát giọng trong video (giữ cao độ; video-service áp `atempo`). Thiếu = 1.3 (VOICE_TEMPO_DEFAULT); 1.0 = tự nhiên.
+    tempo: z.number().min(1).max(1.5).optional(),
+  }).optional(),
+  // v18 (T-951): số shot / số shot claim của kịch bản (script skill đọc qua `shot_config.json`). Thiếu = mặc định của skill. Khách không thấy.
+  shotConfig: z.object({
+    minShots: z.number().int().min(4).max(15),
+    maxShots: z.number().int().min(4).max(15),             // ≥ minShots
+    minClaimShots: z.number().int().min(1).max(5),
+    maxClaimShots: z.number().int().min(1).max(5),         // ≥ minClaimShots, ≤ maxShots
   }).optional(),
 });
 ```
 
 **Refine khi lưu (api trả `422 TEMPLATE_INVALID`):**
-- `key` không trùng trong cùng template (gộp `textFields` + `imageSlots` + `fixedReferences`); tổng `imageSlots[].max` + `fixedReferences.length` ≤ `MAX_REF_IMAGES` (10).
+- `key` không trùng trong cùng template (gộp `textFields` + `imageSlots` + `fixedReferences`); tổng `imageSlots[].max` + `fixedReferences.length` ≤ `REF_IMAGES_HARD_CEILING` (50, v16); giới hạn thật theo model (refine theo model bên dưới).
 - **v7 ô chọn:** `type: 'select'` cần `options` 2–12, `value` không trống/không trùng/≤ `maxLength`. Khi submit giá trị phải thuộc `options` (rỗng chỉ được khi không `required`).
 - **v14 ảnh ví dụ:** `imageSlots[].example` là tên trơn bắt đầu `example-` (không có "/"), không được trùng với `fixedReferences[].file`. **Không** kiểm tra file tồn tại (giống `cover`): thiếu file thì khách chỉ không thấy ảnh ví dụ. Ảnh ví dụ **không bao giờ** là đầu vào của agent/model video: api bỏ field `example` khỏi context của agent; tiền tố `example-` (mã ô không có dấu `-`) nên không trùng ảnh mẫu chạy thử `<slotKey>.<ext>`.
-- **v7 ảnh:** mỗi `fixedReferences[].file` tồn tại trong thư mục template. Tổng ảnh tối đa (`imageSlots[].max` + ảnh cố định) ≤ `effectiveMaxRefImages(model)` = `min(MAX_REF_IMAGES, maxRefImages, inputs.images.maxCount)` và ≥ `model.minRefImages` (template chỉ có ảnh cố định vẫn hợp lệ nếu đủ). Khi submit: ảnh khách + ảnh cố định ≤ cùng giới hạn.
+- **v7 ảnh:** mỗi `fixedReferences[].file` tồn tại trong thư mục template. Tổng ảnh tối đa (`imageSlots[].max` + ảnh cố định) ≤ `effectiveMaxRefImages(model)` = `min(maxRefImages, inputs.images.maxCount, REF_IMAGES_HARD_CEILING)` (v16: theo model, không còn trần 10) và ≥ `model.minRefImages` (template chỉ có ảnh cố định vẫn hợp lệ nếu đủ). Khi submit: ảnh khách + ảnh cố định ≤ cùng giới hạn.
 - `video.provider/model` có trong catalog, `available=true`; `durationSec`, `aspectRatio` nằm trong giới hạn app của model (`10-video-provider.md`); `resolution` (nếu có) phải thuộc `output.resolutions` khi model khai báo danh sách đó (model `resolutions: null` thì không kiểm tra). Resolution quyết định giá credit (`VIDEO_PRICING.byResolution`). Model catalog-only vẫn hiện Admin nhưng không lưu được vào template chạy thật.
 - `instructionsFile` tồn tại; mọi `skills`/`rules` tồn tại.
 

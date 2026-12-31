@@ -383,6 +383,7 @@ describe('POST /internal/voice', () => {
       status: 'pending',
       voiceId: 'voice_real',
       modelId: 'eleven_turbo_v2_5', // provisional: the template's choice; the worker records the model really used
+      tempo: 1.3, // T-939: the template sets none -> the default travels with the clip
       characters: CHARS,
       costUsd: 0,
       durationSec: null,

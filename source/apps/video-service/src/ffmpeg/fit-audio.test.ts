@@ -106,34 +106,76 @@ describe.skipIf(!HAS_FFMPEG)('fitAudio (ffmpeg)', () => {
     expect(measured.durationSec).toBeGreaterThan(7.3);
   });
 
-  it('adds a gentle atempo (<= 1.1) when the gaps cannot give enough', async () => {
-    // 3 s of tone + 2 x 0.4 s gaps = 3.8 s; gaps can give 2 x 0.28 = 0.56 -> 3.24 s; max 3.0 -> tempo 1.08
+  it('adds just enough atempo (<= 1.5) when the gaps cannot give enough', async () => {
+    // 3 s of tone + 2 x 0.4 s gaps = 3.8 s; gaps can give 2 x 0.28 = 0.56 -> 3.24 s; max 2.5 -> tempo 1.3 (above the old 1.1 cap)
     const pieces: Piece[] = [['tone', 1], ['silence', 0.4], ['tone', 1], ['silence', 0.4], ['tone', 1]];
-    const { result } = await run('tempo', pieces, 3);
+    const { result } = await run('tempo', pieces, 2.5);
     expect(result.gaps).toBe(2);
     expect(result.removedSec).toBeCloseTo(0.56, 1);
-    expect(result.tempoApplied).toBeGreaterThan(1.05);
-    expect(result.tempoApplied).toBeLessThanOrEqual(1.1);
+    expect(result.tempoApplied).toBeGreaterThan(1.25);
+    expect(result.tempoApplied).toBeLessThan(1.35);
     expect(result.hardTrimmedSec).toBeUndefined();
-    expect((await probe(result.file, tools)).durationSec).toBeLessThanOrEqual(3.06);
+    expect((await probe(result.file, tools)).durationSec).toBeLessThanOrEqual(2.56);
   });
 
-  it('hard-trims the tail after tempo 1.1 when even that is not enough', async () => {
+  it('hard-trims the tail after tempo 1.5 when even that is not enough', async () => {
     const pieces: Piece[] = [['tone', 1], ['silence', 0.4], ['tone', 1], ['silence', 0.4], ['tone', 1]];
-    const { result } = await run('hard', pieces, 2.5);
-    expect(result.tempoApplied).toBeCloseTo(1.1, 3);
+    const { result } = await run('hard', pieces, 1.8); // 3.24 s / 1.5 = 2.16 s
+    expect(result.tempoApplied).toBeCloseTo(1.5, 3);
     expect(result.hardTrimmedSec).toBeGreaterThan(0.3);
     expect(result.hardTrimmedSec).toBeLessThan(0.6);
     const measured = await probe(result.file, tools);
-    expect(measured.durationSec).toBeLessThanOrEqual(2.5 + 0.06);
-    expect(measured.durationSec).toBeGreaterThan(2.3);
+    expect(measured.durationSec).toBeLessThanOrEqual(1.8 + 0.06);
+    expect(measured.durationSec).toBeGreaterThan(1.6);
   });
 
   it('handles a voice with no silent gap at all (tempo, then trim)', async () => {
-    const { result } = await run('nogap', [['tone', 4]], 3);
+    const { result } = await run('nogap', [['tone', 4]], 2);
     expect(result.gaps).toBe(0);
     expect(result.removedSec).toBe(0);
-    expect(result.tempoApplied).toBeCloseTo(1.1, 3);
+    expect(result.tempoApplied).toBeCloseTo(1.5, 3);
     expect(result.hardTrimmedSec).toBeGreaterThan(0);
+  });
+
+  // T-939: the template's voice speed is applied to the whole track before any fitting
+  const runTempo = async (name: string, pieces: Piece[], maxDurationSec: number, tempo: number) => {
+    const voiceFile = path.join(dir, `${name}.mp3`);
+    makeVoice(voiceFile, pieces);
+    const result = await fitAudio({ voiceFile, maxDurationSec, workDir: dir, tools, tempo });
+    return { voiceFile, result, measured: (await probe(result.file, tools)).durationSec };
+  };
+
+  it('speeds a voice that already fits (pauses shrink with it), and tempo 1 leaves the file alone', async () => {
+    const pieces: Piece[] = [['tone', 1.5], ['silence', 0.6], ['tone', 1.8]]; // 3.9 s
+    const fast = await runTempo('tempo-fits', pieces, 8, 1.3);
+    expect(fast.result.voiceTempo).toBe(1.3);
+    expect(fast.result.file).not.toBe(fast.voiceFile);
+    expect(fast.measured).toBeCloseTo(3.9 / 1.3, 1);
+    expect(fast.result.durationSec).toBeCloseTo(fast.measured, 3);
+    expect(fast.result).toMatchObject({ removedSec: 0, gaps: 0 });
+    expect(fast.result.tempoApplied).toBeUndefined();
+
+    const natural = await runTempo('tempo-one', pieces, 8, 1);
+    expect(natural.result.file).toBe(natural.voiceFile);
+    expect(natural.result.voiceTempo).toBeUndefined();
+  });
+
+  it('fits the sped-up track: a voice too long at natural speed needs no cut at all after 1.3x', async () => {
+    const pieces: Piece[] = [['tone', 2], ['silence', 0.5], ['tone', 2], ['silence', 0.5], ['tone', 2]]; // 7 s
+    const { result, measured } = await runTempo('tempo-saves', pieces, 6, 1.3);
+    expect(result).toMatchObject({ removedSec: 0, gaps: 0, voiceTempo: 1.3 });
+    expect(result.hardTrimmedSec).toBeUndefined();
+    expect(measured).toBeLessThanOrEqual(6);
+    expect(measured).toBeCloseTo(7 / 1.3, 1);
+  });
+
+  it('still trims gaps (and only then more atempo) when the sped-up track is too long', async () => {
+    const pieces: Piece[] = [['tone', 2], ['silence', 1], ['tone', 2], ['silence', 1], ['tone', 2]]; // 8 s -> 6.15 s at 1.3x
+    const { result, measured } = await runTempo('tempo-trim', pieces, 5.5, 1.3);
+    expect(result.voiceTempo).toBe(1.3);
+    expect(result.gaps).toBe(2);
+    expect(result.removedSec).toBeGreaterThan(0.5);
+    expect(result.tempoApplied).toBeUndefined();
+    expect(measured).toBeLessThanOrEqual(5.5 + 0.06);
   });
 });

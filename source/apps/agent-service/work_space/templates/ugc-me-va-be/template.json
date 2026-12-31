@@ -4,7 +4,7 @@
   "description": "Mẹ nói chuyện với camera về một ngày của bé, xen cảnh bé uống sữa, đi học, đi chơi.",
   "cover": "cover.jpg",
   "preview": "preview.mp4",
-  "enabled": true,
+  "enabled": false,
   "order": 0,
   "inputSchema": {
     "textFields": [

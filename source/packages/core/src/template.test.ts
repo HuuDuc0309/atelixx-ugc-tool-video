@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ShotConfigSchema,
   AgentConfigSchema,
   FixedReferenceSchema,
   ImageSlotSchema,
@@ -84,13 +85,13 @@ describe('TemplateSchema', () => {
       expect(r.error.issues.some((i) => i.message.includes('duplicate key'))).toBe(true);
   });
 
-  it('rejects total imageSlots max + fixedReferences > MAX_REF_IMAGES', () => {
+  it('rejects total imageSlots max + fixedReferences > REF_IMAGES_HARD_CEILING', () => {
     const t = validTemplate();
-    t.inputSchema.imageSlots[2]!.max = 6; // 3 + 2 + 6 = 11
+    t.inputSchema.imageSlots[2]!.max = 46; // 3 + 2 + 46 = 51
     const r = TemplateSchema.safeParse(t);
     expect(r.success).toBe(false);
     if (!r.success)
-      expect(r.error.issues.some((i) => i.message.includes('MAX_REF_IMAGES'))).toBe(true);
+      expect(r.error.issues.some((i) => i.message.includes('REF_IMAGES_HARD_CEILING'))).toBe(true);
   });
 
   it('rejects unknown provider and out-of-range duration', () => {
@@ -204,14 +205,15 @@ describe('fixedReferences (T-917)', () => {
     expect(TemplateSchema.parse(validTemplate()).fixedReferences).toEqual([]);
   });
 
-  it('counts toward MAX_REF_IMAGES together with imageSlots', () => {
+  it('counts toward REF_IMAGES_HARD_CEILING together with imageSlots', () => {
     const t = validTemplate(); // slots max 3 + 2 + 1 = 6
-    t.fixedReferences = [fixed('a'), fixed('b'), fixed('c'), fixed('d')]; // 10
+    t.inputSchema.imageSlots[2]!.max = 41; // 46
+    t.fixedReferences = [fixed('a'), fixed('b'), fixed('c'), fixed('d')]; // 50
     expect(TemplateSchema.safeParse(t).success).toBe(true);
-    t.fixedReferences.push(fixed('e')); // 11
+    t.fixedReferences.push(fixed('e')); // 51
     const r = TemplateSchema.safeParse(t);
     expect(r.success).toBe(false);
-    if (!r.success) expect(r.error.issues.some((i) => i.message.includes('MAX_REF_IMAGES'))).toBe(true);
+    if (!r.success) expect(r.error.issues.some((i) => i.message.includes('REF_IMAGES_HARD_CEILING'))).toBe(true);
   });
 
   it('keys are unique across textFields, imageSlots and fixedReferences', () => {
@@ -336,8 +338,31 @@ describe('model limits helpers (T-917)', () => {
     expect(effectivePromptMaxChars(huge)).toBe(25_000);
   });
 
-  it('effectiveMaxRefImages: min of app limit, documented count and the global 10', () => {
+  it('effectiveMaxRefImages: the model limit (T-944), bounded by the documented count and the ceiling', () => {
     expect(effectiveMaxRefImages(geminiModel)).toBe(6);
-    expect(effectiveMaxRefImages(defineVideoModelInfo({ ...geminiModel, maxRefImages: 50 }))).toBe(10);
+    expect(effectiveMaxRefImages(defineVideoModelInfo({ ...geminiModel, maxRefImages: 50 }))).toBe(50);
+    expect(effectiveMaxRefImages(defineVideoModelInfo({ ...geminiModel, maxRefImages: 500 }))).toBe(50);
+    const images = { ...geminiModel.inputs.images, maxCount: 4 };
+    expect(effectiveMaxRefImages({ ...geminiModel, inputs: { ...geminiModel.inputs, images } })).toBe(4);
+  });
+});
+
+describe('template.shotConfig (T-951)', () => {
+  const ok = { minShots: 6, maxShots: 9, minClaimShots: 1, maxClaimShots: 3 };
+  it('accepts a valid budget and rejects out-of-range or crossed values', () => {
+    expect(ShotConfigSchema.parse(ok)).toEqual(ok);
+    for (const bad of [
+      { minShots: 3 },
+      { maxShots: 16 },
+      { minShots: 10 },
+      { minClaimShots: 0 },
+      { maxClaimShots: 6 },
+      { minClaimShots: 4 },
+      { maxShots: 4, minShots: 4, maxClaimShots: 5 },
+      { minShots: 6.5 },
+      { maxClaimShots: undefined },
+    ]) {
+      expect(ShotConfigSchema.safeParse({ ...ok, ...bad }).success).toBe(false);
+    }
   });
 });

@@ -173,10 +173,6 @@
       "AGG"
     ]
   },
-  "spoken_phonetic": {
-    "_rule": "V2 (voice-over by ElevenLabs): no respelling. The brand is spoken in its plain written form, lower case, in the VO: \"grow gold\" or \"Abbott grow gold\". Empty map = scripts/check_script.py does not require any respelling. Printed packaging text and edit supers keep the real spelling.",
-    "map": []
-  },
   "brand_spoken": [
     "grow gold"
   ],
@@ -516,16 +512,16 @@
         "hai mươi lăm năm"
       ],
       "variants": [
-        "Sữa ngoại, công thức A bot Hoa Kỳ.",
-        "Sản phẩm của A bot Hoa Kỳ.",
+        "Sữa ngoại, công thức Abbott Hoa Kỳ.",
+        "Sản phẩm của Abbott Hoa Kỳ.",
         "Abbott Hoa Kỳ, quen thuộc với mẹ Việt.",
-        "A bot Hoa Kỳ, hơn hai mươi lăm năm cùng mẹ Việt."
+        "Abbott Hoa Kỳ, hơn hai mươi lăm năm cùng mẹ Việt."
       ],
       "variants_tiktok": [
         "Sữa ngoại, công thức đến từ Hoa Kỳ.",
-        "Công thức A bot đến từ Hoa Kỳ.",
+        "Công thức Abbott đến từ Hoa Kỳ.",
         "Abbott Hoa Kỳ, quen thuộc với mẹ Việt.",
-        "A bot Hoa Kỳ, hơn hai mươi lăm năm cùng mẹ Việt."
+        "Abbott Hoa Kỳ, hơn hai mươi lăm năm cùng mẹ Việt."
       ]
     },
     {
@@ -561,10 +557,10 @@
         "trust"
       ],
       "variants": [
-        "Hàng chính hãng, nhập trực tiếp từ A bot 3A."
+        "Hàng chính hãng, nhập trực tiếp từ Abbott 3A."
       ],
       "variants_tiktok": [
-        "Hàng nhập từ A bot 3A, tem nhãn và hạn sử dụng rõ ràng."
+        "Hàng nhập từ Abbott 3A, tem nhãn và hạn sử dụng rõ ràng."
       ]
     }
   ],
@@ -643,7 +639,7 @@
     {
       "id": "client_deal",
       "keys": [],
-      "note": "mode A: a specific deal in the client's note counts (it says what the buyer gets or who it is for)",
+      "note": "a specific deal the customer typed (--deal) counts (it says what the buyer gets or who it is for)",
       "variants": []
     },
     {
@@ -833,6 +829,10 @@
         [
           "xu hướng",
           "bỏ"
+        ],
+        [
+          "nâng cấp công dụng",
+          "'bản cải tiến' / 'bản mới'"
         ]
       ],
       "warn": [

@@ -34,6 +34,7 @@ export function fmtSeconds(n: number | null | undefined): string {
 export function describeFit(fit: Partial<FitApplied> | null | undefined): string {
   if (!fit || typeof fit.removedSec !== 'number') return 'VO vừa khít video, không phải cắt.';
   const parts = [`Đã cắt ${fmtSeconds(fit.removedSec)} ở ${fit.gaps ?? 0} khoảng lặng`];
+  if (fit.voiceTempo !== undefined && fit.voiceTempo !== 1) parts.unshift(`Tốc độ giọng ×${fit.voiceTempo}`);
   if (fit.tempoApplied !== undefined && fit.tempoApplied !== 1) parts.push(`tăng tốc ×${fit.tempoApplied}`);
   if (fit.hardTrimmedSec !== undefined && fit.hardTrimmedSec > 0) {
     parts.push(`cắt cứng cuối ${fmtSeconds(fit.hardTrimmedSec)}`);

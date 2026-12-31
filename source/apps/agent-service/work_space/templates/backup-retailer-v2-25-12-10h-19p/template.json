@@ -1,0 +1,125 @@
+{
+  "slug": "backup-retailer-v2-25-12-10h-19p",
+  "name": "Backup retailer v2",
+  "description": "Nhân viên cửa hàng tư vấn cho mẹ tại quầy, xen cảnh bé uống sữa, lời tư vấn do giọng đọc ghép lên sau.",
+  "cover": "cover.jpg",
+  "preview": "preview.mp4",
+  "enabled": false,
+  "order": 11,
+  "inputSchema": {
+    "textFields": [
+      {
+        "key": "shopName",
+        "label": "Tên cửa hàng",
+        "placeholder": "Để trống nếu không muốn nhắc tên",
+        "required": false,
+        "maxLength": 60,
+        "multiline": false
+      },
+      {
+        "key": "deal",
+        "label": "Ưu đãi muốn nhắc",
+        "placeholder": "Ví dụ: giảm năm mươi nghìn",
+        "required": false,
+        "maxLength": 100,
+        "multiline": false
+      },
+      {
+        "key": "focus",
+        "label": "Điểm muốn nhấn",
+        "type": "select",
+        "options": [
+          {
+            "value": "citrat_20",
+            "label": "Canxi dễ hấp thu"
+          },
+          {
+            "value": "d3_k2",
+            "label": "Chiều cao"
+          },
+          {
+            "value": "dha_tryptophan",
+            "label": "Trí não"
+          }
+        ],
+        "placeholder": "Để shop tự chọn",
+        "required": false,
+        "maxLength": 40,
+        "multiline": false
+      }
+    ],
+    "imageSlots": [
+      {
+        "key": "store",
+        "label": "Ảnh quầy cửa hàng",
+        "hint": "Chụp thẳng quầy, ngang ngực, mặt quầy trống.",
+        "min": 1,
+        "max": 1,
+        "example": "example-store.jpg"
+      },
+      {
+        "key": "staff",
+        "label": "Ảnh nhân viên",
+        "hint": "Nửa người hoặc toàn thân, đúng đồng phục.",
+        "min": 1,
+        "max": 1,
+        "example": "example-staff.jpg"
+      }
+    ]
+  },
+  "fixedReferences": [
+    {
+      "key": "product_pack",
+      "file": "ref-product_pack.jpg",
+      "label": "Lốc 4 hộp, mặt trước",
+      "role": "the 4-pack: design only"
+    },
+    {
+      "key": "hand_pack",
+      "file": "ref-hand_pack.jpg",
+      "label": "Tay cầm lốc 4 (mốc tỉ lệ)",
+      "role": "size reference: the 4-pack in a real adult hand"
+    },
+    {
+      "key": "straw",
+      "file": "ref-straw.jpg",
+      "label": "Hộp có ống hút (cảnh bé uống)",
+      "role": "the drinking carton with its straw: drink shot only, design and straw position only"
+    },
+    {
+      "key": "mother_fixed",
+      "file": "ref-mother_fixed.jpg",
+      "label": "mother",
+      "role": "the mother customer: face, hair and clothes"
+    },
+    {
+      "key": "child_fixed",
+      "file": "ref-child_fixed.jpg",
+      "label": "child",
+      "role": "the kindergarten child, about 4-5 years old: face, hair and clothes"
+    }
+  ],
+  "video": {
+    "provider": "higgsfield",
+    "model": "alibaba/happy-wan/reference-to-video",
+    "params": {
+      "durationSec": 15,
+      "aspectRatio": "9:16"
+    },
+    "resolution": "480p"
+  },
+  "agent": {
+    "model": null
+  },
+  "voice": {
+    "provider": "elevenlabs",
+    "voiceId": "dTAJDlY3GStl8bozYkVt",
+    "modelId": "eleven_v4"
+  },
+  "instructionsFile": "instructions.md",
+  "skills": [
+    "backup-atelixx-growgold-retailer-v2",
+    "atelixx-growgold-nhac-nen"
+  ],
+  "rules": []
+}

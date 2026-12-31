@@ -90,7 +90,9 @@ describe('template editor — voice card', () => {
 
   it('"Nghe thử đúng cấu hình" sends the config as typed (voice, model, overrides, text) and shows the model that spoke', async () => {
     const play = vi.fn(async () => undefined);
+    const created: Record<string, unknown>[] = [];
     vi.stubGlobal('Audio', function Audio(this: Record<string, unknown>) {
+      created.push(this);
       this.play = play;
       this.pause = vi.fn();
     });
@@ -98,14 +100,39 @@ describe('template editor — voice card', () => {
     await openEditor('mo-hop'); // already has voice mock-voice-mai
     await screen.findByLabelText('Giọng');
     fireEvent.change(screen.getByLabelText('Câu nghe thử (tuỳ chọn)'), { target: { value: 'Xin chào các mẹ' } });
-    fireEvent.change(screen.getByLabelText('Tốc độ (0.7–1.2)'), { target: { value: '1.1' } });
+    fireEvent.change(screen.getByLabelText('Tốc độ giọng'), { target: { value: '1.4' } });
     fireEvent.click(screen.getByRole('button', { name: 'Nghe thử đúng cấu hình' }));
     await waitFor(() => expect(api.admin.previewVoice).toHaveBeenCalled());
     const req = vi.mocked(api.admin.previewVoice).mock.calls[0]![0];
-    expect(req).toMatchObject({ voice: { provider: 'elevenlabs', voiceId: 'mock-voice-mai', speed: 1.1 }, text: 'Xin chào các mẹ' });
+    expect(req).toMatchObject({ voice: { provider: 'elevenlabs', voiceId: 'mock-voice-mai', tempo: 1.4 }, text: 'Xin chào các mẹ' });
+    // T-939: the preview is played at the configured speed, pitch kept
+    await waitFor(() => expect(created[0]).toMatchObject({ playbackRate: 1.4, preservesPitch: true }));
     expect(await screen.findByText(/Bản nghe thử dùng model:/)).toBeTruthy();
     await waitFor(() => expect(play).toHaveBeenCalled());
     vi.unstubAllGlobals();
+  });
+
+  it('voice speed: shows the 1.3 default without writing it, then saves the chosen one', async () => {
+    await openEditor('mo-hop');
+    await screen.findByLabelText('Giọng');
+    const slider = screen.getByLabelText('Tốc độ giọng') as HTMLInputElement;
+    expect(slider.value).toBe('1.3');
+    expect(screen.getByText('1.30x')).toBeTruthy();
+    // this template already sets the ElevenLabs `speed`, so its box is still offered
+    expect(screen.getByLabelText('Tốc độ ElevenLabs (0.7–1.2)')).toBeTruthy();
+    fireEvent.change(slider, { target: { value: '1.15' } });
+    expect(screen.getByText('1.15x')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
+    await waitFor(() => expect(api.admin.writeFile).toHaveBeenCalled());
+    expect(savedVoice()).toMatchObject({ voiceId: 'mock-voice-mai', speed: 1.05, tempo: 1.15 });
+  });
+
+  it('a new voice block shows one speed control only (no ElevenLabs speed box)', async () => {
+    await openEditor('review-cua-hang');
+    fireEvent.click(screen.getByLabelText('Template có giọng đọc (VO)'));
+    await screen.findByLabelText('Giọng');
+    expect(screen.getByLabelText('Tốc độ giọng')).toBeTruthy();
+    expect(screen.queryByLabelText('Tốc độ ElevenLabs (0.7–1.2)')).toBeNull();
   });
 
   it('a refused preview (rate limit) shows the message instead of playing', async () => {

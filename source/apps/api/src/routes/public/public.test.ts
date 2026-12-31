@@ -592,6 +592,53 @@ describe('GET /api/projects/:id', () => {
 
 // --- submit ---------------------------------------------------------------------------
 
+describe('POST /api/projects/:id/submit — reference image limit per model (T-944)', () => {
+  const path = () => join(workSpaceRoot, 'templates', 'counter-promo', 'template.json');
+  afterEach(async () => {
+    await writeFile(path(), JSON.stringify(templateJson()));
+  });
+
+  async function submit(provider: string, model: string) {
+    await writeFile(
+      path(),
+      JSON.stringify(
+        templateJson({
+          inputSchema: { textFields: [], imageSlots: [{ key: 'product', label: 'Ảnh', min: 1, max: 14 }] },
+          video: { provider, model, params: { durationSec: 8 } },
+        }),
+      ),
+    );
+    const state = createFakeRepos();
+    const app = makeApp(state);
+    const id = await createProject(app);
+    // ~2.8 MB in total: more than the JSON body limit, which must not apply to multipart.
+    const { payload, headers } = multipartBody(
+      { inputValues: '{}' },
+      Array.from({ length: 14 }, (_, i) => ({
+        field: 'images[product]',
+        filename: `p${i}.jpg`,
+        mime: 'image/jpeg',
+        data: IMG(200_000),
+      })),
+    );
+    const res = await app.inject({ method: 'POST', url: `/api/projects/${id}/submit`, payload, headers });
+    return { res, state, id };
+  }
+
+  it('accepts 14 images when the model allows 50', async () => {
+    const { res, state, id } = await submit('higgsfield', 'alibaba/happy-wan/reference-to-video');
+    expect(res.statusCode).toBe(202);
+    expect(state.projects.find((p) => p._id === id)!.referenceImages).toHaveLength(14);
+  });
+
+  it('rejects 14 images for a model that takes 10, naming the limit', async () => {
+    const { res, state } = await submit('tein', 'magi-2');
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.message).toContain('Tối đa 10 ảnh.');
+    expect(state.putObjectCalls).toBe(0);
+  });
+});
+
 describe('POST /api/projects/:id/submit — validation', () => {
   it('400 when a required text field is missing, project stays draft', async () => {
     const state = createFakeRepos();

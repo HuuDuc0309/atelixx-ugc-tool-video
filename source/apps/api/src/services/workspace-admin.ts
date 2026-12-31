@@ -45,6 +45,10 @@ import {
   WriteFileResSchema,
   AdjustCreditReqSchema,
   AdjustCreditResSchema,
+  AddCreditReqSchema,
+  AddCreditResSchema,
+  CreditUserDtoSchema,
+  ListCreditUsersResSchema,
   DEFAULT_CREDIT_ACCOUNT_ID,
   GetCreditResSchema,
   CreateTemplateResSchema,
@@ -52,8 +56,12 @@ import {
   isSafeWorkspaceDirPath,
   isSafeWorkspacePath,
   validateTemplateAgainstModels,
+  displayGenerationCosts,
+  generationCostsUsd,
   type AdjustCreditRes,
+  type AddCreditRes,
   type GetCreditRes,
+  type ListCreditUsersRes,
   type AdminTemplateDto,
   type CreateDirRes,
   type CreateTemplateRes,
@@ -121,13 +129,15 @@ export type WorkspaceAdminDeps = {
   workspace: Workspace;
   repos: Pick<
     Repositories,
-    'workspaceVersions' | 'generations' | 'projects' | 'messages' | 'credit'
+    'workspaceVersions' | 'generations' | 'projects' | 'messages' | 'credit' | 'users'
   >;
   /** `@ugc/providers.listVideoModels` — adapter list + `configured` (contract 10). */
   listVideoModels: () => VideoModelListItem[];
   /** 9router base URL (no `/v1`) + optional bearer key (contract 11). */
   router: { baseUrl: string; apiKey?: string | undefined };
   logger: { warn(fields: Record<string, unknown>, message: string): void };
+  /** env CREDIT_PER_USD (VND per USD), to show the costs of records written before T-955. */
+  creditPerUsd?: number;
   /** Injectable for tests. */
   now?: () => Date;
   fetchImpl?: typeof fetch;
@@ -166,6 +176,10 @@ export type WorkspaceAdminService = {
   adjustCredit(body: unknown): Promise<AdjustCreditRes>;
   /** T-933: balance of any wallet (default = the legacy shared one); the admin has no customer session. */
   getCredit(accountId?: string): Promise<GetCreditRes>;
+  /** Admin-safe directory of signed-in users and their wallets. */
+  listCreditUsers(): Promise<ListCreditUsersRes>;
+  /** Add positive whole-number credit to a selected user's wallet. */
+  addCredit(body: unknown): Promise<AddCreditRes>;
 };
 
 function isEnoent(err: unknown): boolean {
@@ -1236,6 +1250,7 @@ export function createWorkspaceAdmin(deps: WorkspaceAdminDeps): WorkspaceAdminSe
       generation.startedAt && generation.finishedAt
         ? generation.finishedAt.getTime() - generation.startedAt.getTime()
         : null;
+    const costs = displayGenerationCosts(generation, deps.creditPerUsd);
     return GenerationLogDtoSchema.parse({
       id: generation._id,
       projectId: generation.projectId,
@@ -1255,13 +1270,14 @@ export function createWorkspaceAdmin(deps: WorkspaceAdminDeps): WorkspaceAdminSe
       error: generation.error,
       estimatedCost: generation.estimatedCost,
       actualCost: generation.actualCost,
+      ...generationCostsUsd(generation, deps.creditPerUsd),
       providerCost: generation.providerCost ?? null,
       videoUrl:
         generation.status === 'succeeded' && generation.output
           ? ApiPaths.projectVideo(generation.projectId)
           : null,
       // T-927 (admin only, each present only when the generation has it)
-      ...(generation.costs ? { costs: generation.costs } : {}),
+      ...(costs ? { costs } : {}),
       ...(generation.warnings && generation.warnings.length > 0 ? { warnings: generation.warnings } : {}),
       ...(generation.compose
         ? {
@@ -1337,6 +1353,41 @@ export function createWorkspaceAdmin(deps: WorkspaceAdminDeps): WorkspaceAdminSe
     return GetCreditResSchema.parse({ accountId, balance });
   }
 
+  async function listCreditUsers(): Promise<ListCreditUsersRes> {
+    const users = await repos.users.list();
+    const result = await Promise.all(
+      users.map(async (user) => {
+        // A user can briefly lack a wallet (crash during first sign-in; healed at the next one):
+        // leave them out instead of failing the whole list.
+        const account = await repos.credit.getAccount(user.creditAccountId);
+        if (!account) return null;
+        return CreditUserDtoSchema.parse({
+          id: user._id,
+          email: user.email,
+          name: user.name,
+          accountId: user.creditAccountId,
+          balance: account.balance,
+        });
+      }),
+    );
+    return ListCreditUsersResSchema.parse({ users: result.filter((user) => user !== null) });
+  }
+
+  async function addCredit(body: unknown): Promise<AddCreditRes> {
+    const req = AddCreditReqSchema.parse(body ?? {});
+    const user = await repos.users.getById(req.userId);
+    if (!user) throw new AppError('NOT_FOUND', 'Không tìm thấy người dùng.');
+    const { balance } = await repos.credit.adjust(req.amount, {
+      accountId: user.creditAccountId,
+      note: req.note,
+    });
+    return AddCreditResSchema.parse({
+      userId: user._id,
+      accountId: user.creditAccountId,
+      balance,
+    });
+  }
+
   return {
     listTemplates,
     createTemplate,
@@ -1359,6 +1410,8 @@ export function createWorkspaceAdmin(deps: WorkspaceAdminDeps): WorkspaceAdminSe
     getGeneration,
     adjustCredit,
     getCredit,
+    listCreditUsers,
+    addCredit,
   };
 }
 

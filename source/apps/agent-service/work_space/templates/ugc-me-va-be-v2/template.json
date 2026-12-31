@@ -3,7 +3,7 @@
   "name": "UGC V2 · Mẹ và bé (giọng đọc)",
   "description": "Khoảnh khắc mẹ và bé ở nhà, video chỉ có nhạc nền, lời kể do giọng đọc ghép lên sau.",
   "cover": "cover.jpg",
-  "enabled": true,
+  "enabled": false,
   "order": 10,
   "inputSchema": {
     "textFields": [
@@ -107,6 +107,11 @@
   "agent": {
     "model": null
   },
+  "voice": {
+    "provider": "elevenlabs",
+    "voiceId": "sX6cITSHF665hc5Ox1Ok",
+    "modelId": "eleven_v4"
+  },
   "instructionsFile": "instructions.md",
   "skills": [
     "atelixx-growgold-ugc-v2",
@@ -114,9 +119,5 @@
   ],
   "rules": [
     "abbott-content.md"
-  ],
-  "voice": {
-    "provider": "elevenlabs",
-    "voiceId": "CHON_GIONG_O_ADMIN"
-  }
+  ]
 }

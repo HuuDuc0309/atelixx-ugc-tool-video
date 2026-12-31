@@ -1,0 +1,282 @@
+{
+ "_note": "One profile per template. check_script.py --type <key> reads it. ERROR flags are hard rules for that template; everything else is a WARN.",
+ "lead": {
+  "name": "Lead Video",
+  "durations": [
+   15,
+   20,
+   30
+  ],
+  "ratio": "9:16 (4:5 cho Meta feed)",
+  "platform": "tiktok",
+  "product_share": 0.4,
+  "first_shot_product": false,
+  "product_by": 5,
+  "packshot": true,
+  "end_product": true,
+  "lens": "warn",
+  "store": false,
+  "content": "claim_or_promo",
+  "needs_offer": true,
+  "cta_any": [
+   "đăng ký",
+   "điền",
+   "để lại thông tin",
+   "bấm nút",
+   "nhấn nút",
+   "form"
+  ],
+  "cta_ban": [
+   "giỏ hàng",
+   "góc trái"
+  ],
+  "max_rate": 3.2,
+  "allow_shots": []
+ },
+ "ugc": {
+  "name": "UGC",
+  "durations": [
+   15,
+   20
+  ],
+  "ratio": "9:16",
+  "platform": "tiktok",
+  "product_share": 0.4,
+  "first_shot_product": false,
+  "product_by": 5,
+  "packshot": true,
+  "end_product": true,
+  "lens": "warn",
+  "store": false,
+  "content": "claim_or_promo",
+  "cta_any": [
+   "giỏ hàng",
+   "góc trái",
+   "nhắn",
+   "thử",
+   "săn",
+   "chốt",
+   "rinh"
+  ],
+  "cta_ban": [],
+  "max_rate": 3.3,
+  "allow_shots": [
+   "handheld",
+   "rung tay"
+  ],
+  "note": "Mother and kindergarten child at home, real-time handheld pace, 7 cuts / 15s, 9–10 / 20s: feeling, joy, closeness. Lốc 4 only; the child drinks from a carton of it. Nobody speaks on screen: the voice-over is generated separately and mixed in afterwards.",
+  "min_secs": {
+   "hook": 2,
+   "moment": 1,
+   "drink": 2,
+   "packshot": 2,
+   "cta": 2,
+   "_beat": 1,
+   "_last": 2
+  },
+  "shot_range": {
+   "15": [
+    6,
+    8
+   ],
+   "20": [
+    9,
+    10
+   ]
+  },
+  "max_cut_secs": 3,
+  "voice": "ref",
+  "max_last_secs": 4
+ },
+ "retailer": {
+  "name": "Retailer",
+  "durations": [
+   15,
+   20
+  ],
+  "ratio": "9:16",
+  "platform": "tiktok",
+  "product_share": 0.5,
+  "first_shot_product": true,
+  "product_by": 3,
+  "packshot": true,
+  "end_product": true,
+  "lens": "forbid",
+  "store": true,
+  "content": "claim_or_promo",
+  "cta_any": [
+   "giỏ hàng",
+   "góc trái",
+   "nhắn shop",
+   "ghé",
+   "chốt",
+   "săn",
+   "rinh",
+   "hốt",
+   "nhắn"
+  ],
+  "cta_ban": [],
+  "min_rate": 3.4,
+  "max_rate": 4.15,
+  "allow_shots": [],
+  "note": "Fast-cut store energy, 7 cuts / 15s, 9–10 / 20s: selling, paying, the lốc on the counter, a child drinking, staff pointing at the pack and at the 20% shield. Observational, never frontal. Nobody speaks on screen: the voice-over is generated separately and mixed in afterwards.",
+  "min_secs": {
+   "open": 2,
+   "sell": 1,
+   "pay": 1,
+   "claim_point": 2,
+   "drink": 1,
+   "packshot": 2,
+   "point_pack": 2,
+   "cta": 2,
+   "_beat": 1,
+   "_last": 2
+  },
+  "shot_range": {
+   "15": [
+    6,
+    8
+   ],
+   "20": [
+    9,
+    10
+   ]
+  },
+  "max_cut_secs": 3,
+  "voice": "ref",
+  "silent_talk": true,
+  "max_last_secs": 4
+ },
+ "tvc": {
+  "name": "TVC",
+  "durations": [
+   6,
+   10,
+   15,
+   20,
+   30
+  ],
+  "ratio": "16:9 (cắt 9:16 / 1:1 từ bản gốc)",
+  "platform": "registry",
+  "product_share": 0.35,
+  "first_shot_product": false,
+  "product_by": 8,
+  "packshot": true,
+  "end_product": true,
+  "lens": "off",
+  "store": false,
+  "content": "claim",
+  "cta_any": [],
+  "cta_ban": [
+   "giỏ hàng",
+   "góc trái",
+   "nhắn shop"
+  ],
+  "max_rate": 3.0,
+  "allow_shots": [],
+  "legal_super": true
+ },
+ "promo": {
+  "name": "Promo",
+  "durations": [
+   10,
+   12,
+   15
+  ],
+  "ratio": "9:16",
+  "platform": "tiktok",
+  "product_share": 0.6,
+  "first_shot_product": true,
+  "product_by": 3,
+  "packshot": true,
+  "end_product": true,
+  "lens": "warn",
+  "store": false,
+  "content": "promo",
+  "cta_any": [
+   "giỏ hàng",
+   "góc trái",
+   "nhắn shop",
+   "ghé",
+   "chốt",
+   "săn",
+   "rinh",
+   "hốt",
+   "nhận",
+   "nhắn",
+   "trên live",
+   "vào live"
+  ],
+  "cta_ban": [],
+  "max_rate": 3.2,
+  "allow_shots": [],
+  "oneshot": true,
+  "note": "One continuous shot around the child's gift; the child drinks a single carton or the carton is beside the gift.",
+  "min_secs": {
+   "_beat": 2,
+   "_last": 3
+  }
+ },
+ "animation": {
+  "name": "Animation",
+  "durations": [
+   10,
+   15,
+   20,
+   30
+  ],
+  "ratio": "9:16 hoặc 16:9",
+  "platform": "tiktok",
+  "product_share": 0.3,
+  "first_shot_product": false,
+  "product_by": 8,
+  "packshot": true,
+  "end_product": true,
+  "lens": "off",
+  "store": false,
+  "content": "claim_or_promo",
+  "cta_any": [],
+  "cta_ban": [],
+  "max_rate": 3.0,
+  "allow_shots": []
+ },
+ "trend": {
+  "name": "Trend",
+  "durations": [
+   7,
+   10,
+   15,
+   20,
+   30
+  ],
+  "ratio": "9:16",
+  "platform": "tiktok",
+  "product_share": 0.4,
+  "first_shot_product": false,
+  "product_by": 3,
+  "packshot": true,
+  "end_product": true,
+  "lens": "warn",
+  "store": false,
+  "content": "claim_or_promo",
+  "needs_trend": true,
+  "cta_any": [
+   "giỏ hàng",
+   "góc trái",
+   "nhắn",
+   "săn",
+   "chốt",
+   "rinh",
+   "thử"
+  ],
+  "cta_ban": [],
+  "max_rate": 3.4,
+  "allow_shots": []
+ },
+ "_pace": {
+  "_note": "VO pacing shared by compose.py and check_script.py. The voice is read in one go (no pauses between lines), so only the whole video has a syllable range (min_rate / max_rate); a line is not tied to the length of its cuts. line_max: most syllables in one sentence (between full stops).",
+  "line_max": 40,
+  "_rate": "min_rate / max_rate of a type: syllables per second of VIDEO at natural voice speed (1.0). The VO budget of a video = [min_rate, max_rate] x voice tempo x duration, for any duration. A type without min_rate only warns below 2.2.",
+  "max_shot_secs": 5
+ }
+}

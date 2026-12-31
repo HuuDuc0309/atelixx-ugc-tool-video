@@ -26,7 +26,7 @@ The customer note reads as spoken lines, a caption or a slogan → **mode A, the
 
 1. **Date:** from the user prompt. **Format:** `4pack` (the lốc 4 stands beside the gift / on the counter; nobody drinks from it).
 2. **Gift branch:** the gift is the customer's exact name (`--gift "<name>"`), never swapped; the condition only from the customer (`--condition "<words>"`). A gift that is a chance on a live-stream ("cơ hội nhận trên live") is spoken as "săn / cơ hội nhận", never "tặng". Say "gói quà", never "hộp quà".
-3. **Voucher branch:** the amount is the customer's words, written in words (`--deal "giảm năm mươi nghìn"`); empty → `--deal "ưu đãi"` (a general "voucher ưu đãi", no number). No voucher card, coupon or slip in the picture.
+3. **Voucher branch:** the amount is the customer's words, digits kept (`--deal "giảm 50.000đ"`, or `--deal "giảm năm mươi nghìn"` when they wrote it in words); empty → `--deal "ưu đãi"` (a general "voucher ưu đãi", no number). No voucher card, coupon or slip in the picture.
 4. **Shop name:** only the one the customer typed (`--shop`); empty → "shop em". Duration 12, TikTok.
 
 ## Step 2: Build the script
@@ -52,14 +52,14 @@ Fix every ERROR (edit `script.md` with `write_scratch`, rerun), read every WARN.
 3. **One specific promo** is named (the gift, or the voucher) and **two different claims** from the menus (claim 1 at beat 2, claim 2 at beat 3).
 4. **Commercial standard:** brand spoken early, product on screen ≥ 60%, a packshot ≥ 2s, the product in the end frame with space for the logo and CTA.
 5. **Nothing invented:** no price, voucher amount, condition, stock, sales number or shop name the customer did not give. Claims outside the menus → mark [CẦN DUYỆT] in the script header (never in the prompt).
-6. **Oneshot:** four beats in one camera move, no cut; each beat's line fits its beat (≤ 3.5 spoken syllables per second, 0.5s silent at the end). No digits in the VO: numbers as words.
+6. **Oneshot:** four beats in one camera move, no cut; each beat's line fits its beat (≤ 3.5 spoken syllables per second, 0.5s silent at the end). Digits are fine in the VO; a claim number stays the approved one.
 
 ## Step 4: The voice-over segments
 
 ```
 python3 scripts/vo_segments.py script.md
 ```
-It reads the VO column (after phonetic.py) and prints the JSON between `===== BEGIN SEGMENTS =====` and `===== END SEGMENTS =====`: one segment per spoken line (a claim split with "…" over two beats is one segment), `pauseAfterSec` = the silence that keeps the next line on its own beat, DHA / D3 / K2 spelled the way they are read. Exit 1 = fix the VO column (a digit left, a line over 500 characters, more than 20 lines) and run `phonetic.py` / `vo_segments.py` again. You may merge two short neighbouring lines or lower a pause, but never change a word of the spoken text.
+It reads the VO column (after phonetic.py) and prints the JSON between `===== BEGIN SEGMENTS =====` and `===== END SEGMENTS =====`: one segment per spoken line (a claim split with "…" over two beats is one segment), `pauseAfterSec` = the silence that keeps the next line on its own beat, DHA / D3 / K2 spelled the way they are read. Digits stay as written ("27/12", "20%": the voice reads them). The template may play the voice faster than natural (`voice.json` in the scratch folder, read by the script): the pauses already allow for it, and the lines keep the lengths above, so a faster voice leaves some silence. Exit 1 = fix the VO column (a line over 500 characters, more than 20 lines, a voice that would not fit the video) and run `phonetic.py` / `vo_segments.py` again. You may merge two short neighbouring lines or lower a pause, but never change a word of the spoken text.
 
 ## Step 5: Hand-off
 

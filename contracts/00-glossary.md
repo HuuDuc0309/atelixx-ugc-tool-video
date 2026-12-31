@@ -25,7 +25,7 @@ export const RunStatus        = ['queued', 'running', 'completed', 'failed'] as 
 export const GenerationStatus = ['queued', 'running', 'succeeded', 'failed'] as const;
 export const MessageRole      = ['user', 'assistant', 'system'] as const;
 export const LedgerType       = ['reserve', 'deduct', 'refund'] as const;
-export const VideoProviderId  = ['gemini', 'higgsfield', 'tein'] as const;
+export const VideoProviderId  = ['gemini', 'higgsfield', 'tein', 'rapidstory'] as const;
 export const AspectRatio      = ['9:16', '16:9'] as const;
 export const StatusStep       = ['agent', 'prompt', 'video'] as const;
 export const StatusState      = ['running', 'done', 'error'] as const;
@@ -44,7 +44,7 @@ export const GenerationWarningCode = ['VOICE_FAILED', 'COMPOSE_FAILED'] as const
 |---|---|---|
 | `MAX_PROMPT_CHARS` | 25000 | v7: **trần toàn cục** của master prompt; giới hạn thật theo model (`VideoModelInfo.prompt.maxChars`, `null` → `DEFAULT_MODEL_PROMPT_CHARS`). env `MAX_PROMPT_CHARS` (chưa dùng) |
 | `DEFAULT_MODEL_PROMPT_CHARS` | 20000 | v7: giới hạn prompt khi model không công bố |
-| `MAX_REF_IMAGES` | 10 | v7 (6 → 10): **trần toàn cục** số ảnh tham chiếu/video (ảnh khách + ảnh cố định); giới hạn thật theo model (`effectiveMaxRefImages`). env `MAX_REF_IMAGES` (chưa dùng) |
+| `REF_IMAGES_HARD_CEILING` | 50 | v16 (thay `MAX_REF_IMAGES` = 10): **trần an toàn** số ảnh tham chiếu/video (ảnh khách + ảnh cố định) cho nơi không biết model (schema, job, multipart); không được thấp hơn giới hạn lớn nhất trong catalog. Giới hạn thật = theo model (`effectiveMaxRefImages`) |
 | `FIXED_REFERENCE_ID_PREFIX` | `fixed:` | v7: id ảnh cố định trong `referenceImageIds` = `fixed:<key>` |
 | `SELECT_MIN_OPTIONS` / `SELECT_MAX_OPTIONS` | 2 / 12 | v7: số lựa chọn của ô `select` |
 | `MAX_IMAGE_BYTES` | 10 MB | mỗi ảnh upload |
@@ -62,7 +62,7 @@ export const GenerationWarningCode = ['VOICE_FAILED', 'COMPOSE_FAILED'] as const
 | `VOICE_ID_REGEX`, `VOICE_ID_PLACEHOLDER` | `^[A-Za-z0-9_-]{1,64}$`, `CHON_GIONG_O_ADMIN` | v10: `template.voice.voiceId` |
 | `ELEVENLABS_DEFAULT_MODEL_ID`, `DEFAULT_ELEVENLABS_USD_PER_1K_CHARS`, `DEFAULT_ELEVENLABS_MAX_RETRIES` | `eleven_multilingual_v2`, 0.22, 3 | v10: mặc định của env `ELEVENLABS_*` |
 | `QUEUE_VIDEO_COMPOSE`, `QUEUE_VIDEO_COMPOSE_RESULT` | `video.compose`, `video.compose.result` | v10: api ↔ video-service |
-| `VIDEO_COMPOSE_MIX_DEFAULTS`, `FIT_AUDIO_DEFAULTS` | 1 / 0.3 / 1 ; -35 dB, 0.15 s, 0.12 s, ×1.1 | v10: gain trộn + tham số `fitAudio` |
+| `VIDEO_COMPOSE_MIX_DEFAULTS`, `FIT_AUDIO_DEFAULTS` | 1 / 0.3 / 1 ; -35 dB, 0.15 s, 0.12 s, ×1.5 (v18) | v10: gain trộn + tham số `fitAudio` |
 | `VOICE_WAIT_AFTER_VIDEO_MS`, `COMPOSE_STALE_MS` | 120000, 600000 | v10: mặc định gợi ý cho join / watchdog compose |
 | `SESSION_COOKIE_NAME`, `OAUTH_COOKIE_NAME`, `OAUTH_COOKIE_TTL_SEC` | `ugc_sid` / `ugc_admin_sid`, `ugc_oauth`, 600 | v12: cookie đăng nhập (web / admin tách tên) và cookie trạng thái OAuth |
 | `DEFAULT_SESSION_TTL_DAYS`, `DEFAULT_NEW_USER_CREDIT` | 14, 5000 | v12: mặc định env `SESSION_TTL_DAYS`, `NEW_USER_CREDIT` |

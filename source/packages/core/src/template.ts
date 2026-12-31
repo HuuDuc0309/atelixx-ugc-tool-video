@@ -6,7 +6,7 @@ import {
   EXAMPLE_IMAGE_PREFIX,
   FIELD_KEY_REGEX,
   FIXED_REFERENCE_ID_PREFIX,
-  MAX_REF_IMAGES,
+  REF_IMAGES_HARD_CEILING,
   SELECT_MAX_OPTIONS,
   SELECT_MIN_OPTIONS,
   SLUG_REGEX,
@@ -73,8 +73,8 @@ const ImageSlotObjectSchema = z.object({
   label: z.string().min(1).max(80),
   /** e.g. "Chụp rõ mặt trước hộp sữa" */
   hint: z.string().max(200).optional(),
-  min: z.number().int().min(0).max(MAX_REF_IMAGES),
-  max: z.number().int().min(1).max(MAX_REF_IMAGES),
+  min: z.number().int().min(0).max(REF_IMAGES_HARD_CEILING),
+  max: z.number().int().min(1).max(REF_IMAGES_HARD_CEILING),
   /**
    * T-936: example picture shown to the customer next to this slot ("what to upload"). Display
    * only: it is never an input of the agent or the video model.
@@ -91,7 +91,7 @@ export type ImageSlot = z.infer<typeof ImageSlotSchema>;
 export const TemplateInputSchemaSchema = z.object({
   textFields: z.array(TextFieldSchema).max(10).default([]),
   /** T-917: may be empty (a template made only of `fixedReferences`). */
-  imageSlots: z.array(ImageSlotSchema).max(MAX_REF_IMAGES),
+  imageSlots: z.array(ImageSlotSchema).max(REF_IMAGES_HARD_CEILING),
 });
 export type TemplateInputSchema = z.infer<typeof TemplateInputSchemaSchema>;
 
@@ -161,6 +161,30 @@ export const TemplateAgentSchema = z.object({
 export type TemplateAgent = z.infer<typeof TemplateAgentSchema>;
 
 /**
+ * T-951: shot budget of a template's script (read by the script tools via `shot_config.json`).
+ * Absent on a template = the skill's own defaults.
+ */
+const shotCount = z.number().int().min(4).max(15);
+const claimShotCount = z.number().int().min(1).max(5);
+export const ShotConfigSchema = z
+  .object({
+    minShots: shotCount,
+    maxShots: shotCount,
+    minClaimShots: claimShotCount,
+    maxClaimShots: claimShotCount,
+  })
+  .refine((c) => c.minShots <= c.maxShots, { message: 'minShots must be <= maxShots', path: ['minShots'] })
+  .refine((c) => c.minClaimShots <= c.maxClaimShots, {
+    message: 'minClaimShots must be <= maxClaimShots',
+    path: ['minClaimShots'],
+  })
+  .refine((c) => c.maxClaimShots <= c.maxShots, {
+    message: 'maxClaimShots must be <= maxShots',
+    path: ['maxClaimShots'],
+  });
+export type ShotConfig = z.infer<typeof ShotConfigSchema>;
+
+/**
  * template.json object shape WITHOUT the cross-field refines. Use only when you need
  * `.extend()/.pick()/.partial()` (zod v4 forbids those on refined objects); validate with
  * `TemplateSchema`.
@@ -178,7 +202,7 @@ export const TemplateBaseSchema = z.object({
   order: z.number().int().default(0),
   inputSchema: TemplateInputSchemaSchema,
   /** T-917: images shipped with the template, offered to the agent as `fixed:<key>` (position in the prompt = the agent's order). */
-  fixedReferences: z.array(FixedReferenceSchema).max(MAX_REF_IMAGES).default([]),
+  fixedReferences: z.array(FixedReferenceSchema).max(REF_IMAGES_HARD_CEILING).default([]),
   video: TemplateVideoSchema,
   agent: TemplateAgentSchema.default({ model: null }),
   instructionsFile: z.string().default('instructions.md'),
@@ -192,14 +216,16 @@ export const TemplateBaseSchema = z.object({
    * part of `PublicTemplateDto`.
    */
   voice: VoiceConfigSchema.optional(),
+  /** T-951: script shot budget, admin-only (never part of `PublicTemplateDto`). */
+  shotConfig: ShotConfigSchema.optional(),
 });
 
 /**
  * template.json. Includes the I/O-free refines from contract 01:
  * - keys unique within the template (across textFields + imageSlots + fixedReferences)
  * - select fields have 2–12 unique options whose values fit maxLength
- * - sum(imageSlots[].max) + fixedReferences.length <= MAX_REF_IMAGES
- * Model-limit checks need the adapter list → use `validateTemplateAgainstModels`.
+ * - sum(imageSlots[].max) + fixedReferences.length <= REF_IMAGES_HARD_CEILING
+ * Model-limit checks (the real image limit) need the adapter list → use `validateTemplateAgainstModels`.
  * File-existence checks (instructionsFile, skills, rules) are done by api.
  */
 export const TemplateSchema = TemplateBaseSchema.superRefine((t, ctx) => {
@@ -239,10 +265,10 @@ export const TemplateSchema = TemplateBaseSchema.superRefine((t, ctx) => {
     }
   });
   const totalMax = t.inputSchema.imageSlots.reduce((sum, s) => sum + s.max, 0) + t.fixedReferences.length;
-  if (totalMax > MAX_REF_IMAGES) {
+  if (totalMax > REF_IMAGES_HARD_CEILING) {
     ctx.addIssue({
       code: 'custom',
-      message: `total reference images (imageSlots max + fixedReferences = ${totalMax}) exceeds MAX_REF_IMAGES (${MAX_REF_IMAGES})`,
+      message: `total reference images (imageSlots max + fixedReferences = ${totalMax}) exceeds REF_IMAGES_HARD_CEILING (${REF_IMAGES_HARD_CEILING})`,
       path: ['inputSchema', 'imageSlots'],
     });
   }
@@ -307,7 +333,7 @@ export const PublicTemplateDtoSchema = z.object({
   /** Length of the sample video (= `video.params.durationSec`); only set together with `previewUrl`. */
   previewDurationSec: z.number().int().positive().nullable().default(null),
   inputSchema: TemplateInputSchemaSchema.extend({
-    imageSlots: z.array(PublicImageSlotSchema).max(MAX_REF_IMAGES),
+    imageSlots: z.array(PublicImageSlotSchema).max(REF_IMAGES_HARD_CEILING),
   }),
 });
 export type PublicTemplateDto = z.infer<typeof PublicTemplateDtoSchema>;

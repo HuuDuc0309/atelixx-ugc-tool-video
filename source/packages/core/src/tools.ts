@@ -4,7 +4,7 @@
 import { z } from 'zod';
 import {
   MAX_PROMPT_CHARS,
-  MAX_REF_IMAGES,
+  REF_IMAGES_HARD_CEILING,
   SCRATCH_MAX_FILE_CHARS,
   SCRIPT_ARG_MAX_CHARS,
   SCRIPT_MAX_ARGS,
@@ -26,7 +26,7 @@ export const GenerateVideoToolInputShape = {
    * receives them (Image 1..N). ≥ 1 after merging: a template made only of fixed images passes
    * its `fixed:*` ids here.
    */
-  referenceImageIds: z.array(z.string()).min(1).max(MAX_REF_IMAGES),
+  referenceImageIds: z.array(z.string()).min(1).max(REF_IMAGES_HARD_CEILING), // the model's own limit is checked by api
   durationSec: z.number().int().optional(),
   aspectRatio: AspectRatioSchema.optional(),
 };

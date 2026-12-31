@@ -9,7 +9,7 @@ One continuous 15s or 20s clip of real moments between a mother and her kinderga
 | Cut length | ≤ 3s each, the last cut ≤ 4s |
 | Ratio | 9:16 |
 | Platform | tiktok (default) |
-| Voice | **Voice-over made outside the video** (`generate_voice`), mixed in afterwards. Nobody on screen talks; no lip-sync. The VO text is the customer's note (mode A) or the composer's text (speaker `VO:`, the mother's warm first person). |
+| Voice | **Voice-over made outside the video** (`generate_voice`), mixed in afterwards. Nobody on screen talks; no lip-sync. The VO text is written by the template's script skill (speaker `VO:`, the mother's warm first person). |
 | Sound | The video carries only playful, bouncy commercial instrumental music (nhí nhảnh, ≈ 110–116 BPM: ukulele, glockenspiel, xylophone), generated in the prompt; the voice-over is laid over it later and the music ducks under it. **No SFX**, no laughter or room sound. |
 | People | the mother · her child, clearly a nursery / kindergarten child (walks steadily, drinks by herself) |
 | Product | **lốc 4 only**, one pack, always whole. The drink shots show only the carton the child drinks from, **no lốc in frame** |
@@ -39,7 +39,7 @@ Nghị định 100/2014 bans ads for nutrition products for children under 24 mo
 
 ## VO (the words that become the voice-over)
 - Mother's first person, about habit, taste and closeness. Never a personal result ("con mình cao hẳn"). Claims as product facts from the menu.
-- First line names the brand as milk ("sữa gờ râu gôn"). ≥ 2 claims. Each line ≤ 3.5 syllables per second over its cuts, 0.5s silent at the end.
+- First line names the brand as milk ("sữa grow gold"). ≥ 2 claims. Each line ≤ 3.5 syllables per second over its cuts, 0.5s silent at the end.
 
 ## Variety axes
 hook scene · which moments · drink place · packshot surface · CTA pose · faces / faceless mix · claim wording · hook mechanism · music.

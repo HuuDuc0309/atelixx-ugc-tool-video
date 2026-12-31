@@ -1,8 +1,11 @@
 // ApiClient interface for the admin app — implemented by the HTTP client (lib/api.ts) and the mock (lib/mock).
 // Only the endpoints admin uses (contracts/05) plus `GET /api/credit` for the balance.
 import type {
+  AddCreditReq,
+  AddCreditRes,
   AdjustCreditReq,
   AdjustCreditRes,
+  ListCreditUsersRes,
   CreateDebugRunReq,
   CreateDebugRunRes,
   CreateDirRes,
@@ -95,6 +98,10 @@ export interface AdminApi {
   listGenerations(params?: ListGenerationsParams): Promise<ListGenerationsRes>;
   /** GET /api/admin/generations/:id */
   getGeneration(id: string): Promise<GenerationDetailDto>;
+  /** GET /api/admin/credit/users */
+  listCreditUsers(): Promise<ListCreditUsersRes>;
+  /** POST /api/admin/credit/add */
+  addCredit(req: AddCreditReq): Promise<AddCreditRes>;
   /** POST /api/admin/credit/adjust */
   adjustCredit(req: AdjustCreditReq): Promise<AdjustCreditRes>;
 

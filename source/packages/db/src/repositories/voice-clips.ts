@@ -42,6 +42,7 @@ export function createVoiceClipsRepo(c: DbCollections) {
         costUsd: input.costUsd,
         voiceId: input.voiceId,
         modelId: input.modelId,
+        ...(input.tempo !== undefined ? { tempo: input.tempo } : {}),
         segments: input.segments,
         status: input.status,
         error: input.error ?? null,

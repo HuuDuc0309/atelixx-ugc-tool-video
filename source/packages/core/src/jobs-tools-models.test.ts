@@ -203,13 +203,16 @@ describe('provider helpers', () => {
   });
   it('pricing', () => {
     expect(pricingKey('gemini', 'm')).toBe('gemini:m');
-    expect(VideoPricingSchema.safeParse({ 'gemini:m': { perSec: 100 } }).success).toBe(true);
+    expect(VideoPricingSchema.safeParse({ 'gemini:m': { perSec: 0.1 } }).success).toBe(true);
+    // T-955: prices are USD/s; a value on the old credit scale is refused.
+    expect(VideoPricingSchema.safeParse({ 'gemini:m': { perSec: 100 } }).success).toBe(false);
+    expect(VideoPricingSchema.safeParse({ 'gemini:m': { byResolution: { '480p': 1755 } } }).success).toBe(false);
     expect(VideoPricingSchema.safeParse({ 'gemini:m': { perSec: -1 } }).success).toBe(false);
   });
   it('pricing accepts byResolution, with or without perSec, and needs at least one', () => {
     const ok = (entry: unknown) => VideoPricingSchema.safeParse({ 'tein:m': entry }).success;
-    expect(ok({ byResolution: { '720p': 48, '1080p': 89 } })).toBe(true);
-    expect(ok({ perSec: 89, byResolution: { '720p': 48 } })).toBe(true);
+    expect(ok({ byResolution: { '720p': 0.048, '1080p': 0.089 } })).toBe(true);
+    expect(ok({ perSec: 0.089, byResolution: { '720p': 0.048 } })).toBe(true);
     expect(ok({})).toBe(false);
     expect(ok({ byResolution: { '720p': -1 } })).toBe(false);
   });

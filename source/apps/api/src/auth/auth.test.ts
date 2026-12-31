@@ -405,13 +405,15 @@ describe('admin sign-in (ADMIN_EMAILS allow-list)', () => {
   it('every /api/admin route is closed: 401 without a session, 401 with only a customer session, 403 once the address leaves the list', async () => {
     const h = await harness({ adminEmails: ['boss@example.com'] });
     h.db.accounts.push({ _id: 'default', name: 'Default', balance: 100, updatedAt: new Date() });
-    const urls = ['/api/admin/credit', '/api/admin/templates', '/api/admin/video-models', '/api/admin/files/tree'];
+    const urls = ['/api/admin/credit', '/api/admin/credit/users', '/api/admin/templates', '/api/admin/video-models', '/api/admin/files/tree'];
     for (const url of urls) {
       const res = await h.app.inject({ method: 'GET', url });
       expect(res.statusCode, url).toBe(401);
     }
     const post = await h.app.inject({ method: 'POST', url: '/api/admin/credit/adjust', payload: { accountId: 'default', amount: 5, note: 'x' } });
     expect(post.statusCode).toBe(401);
+    const add = await h.app.inject({ method: 'POST', url: '/api/admin/credit/add', payload: { userId: 'u1', amount: 5 } });
+    expect(add.statusCode).toBe(401);
 
     // A customer session (even of an admin's address) is not an admin session: different cookie name + `app`.
     const web = await signIn(h, { id: { email: 'boss@example.com', sub: 'boss-sub' } });

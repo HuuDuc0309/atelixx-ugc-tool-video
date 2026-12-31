@@ -4,7 +4,7 @@
   "description": "Một cú máy liền tại quầy: nhân viên giới thiệu sữa và voucher ưu đãi.",
   "cover": "cover.jpg",
   "preview": "preview.mp4",
-  "enabled": true,
+  "enabled": false,
   "order": 4,
   "inputSchema": {
     "textFields": [

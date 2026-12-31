@@ -36,7 +36,7 @@ MINIO_ACCESS_KEY=  MINIO_SECRET_KEY=  MINIO_BUCKET=media
 WORK_SPACE_DIR=/workspace
 SERVICE_TOKEN=
 DEFAULT_CREDIT_BALANCE=100000
-VIDEO_PRICING={"gemini:gemini-omni-1.1-flash":{"perSec":100},"higgsfield:alibaba/wan-3.0/reference-to-video":{"perSec":80},"higgsfield:alibaba/happy-wan/reference-to-video":{"perSec":200,"byResolution":{"480p":50,"720p":100,"1080p":200}},"tein:magi-2":{"perSec":89,"byResolution":{"720p":48,"1080p":89,"1080p-uhd":131}}}   # mỗi key: perSec và/hoặc byResolution (credit/giây)
+VIDEO_PRICING={"gemini:gemini-omni-1.1-flash":{"perSec":100},"higgsfield:alibaba/wan-3.0/reference-to-video":{"perSec":80},"higgsfield:alibaba/happy-wan/reference-to-video":{"perSec":200,"byResolution":{"480p":50,"720p":100,"1080p":200}},"tein:magi-2":{"perSec":89,"byResolution":{"720p":48,"1080p":89,"1080p-uhd":131}},"rapidstory:happywan/video":{"byResolution":{"480p":1755,"720p":3510,"1080p":7020}}}   # mỗi key: perSec và/hoặc byResolution (credit/giây)
 CREDIT_PER_USD=1000             # v3: credit trên 1 USD, dùng khi provider trả cost thật (actualCost = USD × CREDIT_PER_USD); mặc định 1000
 VIDEO_LIMITS=                     # v9 (T-921): JSON ghi đè giới hạn nhà cung cấp theo model, vd {"tein:magi-2":{"concurrency":25,"perMin":120}} — giống VIDEO_PRICING (key `provider:model`, ít nhất 1 trong 2 field, số nguyên ≥ 1). Là số CỦA NHÀ CUNG CẤP: app tự trừ 1 (`max(1, n-1)`). Ưu tiên env > catalog > mặc định
 RATE_VIDEO_CONCURRENCY=1          # v9: mặc định concurrency cho model CHƯA biết giới hạn (không còn là concurrency chung của 1 queue)
@@ -44,7 +44,7 @@ RATE_VIDEO_PER_MIN=10             # v9: (a) cổng submit toàn cục `POST /int
 RATE_VIDEO_GLOBAL_CONCURRENCY=    # v9: tuỳ chọn, trần TỔNG concurrency của mọi worker model (rỗng = không giới hạn); vượt → bớt dần model rộng nhất, mỗi model giữ ≥ 1
 RUN_STALE_MS=1200000
 MAX_PROMPT_CHARS=4000             # v7: KHÔNG còn là giới hạn thật (trần toàn cục 25000 nằm trong @ugc/core; theo model qua VideoModelInfo.prompt.maxChars) — chưa có code đọc biến này
-MAX_REF_IMAGES=6                # v7: tương tự (trần 10 trong @ugc/core; theo model qua effectiveMaxRefImages)
+MAX_REF_IMAGES=6                # KHÔNG code nào đọc, không giới hạn gì (v16: giới hạn ảnh theo model, effectiveMaxRefImages)
 GEMINI_API_KEY=                 # hoặc GOOGLE_APPLICATION_CREDENTIALS + VERTEX_PROJECT/VERTEX_LOCATION
 HIGGSFIELD_API_KEY=  HIGGSFIELD_SECRET=
 TEIN_API_KEY=                    # api only; MAGI-2 qua api.tein.ai

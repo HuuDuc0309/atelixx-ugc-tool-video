@@ -85,6 +85,8 @@ function harness(balance = 100) {
   const config = {
     SERVICE_TOKEN: 'test-token', WEB_ORIGIN: 'http://localhost:3000', AUTH_REQUIRED: false, RATE_VIDEO_PER_MIN: 100,
     VIDEO_PRICING: { 'gemini:gemini-omni-1.1-flash': { perSec: 1 } } as VideoPricing,
+    // Rate 1 keeps the credit amounts below equal to the USD prices; the real rate has its own test.
+    CREDIT_PER_USD: 1,
   };
   // T-917: template fixed reference images exist unless a test makes statFile fail.
   const statFile = vi.fn(async () => ({ path: 'x', size: 1, updatedAt: new Date() }));
@@ -229,6 +231,16 @@ describe('internal media jobs', () => {
     expect(res.json().estimatedCost).toBe(24); // 3 credit/s x 8s, not the perSec fallback
     expect(h.state.generations[0]).toMatchObject({ params: { durationSec: 8, aspectRatio: '9:16', resolution: '720p' } });
     expect(h.state.balance).toBe(76);
+  });
+
+  it('reserves the USD price converted with CREDIT_PER_USD', async () => {
+    const h = harness();
+    h.config.CREDIT_PER_USD = 26_000;
+    h.config.VIDEO_PRICING = { 'gemini:gemini-omni-1.1-flash': { perSec: 0.0001 } } as VideoPricing;
+    const res = await h.post();
+    expect(res.statusCode).toBe(202);
+    expect(res.json().estimatedCost).toBe(20.8); // 0.0001 USD/s x 8s x 26000
+    expect(h.state.balance).toBe(79.2);
   });
 
   it('falls back to perSec when the resolution has no byResolution price', async () => {
@@ -452,5 +464,33 @@ describe('internal media jobs', () => {
     expect(h.forModel).toHaveBeenCalledTimes(1);
     expect(h.forModel).toHaveBeenCalledWith('tein', 'magi-2');
     expect(h.add.mock.calls[0]?.[0]).toBe('media.video.tein.magi-2');
+  });
+});
+
+describe('internal media jobs: reference image limit per model (T-944)', () => {
+  function manyImages(provider: 'higgsfield' | 'tein', model: string, count: number) {
+    const h = harness();
+    h.template.video.provider = provider;
+    h.template.video.model = model;
+    h.template.inputSchema.imageSlots[0]!.max = 14;
+    h.config.VIDEO_PRICING[`${provider}:${model}`] = { perSec: 1 };
+    const [first] = h.project.referenceImages;
+    h.project.referenceImages = Array.from({ length: count }, (_, i) => ({ ...first!, id: `img-${i}` }));
+    const referenceImageIds = h.project.referenceImages.map((image) => image.id);
+    return { h, res: h.post({ ...h.body, params: { prompt: 'Product video', referenceImageIds } }) };
+  }
+
+  it('accepts 14 ids when the model allows 50', async () => {
+    const { h, res } = manyImages('higgsfield', 'alibaba/happy-wan/reference-to-video', 14);
+    expect((await res).statusCode).toBe(202);
+    expect(h.state.generations[0]!.referenceImageIds).toHaveLength(14);
+  });
+
+  it('rejects 14 ids for a model that takes 10, without reserving credit', async () => {
+    const { h, res } = manyImages('tein', 'magi-2', 14);
+    const response = await res;
+    expect(response.statusCode).toBe(400);
+    expect(JSON.stringify(response.json())).toContain('reference image count 14 out of range 0-10');
+    expect(h.state.ledger).toHaveLength(0);
   });
 });

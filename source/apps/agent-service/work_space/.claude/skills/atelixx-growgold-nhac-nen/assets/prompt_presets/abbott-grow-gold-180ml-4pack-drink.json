@@ -32,6 +32,7 @@
     "drink": "the carton is held upright in the child's hands, about as tall as the child's whole hand, the straw in the silver seal on top"
   },
   "product_C": {
+    "count_priority": "HIGHEST PRIORITY - CARTON COUNT AND FRAMING: the pack is always FOUR cartons and it is wide, inside a tall vertical frame. In every shot, from its first frame to its last, the whole pack from left end to right end takes at most 65% of the frame width, with empty space visible beyond its left end and its right end. The camera never moves in or zooms so close that any carton reaches or leaves the frame edge; a detail such as the shield is shown by a finger pointing at it inside that same framing, never by a closer crop. All FOUR front faces stay visible side by side, FOUR giraffes. Hands hold the pack by its ends, bottom or top and never cover a whole front.",
     "known_product_name": "Abbott Grow Gold Vanilla 180ml — 4-pack, new improved formula (calcium citrate, +20% absorption)",
     "category": "liquid ready-to-drink · Tetra Brik Aseptic carton",
     "design_generation_flag": "This is the NEWEST 180ml design: orange top, giraffe snout pointing to screen-right, 20% calcium shield. Never mix it with the old 180ml design (light-blue/gold background).",
@@ -50,7 +51,7 @@
         "Abbotte",
         "Abbot's"
       ],
-      "enforcement": "Render exactly as printed on reference image, character by character. Do not phonetically respell."
+      "enforcement": "Render exactly as printed on reference image, character by character. Do not respell by sound."
     },
     "front_panel_locked_elements": [
       "orange top band: white Abbott logo top-left; navy ribbon with a US flag and the line 'SẢN PHẨM CỦA ABBOTT HOA KỲ' top-right",
@@ -89,7 +90,7 @@
       "drink_shot_lock": "Drink shots are the only exception to the pack: the child drinks from a carton of the same milk, same design as each carton in the pack, its short straw pushed into the round silver seal on the orange top, the carton upright and uncrushed, front turned to the camera, about as tall as the child's whole hand. A drink shot never shows the pack, and a pack shot never shows a carton outside the pack: whenever the pack is in frame it is intact, four cartons in film."
     }
   },
-  "negative_prompt_addendum_product_C": "giraffe facing the wrong way (on the front panel its snout points to screen-right), lower part of the shield not blue, a US flag printed on the top surface, a misspelled 'Abbott', the old blue/gold 180ml packaging, a 4-pack size taken from a reference image instead of scale_lock, fewer than four cartons, cartons wider than in Image 4, a straw entering the side of the carton, a bent or crushed carton while drinking, milk spilling",
+  "negative_prompt_addendum_product_C": "a close-up cropping the pack, the pack touching the left or right frame edge, a missing carton, a carton cropped by the frame edge, a carton hidden behind a hand, giraffe facing the wrong way (on the front panel its snout points to screen-right), lower part of the shield not blue, a US flag printed on the top surface, a misspelled 'Abbott', the old blue/gold 180ml packaging, a 4-pack size taken from a reference image instead of scale_lock, fewer than four cartons, cartons wider than in Image 4, a straw entering the side of the carton, a bent or crushed carton while drinking, milk spilling",
   "negative_count_safe": "a pack with missing cartons, a pack with a gap in its row, a carton sliding out of the film, loose cartons lying next to the pack, a shorter or narrower pack, a pack that looks square or taller than it is wide, extra packs, a shipping case, stacked cartons, merged or fused cartons, cartons overlapping and hiding a front, a hidden giraffe, a pack that changes size or carton count between shots, a pack cropped by the frame edge, a close-up on part of the pack, the camera moving in on part of the pack",
   "negative_count_rule": "Never name a wrong count in the negative prompt (no '3-pack', 'two packs', 'a single carton', 'one or two cartons', 'six fingers'). Start the negative prompt with negative_count_safe."
 }

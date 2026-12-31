@@ -8,6 +8,9 @@
 // `GET /api/admin/voices/:id`; still editable), the model suggestions only list models that speak Vietnamese,
 // and "Nghe thử đúng cấu hình" plays a real clip made through the exact production path (model, language,
 // only the overridden settings) so the admin can check it matches before running a video.
+// T-939: "Tốc độ giọng" (`voice.tempo`, default 1.3) is how fast video-service plays the voice in the video; the
+// preview plays at the same speed (browser `playbackRate`, pitch kept). ElevenLabs' own `speed` is all but
+// ignored by v4 models, so its box only appears for a template that already sets it.
 import { useEffect, useRef, useState } from 'react';
 import { Play, Square } from 'lucide-react';
 import {
@@ -15,7 +18,10 @@ import {
   ELEVENLABS_VI_MODELS,
   VOICE_ID_PLACEHOLDER,
   VOICE_PREVIEW_MAX_CHARS,
+  VOICE_TEMPO_MAX,
+  VOICE_TEMPO_MIN,
   isVoicePlaceholder,
+  resolveVoiceTempo,
   type VoiceConfig,
   type VoiceDto,
   type VoiceModelInfo,
@@ -49,6 +55,13 @@ export function newVoiceConfig(): VoiceConfig {
 export function voiceLabelText(voice: VoiceDto): string {
   const tags = Object.values(voice.labels ?? {}).filter((value) => value.trim().length > 0);
   return tags.length > 0 ? `${voice.name} · ${tags.slice(0, 3).join(', ')}` : voice.name;
+}
+
+/** Play `audio` at the template's voice speed, keeping the pitch (what video-service does with `atempo`). */
+function applyTempo(audio: HTMLAudioElement, tempo: number): void {
+  audio.preservesPitch = true;
+  audio.defaultPlaybackRate = tempo;
+  audio.playbackRate = tempo;
 }
 
 /** A numeric text box that may be empty (= option omitted); keeps what is typed ("0." stays "0."). */
@@ -187,6 +200,7 @@ export function TemplateVoiceCard({ voice, onChange, issueFor }: TemplateVoiceCa
       setPreviewModel(modelId);
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
+      applyTempo(audio, resolveVoiceTempo(voice));
       audioRef.current = audio;
       const done = () => {
         setPlaying(false);
@@ -208,6 +222,10 @@ export function TemplateVoiceCard({ voice, onChange, issueFor }: TemplateVoiceCa
       setPreviewing(false);
     }
   }
+
+  // Keep the legacy ElevenLabs `speed` box once seen, so clearing it does not make it vanish mid-typing.
+  const sawSpeed = useRef(false);
+  if (voice?.speed !== undefined) sawSpeed.current = true;
 
   function patchNumber(key: 'stability' | 'similarityBoost' | 'style' | 'speed', value: number | undefined) {
     if (!voice) return;
@@ -333,6 +351,27 @@ export function TemplateVoiceCard({ voice, onChange, issueFor }: TemplateVoiceCa
             </div>
           )}
 
+          <AdminField
+            label="Tốc độ giọng"
+            htmlFor="voice-tempo"
+            hint={`1.0 = tự nhiên, tối đa ${VOICE_TEMPO_MAX}. Nghe thử để chọn.`}
+            error={issueFor('voice.tempo')}
+          >
+            <div className="flex w-full max-w-sm items-center gap-3">
+              <input
+                id="voice-tempo"
+                type="range"
+                min={VOICE_TEMPO_MIN}
+                max={VOICE_TEMPO_MAX}
+                step={0.05}
+                value={resolveVoiceTempo(voice)}
+                onChange={(event) => patch({ tempo: Number(event.target.value) })}
+                className="h-1 min-w-0 flex-1 cursor-pointer accent-primary"
+              />
+              <span className="shrink-0 text-small tabular-nums text-muted">{resolveVoiceTempo(voice).toFixed(2)}x</span>
+            </div>
+          </AdminField>
+
           {!placeholder && (
             <div className="space-y-2 rounded-field border border-border bg-surface-2 px-3 py-3">
               <AdminField
@@ -357,7 +396,7 @@ export function TemplateVoiceCard({ voice, onChange, issueFor }: TemplateVoiceCa
                   {previewing ? 'Đang tạo bản nghe thử…' : 'Nghe thử đúng cấu hình'}
                 </Button>
                 <span className="text-small text-muted/80">
-                  Tạo clip thật bằng đúng giọng, model và thông số đang chọn (mất một ít phí ElevenLabs).
+                  Tạo clip thật bằng đúng giọng, model, thông số và tốc độ đang chọn (mất một ít phí ElevenLabs).
                 </span>
               </div>
               {previewModel && !previewError && (
@@ -429,14 +468,21 @@ export function TemplateVoiceCard({ voice, onChange, issueFor }: TemplateVoiceCa
                   placeholder="Mặc định"
                 />
               </AdminField>
-              <AdminField label="Tốc độ (0.7–1.2)" htmlFor="voice-speed" error={issueFor('voice.speed')}>
-                <OptionalNumber
-                  id="voice-speed"
-                  value={voice.speed}
-                  onChange={(v) => patchNumber('speed', v)}
-                  placeholder="Mặc định (1)"
-                />
-              </AdminField>
+              {sawSpeed.current && (
+                <AdminField
+                  label="Tốc độ ElevenLabs (0.7–1.2)"
+                  htmlFor="voice-speed"
+                  hint="Model v4 gần như bỏ qua ô này. Muốn đọc nhanh hơn, dùng “Tốc độ giọng” ở trên."
+                  error={issueFor('voice.speed')}
+                >
+                  <OptionalNumber
+                    id="voice-speed"
+                    value={voice.speed}
+                    onChange={(v) => patchNumber('speed', v)}
+                    placeholder="Mặc định (1)"
+                  />
+                </AdminField>
+              )}
             </div>
           </details>
         </div>

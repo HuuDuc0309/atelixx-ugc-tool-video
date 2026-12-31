@@ -48,4 +48,4 @@ hook scene · which moments · drink place · packshot surface · CTA pose · fa
 - The lốc and a drinking carton in one frame → the model merges them into a pack of three or five.
 - A toddler who looks under two, or a VO that says an age.
 - Mouths moving with the VO, or a selfie to the lens.
-- "hai", "đôi", "cả hai", "nửa" anywhere → the model draws two.
+- "hai", "đôi", "cả hai", "nửa" in the picture ("Hành động") or the prompt → the model draws two.

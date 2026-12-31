@@ -56,10 +56,10 @@ function internalPrice(model: AdminVideoModelDto): string {
   const { perSec, byResolution } = model.pricing.internal;
   const parts: string[] = [];
   if (byResolution) {
-    parts.push(...Object.entries(byResolution).map(([resolution, rate]) => `${resolution} ${rate}`));
+    parts.push(...Object.entries(byResolution).map(([resolution, rate]) => `${resolution} $${rate}`));
   }
-  if (perSec !== null) parts.push(byResolution ? `mặc định ${perSec}` : String(perSec));
-  return parts.length > 0 ? `${parts.join(' · ')} credit/giây` : '? credit/giây';
+  if (perSec !== null) parts.push(byResolution ? `mặc định $${perSec}` : `$${perSec}`);
+  return parts.length > 0 ? `${parts.join(' · ')} /giây` : '? $/giây';
 }
 
 function promptLimit(model: AdminVideoModelDto): string {

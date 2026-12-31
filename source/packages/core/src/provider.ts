@@ -5,7 +5,13 @@
 // extends `Uint8Array`, so adapters can pass/return Buffers; @ugc/providers may specialise
 // the generics with `Buffer` (e.g. `GenerateVideoOutput<Buffer>`).
 import { z } from 'zod';
-import { DEFAULT_MODEL_PROMPT_CHARS, MAX_PROMPT_CHARS, MAX_REF_IMAGES } from './constants.js';
+import {
+  DEFAULT_CREDIT_PER_USD,
+  DEFAULT_MODEL_PROMPT_CHARS,
+  MAX_PROMPT_CHARS,
+  MAX_VIDEO_USD_PER_SEC,
+  REF_IMAGES_HARD_CEILING,
+} from './constants.js';
 import {
   AspectRatioSchema,
   VideoProviderIdSchema,
@@ -73,7 +79,7 @@ export const ProviderPriceRateSchema = z.object({
 });
 export type ProviderPriceRate = z.infer<typeof ProviderPriceRateSchema>;
 
-/** Public provider price is separate from the app's internal VIDEO_PRICING credit formula. */
+/** Public provider price is separate from the app's own VIDEO_PRICING price (USD per second). */
 export const VideoPricingMetadataSchema = z.object({
   provider: z.object({
     formula: z.string().nullable(),
@@ -81,11 +87,11 @@ export const VideoPricingMetadataSchema = z.object({
     notes: z.array(z.string()),
   }),
   internal: z.object({
-    unit: z.literal('credit'),
+    unit: z.literal('USD'),
     formula: z.literal('perSec(resolution) * durationSec'),
-    /** Default rate (credit/s) used when the resolution has no `byResolution` entry. */
+    /** Default rate (USD/s) used when the resolution has no `byResolution` entry. */
     perSec: z.number().nonnegative().nullable(),
-    /** Per-resolution rates (credit/s) from VIDEO_PRICING, or null when none are configured. */
+    /** Per-resolution rates (USD/s) from VIDEO_PRICING, or null when none are configured. */
     byResolution: z.record(z.string(), z.number().nonnegative()).nullable(),
     env: z.literal('VIDEO_PRICING'),
   }),
@@ -196,7 +202,7 @@ export function defineVideoModelInfo(
     pricing: {
       provider: { formula: null, rates: null, notes: ['not documented'] },
       internal: {
-        unit: 'credit',
+        unit: 'USD',
         formula: 'perSec(resolution) * durationSec',
         perSec: null,
         byResolution: null,
@@ -255,14 +261,24 @@ export interface VideoProvider<TData extends Uint8Array = Uint8Array> {
 export const ProviderErrorCode = ['PROVIDER_ERROR', 'TIMEOUT', 'INVALID_PARAMS'] as const;
 export type ProviderErrorCode = (typeof ProviderErrorCode)[number];
 
+// Fails fast on a stale env written in credit, which would charge CREDIT_PER_USD times too much.
+const VideoUsdPerSecSchema = z
+  .number()
+  .nonnegative()
+  .max(
+    MAX_VIDEO_USD_PER_SEC,
+    `is USD per second; above ${MAX_VIDEO_USD_PER_SEC} looks like the old credit scale (convert: old / 1000, or VND / ${DEFAULT_CREDIT_PER_USD} for RapidStory)`,
+  );
+
 /**
  * Pricing entry in env VIDEO_PRICING, keyed by `<provider>:<model>`. `byResolution[resolution]`
- * wins, otherwise `perSec`; at least one of the two must be present (credit per output second).
+ * wins, otherwise `perSec`; at least one of the two must be present (USD per output second).
+ * The api converts to credit (x CREDIT_PER_USD) when it estimates, reserves and deducts.
  */
 export const VideoPricingEntrySchema = z
   .object({
-    perSec: z.number().nonnegative().optional(),
-    byResolution: z.record(z.string().min(1), z.number().nonnegative()).optional(),
+    perSec: VideoUsdPerSecSchema.optional(),
+    byResolution: z.record(z.string().min(1), VideoUsdPerSecSchema).optional(),
   })
   .refine((entry) => entry.perSec !== undefined || entry.byResolution !== undefined, {
     message: 'needs perSec and/or byResolution',
@@ -307,14 +323,14 @@ export function effectivePromptMaxChars(model: Pick<VideoModelInfo, 'prompt'>): 
 
 /**
  * Most reference images (customer + template fixed) one video of this model may carry:
- * the app limit `maxRefImages`, the documented `inputs.images.maxCount` when stricter, and the
- * global {@link MAX_REF_IMAGES}.
+ * the model's catalog limit `maxRefImages` (or the documented `inputs.images.maxCount` when
+ * stricter), bounded by the {@link REF_IMAGES_HARD_CEILING} the schemas accept.
  */
 export function effectiveMaxRefImages(
   model: Pick<VideoModelInfo, 'maxRefImages' | 'inputs'>,
 ): number {
   const documented = model.inputs.images.maxCount;
-  return Math.min(MAX_REF_IMAGES, model.maxRefImages, documented ?? Number.POSITIVE_INFINITY);
+  return Math.min(REF_IMAGES_HARD_CEILING, model.maxRefImages, documented ?? Number.POSITIVE_INFINITY);
 }
 
 /**

@@ -28,6 +28,7 @@ import {
   effectivePromptMaxChars,
   fixedReferenceId,
   fixedReferenceMime,
+  resolveVoiceTempo,
   statusPayload,
   type ErrorInfo,
   type FinishRunReq,
@@ -304,6 +305,9 @@ export function createRunsService(deps: RunsServiceDeps): RunsService {
           }
         : null,
       recentScripts,
+      // T-939: resolved here so agent-service never has to know the default.
+      ...(template.voice ? { voiceTempo: resolveVoiceTempo(template.voice) } : {}),
+      ...(template.shotConfig ? { shotConfig: template.shotConfig } : {}),
       agentModel,
       agentConfig,
     });

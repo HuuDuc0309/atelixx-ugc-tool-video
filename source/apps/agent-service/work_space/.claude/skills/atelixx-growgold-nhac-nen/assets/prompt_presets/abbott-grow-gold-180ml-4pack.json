@@ -30,6 +30,7 @@
     "wide": "the pack is small at the mother's side in the bag, or in a hand, never enlarged"
   },
   "product_C": {
+    "count_priority": "HIGHEST PRIORITY - CARTON COUNT AND FRAMING: the pack is always FOUR cartons and it is wide, inside a tall vertical frame. In every shot, from its first frame to its last, the whole pack from left end to right end takes at most 65% of the frame width, with empty space visible beyond its left end and its right end. The camera never moves in or zooms so close that any carton reaches or leaves the frame edge; a detail such as the shield is shown by a finger pointing at it inside that same framing, never by a closer crop. All FOUR front faces stay visible side by side, FOUR giraffes. Hands hold the pack by its ends, bottom or top and never cover a whole front.",
     "known_product_name": "Abbott Grow Gold Vanilla 180ml — 4-pack, new improved formula (calcium citrate, +20% absorption)",
     "category": "liquid ready-to-drink · Tetra Brik Aseptic carton",
     "design_generation_flag": "This is the NEWEST 180ml design: orange top, giraffe snout pointing to screen-right, 20% calcium shield. Never mix it with the old 180ml design (light-blue/gold background).",
@@ -48,7 +49,7 @@
         "Abbotte",
         "Abbot's"
       ],
-      "enforcement": "Render exactly as printed on reference image, character by character. Do not phonetically respell."
+      "enforcement": "Render exactly as printed on reference image, character by character. Do not respell by sound."
     },
     "front_panel_locked_elements": [
       "orange top band: white Abbott logo top-left; navy ribbon with a US flag and the line 'SẢN PHẨM CỦA ABBOTT HOA KỲ' top-right",
@@ -86,7 +87,7 @@
       "model_line": "The 4-pack is one rigid block of four slim cartons standing side by side, four separate fronts in a row. It is about as long as an adult hand, and each carton is about as tall as a palm. The carton count never changes, and no carton widens to fill the space."
     }
   },
-  "negative_prompt_addendum_product_C": "giraffe facing the wrong way (on the front panel its snout points to screen-right), lower part of the shield not blue, a US flag printed on the top surface, a misspelled 'Abbott', the old blue/gold 180ml packaging, a 4-pack size taken from a reference image instead of scale_lock, fewer than four cartons, cartons wider than in Image 4",
+  "negative_prompt_addendum_product_C": "a close-up cropping the pack, the pack touching the left or right frame edge, a missing carton, a carton cropped by the frame edge, a carton hidden behind a hand, giraffe facing the wrong way (on the front panel its snout points to screen-right), lower part of the shield not blue, a US flag printed on the top surface, a misspelled 'Abbott', the old blue/gold 180ml packaging, a 4-pack size taken from a reference image instead of scale_lock, fewer than four cartons, cartons wider than in Image 4",
   "negative_count_safe": "loose cartons, cartons separated from the pack, a pack with missing cartons, a shorter or narrower pack, a pack that looks square or taller than it is wide, extra packs, a shipping case, stacked cartons, merged or fused cartons, cartons overlapping and hiding a front, a hidden giraffe, a pack that changes size or carton count between shots, a pack cropped by the frame edge, a close-up on part of the pack, the camera moving in on part of the pack",
   "negative_count_rule": "Never name a wrong count in the negative prompt (no '3-pack', 'two packs', 'a single carton', 'one or two cartons', 'six fingers'). Start the negative prompt with negative_count_safe."
 }

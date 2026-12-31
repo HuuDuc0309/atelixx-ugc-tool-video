@@ -106,6 +106,23 @@ function fixture(mode: FakeMode = 'success', failTimes?: number) {
 }
 
 describe('runMediaVideoJob (offline)', () => {
+  it('loads more than 10 references when the model allows it (T-944)', async () => {
+    const f = fixture();
+    const [first] = f.project.referenceImages;
+    f.project.referenceImages = Array.from({ length: 14 }, (_, i) => ({ ...first!, id: `img-${i}` }));
+    Object.assign(f.generation, {
+      provider: 'higgsfield',
+      model: 'alibaba/happy-wan/reference-to-video',
+      referenceImageIds: f.project.referenceImages.map((image) => image.id),
+    });
+    const provider = new FakeVideoProvider({ id: 'higgsfield', env: {}, delayMs: 0 });
+    const generate = vi.spyOn(provider, 'generate');
+    f.deps.getVideoProvider = vi.fn(() => provider);
+    await runMediaVideoJob(f.job, f.deps);
+    expect(generate.mock.calls[0]?.[0].referenceImages).toHaveLength(14);
+    expect(f.generation.status).toBe('succeeded');
+  });
+
   it('claims, loads references in prompt order, generates once, probes, stores, settles and emits', async () => {
     const f = fixture();
     await runMediaVideoJob(f.job, f.deps);
@@ -348,12 +365,18 @@ describe('runMediaVideoJob (offline)', () => {
     const reported = (providerCost: unknown) => async () =>
       ({ data: Buffer.from('mp4'), mime: 'video/mp4', durationSec: 2, providerJobId: 'job-9', providerCost }) as never;
 
-    it('uses providerCost x CREDIT_PER_USD (default 1000) instead of the formula and stores it', async () => {
+    it('uses providerCost x CREDIT_PER_USD instead of the formula and stores it', async () => {
       const f = fixture(); f.generate.mockImplementationOnce(reported({ amount: 0.3, currency: 'USD' }));
-      await runMediaVideoJob(f.job, f.deps);
+      await runMediaVideoJob(f.job, { ...f.deps, creditPerUsd: 1000 });
       expect(f.generation).toMatchObject({ status: 'succeeded', actualCost: 300, providerCost: { amount: 0.3, currency: 'USD' } });
       expect(f.deps.credit.finalize).toHaveBeenCalledWith(800, 300, expect.objectContaining({ generationId: f.generation._id }));
       expect(f.ledger).toEqual([{ type: 'reserve', amount: -800 }, { type: 'deduct', amount: 0 }, { type: 'refund', amount: 500 }]);
+    });
+
+    it('converts a USD provider cost to VND credit by default (1 credit = 1 VND)', async () => {
+      const f = fixture(); f.generate.mockImplementationOnce(reported({ amount: 26_325 / 26_000, currency: 'USD' }));
+      await runMediaVideoJob(f.job, f.deps);
+      expect(f.generation.actualCost).toBe(26_325);
     });
 
     it('honours a custom creditPerUsd and removes float noise', async () => {
@@ -384,7 +407,7 @@ describe('runMediaVideoJob (offline)', () => {
 
     it('cost above the reservation still delivers the video, calls the provider once and settles once', async () => {
       const f = fixture(); f.generate.mockImplementationOnce(reported({ amount: 1.2, currency: 'USD' }));
-      await runMediaVideoJob(f.job, f.deps);
+      await runMediaVideoJob(f.job, { ...f.deps, creditPerUsd: 1000 });
       expect(f.provider.calls).toBe(0); // generate was stubbed; the spy saw exactly one call
       expect(f.generate).toHaveBeenCalledTimes(1);
       expect(f.generation).toMatchObject({ status: 'succeeded', actualCost: 1200, providerCost: { amount: 1.2, currency: 'USD' } });
@@ -510,7 +533,7 @@ describe('runMediaVideoJob (offline)', () => {
     });
     vi.mocked(f.deps.storage.getObject).mockImplementation(async () => Readable.from([png]));
     f.deps.getVideoProvider = vi.fn(() => tein);
-    await runMediaVideoJob(f.job, f.deps);
+    await runMediaVideoJob(f.job, { ...f.deps, creditPerUsd: 1000 });
     expect(calls.filter((call) => call.startsWith('POST'))).toHaveLength(1);
     expect(f.generation).toMatchObject({
       status: 'succeeded', providerJobId: 'gen-w1', providerCost: { amount: 0.384, currency: 'USD' },

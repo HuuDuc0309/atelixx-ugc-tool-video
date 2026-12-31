@@ -30,6 +30,7 @@ import {
   countVoiceCharacters,
   isVoicePlaceholder,
   pickVoiceModel,
+  resolveVoiceTempo,
   staticVoiceCostMultiplier,
   voiceCostUsd,
   type ErrorCode,
@@ -224,6 +225,8 @@ export function createVoiceService(deps: VoiceServiceDeps): VoiceService {
       mime: VOICE_MIME,
       voiceId: voice.voiceId,
       modelId: voice.modelId ?? deps.defaultModelId,
+      // T-939: the speed the script was written for travels with the clip to the compose job.
+      tempo: resolveVoiceTempo(voice),
       segments,
       characters,
       stub,

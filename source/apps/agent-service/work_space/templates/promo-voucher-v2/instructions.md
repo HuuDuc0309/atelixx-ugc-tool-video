@@ -10,7 +10,7 @@ Template này dùng 2 skill: **`atelixx-growgold-promo-v2`** (nhánh **voucher**
 1. Nạp skill `atelixx-growgold-promo-v2`, `Read` `references/format.md` (phần B · Voucher).
 2. Ngày = dòng `Hôm nay` (truyền `--date`). Ghi chú của khách là lời thoại / caption / khẩu hiệu → **chế độ A** (lời của khách là VO); không có hoặc chỉ là mong muốn chung → **chế độ B** (compose).
 3. Dữ liệu khách (chỉ dùng đúng những gì khách gõ, không bịa mức giảm, điều kiện, hạn):
-   - `Mức giảm của voucher`: có → `--deal "<mức giảm viết bằng chữ>"` (vd `giảm năm mươi nghìn`); để trống → `--deal "ưu đãi"` (nói chung "voucher ưu đãi", không nêu số).
+   - `Mức giảm của voucher`: có → `--deal "<mức giảm đúng chữ khách gõ>"` (vd `giảm 50.000đ`, `giảm 20%`); để trống → `--deal "ưu đãi"` (nói chung "voucher ưu đãi", không nêu số).
    - `Tên cửa hàng`: có → `--shop "<tên>"`; để trống → giọng shop xưng "shop em".
 4. Chạy theo SKILL.md bằng `run_script` / `write_scratch`: `compose.py --duration 12 --format 4pack --date <hôm nay> --deal ...` (không truyền `--gift`) → ghi `script.md` → `phonetic.py --file script.md` → `check_script.py script.md --type promo --format 4pack --duration 12 --date <hôm nay> --deal "<cùng giá trị>"`. Sửa mọi ERROR (tối đa 3 vòng); WARN về câu claim đã có trong menu có thể giữ.
 5. Không có "dựng / super / phụ đề" trong video: chữ và mức voucher là việc của khâu dựng, **không** viết vào prompt; trong hình không có thẻ voucher nào.
@@ -18,7 +18,7 @@ Template này dùng 2 skill: **`atelixx-growgold-promo-v2`** (nhánh **voucher**
 ## Bước 2 — Lời VO thành `segments`
 
 1. Chạy `vo_segments.py script.md` (skill kịch bản). Script đọc cột VO (đã qua `phonetic.py`: thương hiệu viết theo cách đọc) và in JSON giữa `BEGIN SEGMENTS` / `END SEGMENTS`: mỗi câu một segment, `pauseAfterSec` theo nhịp các beat của kịch bản, DHA / D3 / K2 viết theo cách đọc.
-2. Số phải viết bằng chữ (script báo lỗi nếu còn chữ số). Lỗi (còn số, câu quá 500 ký tự, quá 20 câu) → sửa cột VO của `script.md`, chạy lại `phonetic.py` rồi `vo_segments.py`. Không đổi chữ nào của lời đã duyệt, chỉ được gộp hai câu ngắn liền nhau hoặc giảm khoảng nghỉ.
+2. Chữ số giữ nguyên (giọng đọc đúng "27/12", "20%"). Lỗi (giọng dài hơn video, câu quá 500 ký tự, quá 20 câu) → sửa cột VO của `script.md`, chạy lại `phonetic.py` rồi `vo_segments.py`. Không đổi chữ nào của lời đã duyệt, chỉ được gộp hai câu ngắn liền nhau hoặc giảm khoảng nghỉ.
 3. Giọng do template cấu hình, bạn không chọn.
 
 ## Bước 3 — Prompt video không thoại (bằng skill nhạc nền)

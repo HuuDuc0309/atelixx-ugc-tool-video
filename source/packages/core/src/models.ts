@@ -230,6 +230,8 @@ export const VoiceClipSchema = z.object({
   costUsd: z.number().nonnegative(),
   voiceId: z.string(),
   modelId: z.string(),
+  /** T-939: the template's voice tempo when the clip was accepted; the join sends it to video-service. */
+  tempo: z.number().positive().optional(),
   /** The agent's lines as sent (for debug display). */
   segments: z.array(VoiceSegmentSchema),
   status: VoiceClipStatusSchema,

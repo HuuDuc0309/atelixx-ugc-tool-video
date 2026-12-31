@@ -19,7 +19,7 @@ Template này dùng 2 skill: **`atelixx-growgold-promo-v2`** (nhánh **quà tặ
 ## Bước 2 — Lời VO thành `segments`
 
 1. Chạy `vo_segments.py script.md` (skill kịch bản). Script đọc cột VO (đã qua `phonetic.py`: thương hiệu viết theo cách đọc) và in JSON giữa `BEGIN SEGMENTS` / `END SEGMENTS`: mỗi câu một segment, `pauseAfterSec` theo nhịp các beat của kịch bản, DHA / D3 / K2 viết theo cách đọc.
-2. Số phải viết bằng chữ (script báo lỗi nếu còn chữ số). Lỗi (còn số, câu quá 500 ký tự, quá 20 câu) → sửa cột VO của `script.md`, chạy lại `phonetic.py` rồi `vo_segments.py`. Không đổi chữ nào của lời đã duyệt, chỉ được gộp hai câu ngắn liền nhau hoặc giảm khoảng nghỉ.
+2. Chữ số giữ nguyên (giọng đọc đúng "27/12", "20%"). Lỗi (giọng dài hơn video, câu quá 500 ký tự, quá 20 câu) → sửa cột VO của `script.md`, chạy lại `phonetic.py` rồi `vo_segments.py`. Không đổi chữ nào của lời đã duyệt, chỉ được gộp hai câu ngắn liền nhau hoặc giảm khoảng nghỉ.
 3. Giọng do template cấu hình, bạn không chọn.
 
 ## Bước 3 — Prompt video không thoại (bằng skill nhạc nền)

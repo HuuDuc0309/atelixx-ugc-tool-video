@@ -1,7 +1,7 @@
 # script_<dạng>_<concept>_v<N>.md
 
 - Dạng: <Lead Video · UGC · Retailer · TVC · Promo · Animation · Trend>
-- Mode: <A: note khách là VO · B: tự dựng từ tham chiếu>
+- Lời: <theo references/vo.md>
 - Tham chiếu: <có lốc → lốc 4 / không> · <tên cửa hàng đọc được / không thấy → xưng "shop em">
 - Sản phẩm: Abbott Grow Gold Hương Vani 180ml · <lốc 4 / hộp / thùng>
 - Nền tảng: <tiktok / registry> · Tỉ lệ: <9:16 / 16:9 / 4:5> · Thời lượng: <15>s
@@ -22,6 +22,6 @@
 
 **Handoff cho bước prompt:**
 - Định dạng: lốc 4, đúng 4 hộp, mặt trước, có mốc tay mọi shot sản phẩm
-- Thoại: viết thương hiệu đúng dạng nói "sữa grow gold" / "Abbott grow gold" (chữ thường, không phiên âm) trong ngoặc kép
+- Thoại: viết thương hiệu đúng dạng nói "sữa grow gold" / "Abbott grow gold" (chữ thường) trong ngoặc kép
 - Tham chiếu dùng: <Image 1 … theo README tham chiếu của dạng>
 - Không chữ do model vẽ; super thêm ở bước dựng

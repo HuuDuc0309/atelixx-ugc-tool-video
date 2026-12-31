@@ -13,6 +13,7 @@ import { Chip } from '@/components/ui/chip';
 import { StatusView } from '@/components/ui/status-view';
 import { useToast } from '@/components/ui/toast';
 import { formatAdminTime } from '../template-list';
+import { fmtUsdAmount } from '../debug/run-outputs';
 import {
   formatCost,
   formatElapsed,
@@ -117,9 +118,9 @@ export function GenerationDetail({ id, compact = false }: GenerationDetailProps)
         <div>
           <dt className="text-muted">Chi phí</dt>
           <dd className="text-text">
-            {formatCost(detail.actualCost, detail.estimatedCost)} credit
+            {formatCost(detail.actualCostUsd, detail.estimatedCostUsd)}
             {detail.providerCost && (
-              <span className="text-muted"> · NCC ${detail.providerCost.amount}</span>
+              <span className="text-muted"> · NCC {fmtUsdAmount(detail.providerCost.amount)}</span>
             )}
           </dd>
         </div>

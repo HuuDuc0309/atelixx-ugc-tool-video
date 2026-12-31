@@ -51,6 +51,7 @@ describe('registry', () => {
       'higgsfield:alibaba/wan-3.0/reference-to-video',
       'higgsfield:alibaba/happy-wan/reference-to-video',
       'tein:magi-2',
+      'rapidstory:happywan/video',
     ]);
     expect(models.every((m) => m.configured === false)).toBe(true);
     expect(ListVideoModelsResSchema.safeParse({ models }).success).toBe(true);
@@ -123,6 +124,7 @@ describe('registry', () => {
       ['g-real', true],
       ['h-real', false],
       ['magi-2', false],
+      ['happywan/video', false],
     ]);
     expect(findVideoModel('gemini', 'g-real')?.configured).toBe(true);
     expect(findVideoModel('gemini', 'nope')).toBeUndefined();
@@ -143,6 +145,7 @@ describe('registry', () => {
       ['alibaba/wan-3.0/reference-to-video', true],
       ['alibaba/happy-wan/reference-to-video', true],
       ['magi-2', true],
+      ['happywan/video', true],
     ]);
     const out = await g.generate({
       model: 'g-real',

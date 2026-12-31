@@ -51,14 +51,14 @@ Fix every ERROR (edit `script.md` with `write_scratch`, rerun), read every WARN.
 3. **Two different claims** from the menus, in two lines and two cuts, worded differently from the last script. The child reads as a kindergarten child and the VO never states an age (Nghị định 100/2014).
 4. **Commercial standard:** brand spoken early, product on screen ≥ 40%, a packshot ≥ 2s, the product in the end frame with space for the logo and CTA.
 5. **Nothing invented:** no price, gift, sales number, offer, trend or shop name the customer did not give. Claims outside the menus → mark [CẦN DUYỆT] in the script header (never in the prompt).
-6. **VO fits every cut** (`scripts/pace.py` counts DHA = 3, Canxi = 2). No digits in the VO: numbers as words.
+6. **VO fits every cut** (`scripts/pace.py` counts DHA = 3, Canxi = 2). Digits are fine in the VO; a claim number stays the approved one.
 
 ## Step 4: The voice-over segments
 
 ```
 python3 scripts/vo_segments.py script.md
 ```
-It reads the VO column (after phonetic.py) and prints the JSON between `===== BEGIN SEGMENTS =====` and `===== END SEGMENTS =====`: one segment per spoken line (a line that runs over a `↳` row, or a claim split with "…", is one segment), `pauseAfterSec` = the silence that keeps the next line on its own cut, DHA / D3 / K2 spelled the way they are read. Exit 1 = fix the VO column (a digit left, a line over 500 characters, more than 20 lines) and run `phonetic.py` / `vo_segments.py` again. You may merge two short neighbouring lines or lower a pause, but never change a word of the spoken text.
+It reads the VO column (after phonetic.py) and prints the JSON between `===== BEGIN SEGMENTS =====` and `===== END SEGMENTS =====`: one segment per spoken line (a line that runs over a `↳` row, or a claim split with "…", is one segment), `pauseAfterSec` = the silence that keeps the next line on its own cut, DHA / D3 / K2 spelled the way they are read. Digits stay as written ("27/12", "20%": the voice reads them). The template may play the voice faster than natural (`voice.json` in the scratch folder, read by the script): the pauses already allow for it, and the lines keep the lengths above, so a faster voice leaves some silence. Exit 1 = fix the VO column (a line over 500 characters, more than 20 lines, a voice that would not fit the video) and run `phonetic.py` / `vo_segments.py` again. You may merge two short neighbouring lines or lower a pause, but never change a word of the spoken text.
 
 ## Step 5: Hand-off
 

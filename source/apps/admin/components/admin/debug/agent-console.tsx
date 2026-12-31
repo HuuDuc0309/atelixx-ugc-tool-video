@@ -23,6 +23,7 @@ import type { DebugEventDto, DebugRunStatusDto } from '@ugc/core';
 import { mediaUrl } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { Chip } from '@/components/ui/chip';
+import { formatCost } from '../generations/format';
 import { CopyButton } from './copy-button';
 import {
   applyFilters,
@@ -251,7 +252,13 @@ function ToolBlock({
   );
 }
 
-function StepBlock({ block }: { block: Extract<ConsoleBlock, { type: 'step' }> }) {
+function StepBlock({
+  block,
+  generation,
+}: {
+  block: Extract<ConsoleBlock, { type: 'step' }>;
+  generation: DebugRunStatusDto['generation'];
+}) {
   const data = (block.data !== null && typeof block.data === 'object' ? block.data : {}) as Record<string, unknown>;
   let label: ReactNode;
   switch (block.name) {
@@ -293,7 +300,9 @@ function StepBlock({ block }: { block: Extract<ConsoleBlock, { type: 'step' }> }
           Tạo job video
           <span className="text-muted">
             {' '}
-            · {String(data.jobId ?? '')} · ước tính {fmtNum(Number(data.estimatedCost ?? 0))} credit
+            · {String(data.jobId ?? '')}
+            {/* the step stores credit; the USD amount comes from the run status */}
+            {generation && generation.id === data.jobId && ` · ước tính ${fmtUsdAmount(generation.estimatedCostUsd)}`}
           </span>
           {data.stub === true && <Chip tone="primary" className="ml-2">Stub</Chip>}
         </>
@@ -476,7 +485,11 @@ function ErrorBlock({ block }: { block: Extract<ConsoleBlock, { type: 'error' }>
   );
 }
 
-function renderBlock(block: ConsoleBlock, filters: ConsoleFilters): ReactNode {
+function renderBlock(
+  block: ConsoleBlock,
+  filters: ConsoleFilters,
+  generation: DebugRunStatusDto['generation'],
+): ReactNode {
   switch (block.type) {
     case 'prompt':
       return <PromptBlock block={block} />;
@@ -487,7 +500,7 @@ function renderBlock(block: ConsoleBlock, filters: ConsoleFilters): ReactNode {
     case 'tool':
       return <ToolBlock block={block} showResult={filters.toolResults} />;
     case 'step':
-      return <StepBlock block={block} />;
+      return <StepBlock block={block} generation={generation} />;
     case 'error':
       return <ErrorBlock block={block} />;
   }
@@ -593,8 +606,8 @@ function Footer({
           'Chi phí video',
           g
             ? g.stub
-              ? '0 credit'
-              : `${fmtNum(g.actualCost ?? g.estimatedCost)} credit${g.providerCost ? ` · $${g.providerCost.amount}` : ''}`
+              ? fmtUsdAmount(0)
+              : `${formatCost(g.actualCostUsd, g.estimatedCostUsd)}${g.providerCost ? ` · NCC ${fmtUsdAmount(g.providerCost.amount)}` : ''}`
             : '—',
         )}
       </dl>
@@ -705,7 +718,7 @@ export function AgentConsole({ events, status, running, streamError, title, acti
           )}
           {visible.map((block) => (
             <Row key={block.id} at={block.at} first={first}>
-              {renderBlock(block, filters)}
+              {renderBlock(block, filters, generation)}
             </Row>
           ))}
           {voice && (

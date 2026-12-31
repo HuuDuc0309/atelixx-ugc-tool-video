@@ -39,7 +39,7 @@
 
 ### `PUT /api/admin/files?path=<relative>`
 - Body: `{ content: string }` (text) — hoặc multipart `file` cho ảnh cover **và video preview** (v4: `templates/<slug>/preview.mp4|webm`, mime `video/mp4` | `video/webm` phải khớp đuôi, ≤ 50 MB; ảnh vẫn ≤ 10 MB). Sau khi tải lên, Admin lưu `template.json` với `preview: "preview.mp4"`.
-- Nếu path là `templates/*/template.json` → validate `TemplateSchema` + refine → lỗi `422 TEMPLATE_INVALID` với `errors[]`, **không ghi**. v7: refine thêm — mỗi `fixedReferences[].file` phải tồn tại trong `templates/<slug>/` (lỗi `fixedReferences "<key>" - file "…" does not exist`), ô `select` hợp lệ (2–12 option), tổng ảnh (ô ảnh + ảnh cố định) nằm trong `[model.minRefImages, effectiveMaxRefImages(model)]`.
+- Nếu path là `templates/*/template.json` → validate `TemplateSchema` + refine → lỗi `422 TEMPLATE_INVALID` với `errors[]`, **không ghi**. v7: refine thêm — mỗi `fixedReferences[].file` phải tồn tại trong `templates/<slug>/` (lỗi `fixedReferences "<key>" - file "…" does not exist`), ô `select` hợp lệ (2–12 option), tổng ảnh (ô ảnh + ảnh cố định) nằm trong `[model.minRefImages, effectiveMaxRefImages(model)]` (v16: theo model, vd. Happy Wan 50, MAGI-2 10; Admin editor hiện giới hạn của model đang chọn).
 - **Ảnh cố định (v7)** quản lý bằng chính API này, không route mới: tải ảnh `templates/<slug>/ref-<key>.<ext>` (multipart `file`, ≤ 10 MB, mime khớp đuôi) → rồi PUT `template.json` có `fixedReferences`; Admin editor làm 2 bước trong 1 thao tác (như cover). Xoá ảnh: PUT `template.json` bỏ mục → `DELETE` file.
 - Nếu path là `config/agent.json` → validate `AgentConfigSchema`.
 - 200: `{ path, updatedAt, backupPath }`.
@@ -73,7 +73,7 @@
 - 200: `{ models: { id: string; ownedBy?: string }[] }` · 502 `PROVIDER_ERROR` nếu router lỗi.
 
 ### `GET /api/admin/video-models`
-- 200: `{ models: { provider: 'gemini' | 'higgsfield'; model: string; label: string; durations: number[] | { min: number; max: number }; aspectRatios: string[]; maxRefImages: number; configured: boolean }[] }` — `configured` = đã có key.
+- 200: `{ models: { provider: 'gemini' | 'higgsfield' | 'tein' | 'rapidstory'; model: string; label: string; durations: number[] | { min: number; max: number }; aspectRatios: string[]; maxRefImages: number; configured: boolean }[] }` — `configured` = đã có key.
 
 ## Giọng đọc (v10, T-922)
 
@@ -84,7 +84,7 @@
 - 200 `VoiceResolutionDto = { voiceId; name?; verifiedModels: string[]; suggestedModelId: string; source: 'voice_verified' | 'default'; settings: { stability?; similarityBoost?; style?; speed?; useSpeakerBoost? } | null }` — editor tự điền `modelId` đúng khi chọn/nhập giọng (admin vẫn sửa được). Giọng lạ / tra cứu lỗi → `source: 'default'`; `voiceId` sai định dạng → `400 INVALID_PARAMS`; chưa có khoá → `502 PROVIDER_ERROR`.
 
 ### `POST /api/admin/voices/preview` (v11, T-928) — "Nghe thử đúng cấu hình"
-- Body `VoicePreviewReq = { voice: VoiceConfig; text?: string /* ≤ 120 ký tự, mặc định câu mẫu */ }` → 200 `audio/mpeg` (+ header `x-voice-model` = model thực dùng, được CORS expose). Dùng **đúng đường sinh giọng thật** (thứ tự chọn model, `language_code`, chỉ gửi `voice_settings` ghi đè). Giới hạn 6 lần/phút (`429 RATE_LIMITED` + `Retry-After`); text > 120 → `400`; `voiceId` placeholder → `422 TEMPLATE_INVALID`; chưa có khoá → `502`. Có tính phí ElevenLabs; không lưu gì. Chi tiết: `14-voice-and-video-service.md`.
+- Body `VoicePreviewReq = { voice: VoiceConfig; text?: string /* ≤ 120 ký tự, mặc định câu mẫu */ }` → 200 `audio/mpeg` (+ header `x-voice-model` = model thực dùng, được CORS expose). Dùng **đúng đường sinh giọng thật** (thứ tự chọn model, `language_code`, chỉ gửi `voice_settings` ghi đè). (v15) mp3 trả về ở tốc độ tự nhiên; editor phát bằng `playbackRate = voice.tempo ?? 1.3` + `preservesPitch` để nghe đúng tốc độ trong video. Giới hạn 6 lần/phút (`429 RATE_LIMITED` + `Retry-After`); text > 120 → `400`; `voiceId` placeholder → `422 TEMPLATE_INVALID`; chưa có khoá → `502`. Có tính phí ElevenLabs; không lưu gì. Chi tiết: `14-voice-and-video-service.md`.
 
 ## Log
 
@@ -118,7 +118,7 @@ Màn `/debug` của admin chạy **đúng luồng khách** (project → submit �
 ### `POST /api/admin/debug/runs`
 Hai dạng body:
 - **JSON** (script/test): `{ templateSlug, inputValues, note?, stub }` (`stub` mặc định `true`). Ảnh tham chiếu = ảnh mẫu trong thư mục template.
-- **multipart/form-data (v6, T-913 — màn `/debug` dùng dạng này):** `templateSlug`, `inputValues` (JSON string, như submit của khách), `note`, `stub` (`"true"`/`"false"`), `images[<slotKey>]` (file JPG/PNG/WEBP ≤ 10 MB, lặp lại được tới `slot.max`). Giới hạn multipart riêng của route: tối đa 24 file (giới hạn chung của app là 8). Part file không đúng `images[<slotKey>]` → 400.
+- **multipart/form-data (v6, T-913 — màn `/debug` dùng dạng này):** `templateSlug`, `inputValues` (JSON string, như submit của khách), `note`, `stub` (`"true"`/`"false"`), `images[<slotKey>]` (file JPG/PNG/WEBP ≤ 10 MB, lặp lại được tới `slot.max`). Giới hạn multipart (v16): tối đa `REF_IMAGES_HARD_CEILING + 2` = 52 file (giới hạn thật theo model, kiểm khi submit). Part file không đúng `images[<slotKey>]` → 400.
 
 Xử lý (cả hai dạng): tạo project `debug: true` (note có tiền tố `[debug-run]`), gom ảnh tham chiếu, rồi submit như khách (`validateSubmission`). **Ảnh:** mọi ảnh upload được dùng nguyên; slot **bắt buộc** (`min > 0`) không có upload → rơi về ảnh mẫu `<slotKey>.(jpg|png|webp)` trong thư mục template; slot vừa không upload vừa không có ảnh mẫu → `400 INVALID_PARAMS`, message tiếng Việt nêu **tên mọi ô thiếu** (`Thiếu ảnh cho ô "…". Tải ảnh lên hoặc thêm ảnh mẫu …`), `errors[]` mỗi ô một dòng; kiểm tra xong **trước** khi tạo project (không để lại project rác). Màn admin chặn trước khi gửi bằng cùng luật. `stub: true` → `projects.stub = true`, generation dùng fake provider, **không trừ credit**.
 - 201: `{ projectId, runId }` · 400 `INVALID_PARAMS` (thiếu ảnh/input sai/part lạ/ảnh sai định dạng).

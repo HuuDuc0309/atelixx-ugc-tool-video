@@ -4,8 +4,8 @@
 // Write: contracts/05 POST /api/admin/credit/adjust (returns `{ balance }`).
 // Read: contract 05 GET /api/admin/credit (T-933) = the legacy shared 'default' wallet. If that read fails
 // the admin can still adjust — the adjust response carries the new balance.
-// This screen only handles the legacy shared wallet; people who sign in with Google each have their own
-// (`POST /api/admin/credit/adjust` accepts their `accountId`, no screen for it yet).
+// This section only handles the legacy shared wallet; people who sign in with Google each have their own
+// (see `user-credit-add.tsx`).
 // Positive amounts are a refund, negative a deduct.
 import { useEffect, useRef, useState } from 'react';
 import { RefreshCw, Ticket } from 'lucide-react';
@@ -84,17 +84,14 @@ export function CreditAdmin() {
 
   return (
     <div className="space-y-5">
-      <header>
-        <h1 className="text-page-title font-extrabold text-text">Credit</h1>
-        <p className="text-small text-muted">Ví dùng chung (dữ liệu cũ và chạy thử).</p>
-      </header>
+      <h2 className="text-card-title font-bold text-text">Ví dùng chung (dữ liệu cũ và chạy thử)</h2>
 
       <Card>
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <Ticket className="size-7 text-primary" aria-hidden />
             <div>
-              <p className="text-small text-muted">Số dư hiện tại</p>
+              <p className="text-small text-muted">Số dư hiện tại (VND)</p>
               <p className="text-page-title font-extrabold text-text">
                 {balance === null ? '—' : balance.toLocaleString('vi-VN')}
               </p>
@@ -161,7 +158,7 @@ export function CreditAdmin() {
             </p>
           )}
           <div className="flex justify-end sm:col-span-2">
-            <Button type="submit" variant="primary" loading={busy}>
+            <Button type="submit" variant="secondary" loading={busy}>
               Điều chỉnh
             </Button>
           </div>

@@ -57,6 +57,13 @@ function writeBalance(balance: number): void {
   }
 }
 
+// --- Mock customer wallets (in-memory) ---------------------------------------------------
+
+const mockCreditUsers = () => [
+  { id: 'u-mai', email: 'mai@example.com', name: 'Mai Nguyễn', accountId: 'user:u-mai', balance: 5000 },
+  { id: 'u-long', email: 'long@example.com', name: 'Long Trần', accountId: 'user:u-long', balance: 120 },
+];
+
 // --- Mock work_space ---------------------------------------------------------------------
 
 const ADMIN_TEMPLATES: AdminTemplateDto[] = mockAdminTemplates.map((t) => ({ ...t }));
@@ -191,6 +198,7 @@ function paginate<T>(items: T[], key: (item: T) => string, limit: number, cursor
 export function createMockApi(): ApiClient {
   // A fresh client is a fresh demo: undo any tree mutations of a previous test/visit.
   seedTree();
+  const creditUsers = mockCreditUsers();
   return {
     async getCredit() {
       return { accountId: 'default', balance: readBalance() };
@@ -359,6 +367,17 @@ export function createMockApi(): ApiClient {
         return detail;
       },
 
+      async listCreditUsers() {
+        return { users: creditUsers.map((user) => ({ ...user })) };
+      },
+
+      async addCredit(req) {
+        const user = creditUsers.find((u) => u.id === req.userId);
+        if (!user) throw notFound('Không tìm thấy người dùng.');
+        user.balance += req.amount;
+        return { userId: user.id, accountId: user.accountId, balance: user.balance };
+      },
+
       async adjustCredit(req: AdjustCreditReq) {
         const balance = readBalance() + req.amount;
         writeBalance(balance);
@@ -394,6 +413,8 @@ export function createMockApi(): ApiClient {
             model: 'veo-omni',
             estimatedCost: 0,
             actualCost: null,
+            estimatedCostUsd: 0,
+            actualCostUsd: null,
             providerCost: null,
             videoUrl: null,
             error: null,
@@ -518,6 +539,8 @@ function mockVoiceRunStatus(runId: string, scenario: Exclude<DebugScenario, 'pla
       model: 'veo-omni',
       estimatedCost: 0,
       actualCost: 0,
+      estimatedCostUsd: 0,
+      actualCostUsd: 0,
       providerCost: null,
       videoUrl: MOCK_VIDEO_URL,
       error: null,

@@ -113,6 +113,7 @@ export async function processComposeJob(
     const fitted = await fit({
       voiceFile,
       maxDurationSec,
+      ...(job.voiceTempo !== undefined ? { tempo: job.voiceTempo } : {}),
       workDir,
       tools: deps.tools,
       deadline,
@@ -143,6 +144,7 @@ export async function processComposeJob(
       gaps: fitted.gaps,
       ...(fitted.tempoApplied !== undefined ? { tempoApplied: fitted.tempoApplied } : {}),
       ...(fitted.hardTrimmedSec !== undefined ? { hardTrimmedSec: fitted.hardTrimmedSec } : {}),
+      ...(fitted.voiceTempo !== undefined ? { voiceTempo: fitted.voiceTempo } : {}),
     };
     log.info('compose succeeded', { ms: Date.now() - startedAt, fitApplied, durationSec: composed.durationSec });
     return {

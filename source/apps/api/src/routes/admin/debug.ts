@@ -7,7 +7,13 @@
 //   GET  /debug/runs/:runId/video    final video (`?raw=1` = original without voice-over, T-927)
 //   GET  /debug/runs/:runId/events   stored timeline
 //   GET  /debug/runs/:runId/stream   SSE timeline (replay then live)
-import { AppError, MAX_IMAGE_BYTES, parseSubmitImageFieldName, type DebugEvent } from '@ugc/core';
+import {
+  AppError,
+  MAX_IMAGE_BYTES,
+  REF_IMAGES_HARD_CEILING,
+  parseSubmitImageFieldName,
+  type DebugEvent,
+} from '@ugc/core';
 import type { Storage } from '@ugc/shared';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AdminDebugService } from '../../services/admin-debug.js';
@@ -20,8 +26,8 @@ import { sendStorageObject } from '../public/media.js';
  * connect, so the bound is far above the customer stream's 1 MB.
  */
 const MAX_PENDING_BYTES = 16 * 1024 * 1024;
-/** Per-request multipart cap: the app-wide limit (8 files) is too low for a template with several slots. */
-const MAX_DEBUG_FILES = 24;
+/** Per-request multipart cap (safety bound; the model limit is checked on submit). */
+const MAX_DEBUG_FILES = REF_IMAGES_HARD_CEILING + 2;
 const HEARTBEAT_FRAME = ': ping\n\n';
 const HEARTBEAT_MS = 15_000;
 

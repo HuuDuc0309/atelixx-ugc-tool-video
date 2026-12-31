@@ -77,7 +77,7 @@ export type ProjectsServiceDeps = {
   workspace: Workspace;
   /**
    * `@ugc/providers.listVideoModels`: submit checks customer + fixed images against the template
-   * model's budget (T-917). Without it the global `MAX_REF_IMAGES` is used.
+   * model's budget (T-917). Without it only `REF_IMAGES_HARD_CEILING` applies.
    */
   listVideoModels?: () => VideoModelListItem[];
   /** Producer for `agent.run` (jobId = runId). */

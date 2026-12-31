@@ -8,5 +8,7 @@ export function registerCreditRoutes(app: FastifyInstance, admin: WorkspaceAdmin
     const accountId = (req.query as { accountId?: unknown } | undefined)?.accountId;
     return admin.getCredit(typeof accountId === 'string' && accountId !== '' ? accountId : undefined);
   });
+  app.get('/credit/users', async () => admin.listCreditUsers());
+  app.post('/credit/add', async (req) => admin.addCredit(req.body));
   app.post('/credit/adjust', async (req) => admin.adjustCredit(req.body));
 }

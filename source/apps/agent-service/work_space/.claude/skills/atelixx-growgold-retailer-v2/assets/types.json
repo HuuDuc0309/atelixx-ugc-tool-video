@@ -116,12 +116,15 @@
    "nhắn"
   ],
   "cta_ban": [],
-  "max_rate": 3.2,
+  "min_rate": 3.4,
+  "max_rate": 4.36,
   "allow_shots": [],
-  "note": "Fast-cut store energy, 7 cuts / 15s, 9–10 / 20s: selling, paying, the lốc on the counter, a child drinking, staff pointing at the pack and at the 20% shield. Observational, never frontal. Nobody speaks on screen: the voice-over is generated separately and mixed in afterwards.",
+  "note": "Fast-cut store energy, 7 cuts / 15s, 9–10 / 20s: selling, paying, the lốc on the counter, a child drinking, staff pointing at the pack and at the 20% shield. Observational, never frontal (except a cut of only the product and hands). Nobody speaks on screen: the voice-over is generated separately and mixed in afterwards.",
   "min_secs": {
    "open": 2,
    "sell": 1,
+   "kid_open": 2,
+   "kid_moment": 2,
    "pay": 1,
    "claim_point": 2,
    "drink": 1,
@@ -273,10 +276,9 @@
   "allow_shots": []
  },
  "_pace": {
-  "_note": "VO pacing shared by compose.py and check_script.py. shot_max: syllables per second inside one cut (the last cut loses `tail` seconds so the line ends before the button). total_max per type = max_rate.",
-  "shot_max": 3.5,
-  "shot_hard": 4.0,
-  "tail": 0.5,
+  "_note": "VO pacing shared by compose.py and check_script.py. The voice is read in one go (no pauses between lines), so only the whole video has a syllable range (min_rate / max_rate); a line is not tied to the length of its cuts. line_max: most syllables in one sentence (between full stops).",
+  "line_max": 40,
+  "_rate": "min_rate / max_rate of a type: syllables per second of VIDEO at natural voice speed (1.0). The VO budget of a video = [min_rate, max_rate] x voice tempo x duration, for any duration. A type without min_rate only warns below 2.2.",
   "max_shot_secs": 5
  }
 }

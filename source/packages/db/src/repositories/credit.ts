@@ -229,7 +229,19 @@ export function createCreditRepo(c: DbCollections) {
       const accountId = ref.accountId ?? DEFAULT_CREDIT_ACCOUNT_ID;
       if (amount > 0) {
         const balance = await credit(accountId, amount);
-        return { balance, ledger: await writeLedger('refund', amount, balance, ref) };
+        try {
+          return { balance, ledger: await writeLedger('refund', amount, balance, ref) };
+        } catch (err) {
+          // T-954: never keep a top-up that has no ledger row, or the admin's retry after the error
+          // would add it twice. The take-back is guarded (balance stays >= 0); if it fails too it is
+          // attached as `compensationError` for reconciliation.
+          try {
+            await debit(accountId, amount);
+          } catch (compErr) {
+            attachCompensationError(err, compErr);
+          }
+          throw err;
+        }
       }
       const balance = await debit(accountId, -amount);
       return { balance, ledger: await writeLedger('deduct', amount, balance, ref) };

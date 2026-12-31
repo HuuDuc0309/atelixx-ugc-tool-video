@@ -2,11 +2,12 @@
 // (optional) and repeated `images[<slotKey>]` files. Validation of the values themselves
 // belongs to `validateSubmission` in the service; this module only turns HTTP parts into
 // a plain `SubmissionInput` and rejects anything malformed with 400 INVALID_PARAMS.
-import { AppError, MAX_IMAGE_BYTES, parseSubmitImageFieldName } from '@ugc/core';
+import { AppError, MAX_IMAGE_BYTES, REF_IMAGES_HARD_CEILING, parseSubmitImageFieldName } from '@ugc/core';
 import type { FastifyRequest } from 'fastify';
 import type { SubmissionImageInput, SubmissionInput } from '../../services/projects.js';
 
-const MAX_TOTAL_IMAGES = 12;
+// Only a safety bound: the template/model limit is enforced by `validateSubmission` in the service.
+const MAX_TOTAL_IMAGES = REF_IMAGES_HARD_CEILING;
 
 export async function readSubmission(req: FastifyRequest): Promise<SubmissionInput> {
   if (!req.isMultipart()) {

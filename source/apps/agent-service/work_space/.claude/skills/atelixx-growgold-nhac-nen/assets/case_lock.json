@@ -1,0 +1,32 @@
+{
+  "note": "Extra lock text, used only when the references table has fixed:case_* / fixed:carton_* ids. {ref} = the Image names of that id (digits ignored: case_scale + case_scale2). Keep negative items free of numbers.",
+  "blocks": [
+    {
+      "when": "case_",
+      "intro": "CASE LOCK (the shipping case appears only in the shots that name it; the four-carton count rules of the PRODUCT LOCK apply to the 4-pack only):\nExactly one shipping case in the whole video: the outer cardboard box of this milk, holding \"48 hộp x 180 mL\", total \"8,64 L\". It is a separate object from the 4-pack and never replaces it: the video still has exactly one 4-pack.\nShape: a wide, low, rigid cardboard box with one large printed face, about 1.6 times as wide as it is tall; lying flat, that face is its top and the box is about as high as a carton is tall.\nCase size, identical in every shot: its long side is about twice the length of an adult hand and about twice the length of the 4-pack, clearly far bigger than the 4-pack. It never shrinks or grows with the framing; a close-up only moves the camera. A person carries or tilts it with a hand on each end.",
+      "refs": {
+        "case_front": "Case artwork: exactly as in {ref}, the only source for every printed word, logo and volume on the case: orange top band with the white Abbott logo and \"ƯỚC MUỐN CAO HƠN, THÔNG MINH HƠN\"; round US-flag badge \"SẢN PHẨM CỦA ABBOTT HOA KỲ\" top-right; light-blue field with the giraffe in its navy graduation cap rising on the left; \"Abbott GROW GOLD\" wordmark in the centre over a red ribbon \"CÔNG THỨC CẢI TIẾN MỚI\"; a row of hexagon badges, green \"TRÍ NÃO\", navy \"TĂNG 20%\" \"CANXI\", orange \"TIÊU HOÁ & MIỄN DỊCH\"; a red \"MỚI\" tag beside a printed picture of a carton on the right; orange bottom band with \"THỂ TÍCH THỰC: 8,64 L (48 hộp x 180 mL)\".",
+        "case_hand": "{ref}: size of the case against an adult hand only; take no text from it.",
+        "case_scale": "{ref}: size of the case against the 4-pack only; take no text and no arrangement from it.",
+        "case_angle": "{ref}: box shape and viewing angle only; ignore every word and number printed in it.",
+        "case_open": "{ref}: layout of the opened case only (how the milk stands inside), for the opening shot; take no text or size from it. The cartons inside are the content of the case, not extra packs."
+      },
+      "negative": "a second shipping case, stacked shipping cases, a shipping case as small as the pack, a giant shipping case, a shipping case that changes size between shots, a tall cube-shaped box, a plain unprinted box, redrawn or garbled case artwork, a different volume printed on the case, a crushed or deformed case",
+      "drop_negative": ["a shipping case"]
+    },
+    {
+      "when": "case_open",
+      "drop_negative": ["extra packs"]
+    },
+    {
+      "when": "carton_",
+      "intro": "LOOSE CARTON LOCK (side-panel shot only): a lone loose carton of the same milk, \"180 mL\", slim, about as tall as an adult palm, turned to show its side panel. It appears only in the shot that names it and no 4-pack is in that shot; it is not a second pack.",
+      "refs": {
+        "carton_right": "{ref}: its right side panel, exactly as printed: orange top flap with a recycling icon, header \"Abbott GROW GOLD với hệ dưỡng chất G-Power PRO\", a column of rounded blocks (navy, green, orange), barcode at the bottom.",
+        "carton_left": "{ref}: its left side panel, exactly as printed: a vertical orange strip with \"CAO HƠN, THÔNG MINH HƠN\" beside the white nutrition table."
+      },
+      "negative": "a redrawn or mixed-up side panel, the pack in the loose-carton shot",
+      "drop_negative": ["loose cartons"]
+    }
+  ]
+}

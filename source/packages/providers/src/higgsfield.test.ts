@@ -355,3 +355,25 @@ describe('HiggsfieldVideoProvider request flow', () => {
     expect(isProviderError(err) && err.code === 'TIMEOUT' && err.retryable).toBe(true);
   });
 });
+
+describe('Happy Wan with many reference images (T-944)', () => {
+  const images = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ id: `img-${i + 1}`, mime: 'image/jpeg', data: PNG_1PX }));
+
+  it('uploads and sends all 14 images, in order', async () => {
+    const { fetchImpl, calls } = backend();
+    await provider(fetchImpl).generate(baseInput({ model: HAPPY_WAN_MODEL, referenceImages: images(14) }));
+    expect(calls.filter((c) => c.url.endsWith('/files/generate-upload-url'))).toHaveLength(14);
+    expect(calls.filter((c) => c.init.method === 'PUT')).toHaveLength(14);
+    const submit = calls.find((c) => c.url === `${HIGGSFIELD_API_BASE}/${HAPPY_WAN_MODEL}`)!;
+    expect(JSON.parse(String(submit.init.body)).image_urls).toEqual(
+      Array.from({ length: 14 }, (_, i) => `https://s3.example/public/${i + 1}.jpg`),
+    );
+  });
+
+  it('keeps the lower limit of Wan 3', async () => {
+    const { fetchImpl, calls } = backend();
+    await expect(provider(fetchImpl).generate(baseInput({ referenceImages: images(7) }))).rejects.toThrow('1-6');
+    expect(calls).toHaveLength(0);
+  });
+});

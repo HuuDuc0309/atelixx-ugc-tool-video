@@ -7,6 +7,19 @@ import { ScriptMetaSchema, type ScriptMeta } from '@ugc/core';
 /** Scratch file the composer reads (`--recent @recent.json`). */
 export const RECENT_SCRATCH_FILE = 'recent.json';
 
+/**
+ * T-939: scratch file the script tools (compose / check / vo_segments) read the template's voice speed from, so
+ * their syllable budget follows the speed the voice is played at. No file = natural speed (1.0).
+ */
+export const VOICE_SCRATCH_FILE = 'voice.json';
+
+export function voiceScratchFile(tempo: number): string {
+  return JSON.stringify({ tempo });
+}
+
+/** T-951: scratch file with the template's shot budget (`template.shotConfig`). No file = skill defaults. */
+export const SHOT_CONFIG_SCRATCH_FILE = 'shot_config.json';
+
 /** Only the composer of a skill feeds the memory. */
 export function isComposeScript(script: string): boolean {
   return /(^|[\\/])compose\.py$/.test(script);

@@ -71,7 +71,7 @@ Index: `{ projectId: 1, createdAt: -1 }`, `{ status: 1 }`.
 {
   _id: string; projectId: string; runId: string;
   templateSlug: string; templateVersion: string | null;
-  provider: 'gemini' | 'higgsfield'; model: string; agentModel: string | null;
+  provider: 'gemini' | 'higgsfield' | 'tein' | 'rapidstory'; model: string; agentModel: string | null;
   masterPrompt: string; referenceImageIds: string[];   // v7: theo thứ tự gửi model; có thể chứa 'fixed:<key>' (ảnh cố định của template, không nằm trong projects.referenceImages)
   params: { durationSec: number; aspectRatio: '9:16' | '16:9'; resolution?: string }; // resolution: từ template.video.resolution, thiếu = mặc định provider
   status: 'queued' | 'running' | 'succeeded' | 'failed';
@@ -102,6 +102,7 @@ Index: `{ runId: 1 }` **unique**, `{ projectId: 1 }`, `{ templateSlug: 1, model:
   mime: string;                      // 'audio/mpeg'
   durationSec: number | null; characters: number; costUsd: number;   // costUsd = characters × ELEVENLABS_USD_PER_1K_CHARS / 1000; 0 khi failed/stub
   voiceId: string; modelId: string;
+  tempo?: number;                    // v15 (T-939): tốc độ giọng của template lúc nhận lời (đưa vào job video.compose); thiếu = 1.0
   segments: { text: string; pauseAfterSec?: number }[];
   status: 'succeeded' | 'failed';    // failed vẫn lưu để audit
   error: { code: ErrorCode; message: string } | null;

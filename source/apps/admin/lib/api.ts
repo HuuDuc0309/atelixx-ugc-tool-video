@@ -4,6 +4,7 @@
 // Usage (client components):  import { api } from '@/lib/api';  await api.admin.listTemplates();
 // With NEXT_PUBLIC_USE_MOCK=1 `api` is the in-memory mock (lib/mock) — same interface.
 import {
+  AddCreditResSchema,
   AdjustCreditResSchema,
   AdminApiPaths,
   CreateDebugRunResSchema,
@@ -18,6 +19,7 @@ import {
   GenerationDetailDtoSchema,
   GetCreditResSchema,
   ListAdminTemplatesResSchema,
+  ListCreditUsersResSchema,
   ListDebugEventsResSchema,
   ListGenerationsResSchema,
   ListLlmModelsResSchema,
@@ -30,6 +32,7 @@ import {
   RestoreFileResSchema,
   SlotExampleResSchema,
   WriteFileResSchema,
+  type AddCreditReq,
   type AdjustCreditReq,
   type CreateDebugRunReq,
   type CreateTemplateReq,
@@ -214,6 +217,9 @@ export function createHttpApi(baseUrl: string = API_URL, fetchImpl?: FetchLike):
         ),
       getGeneration: (id) =>
         request('GET', `/api/admin/generations/${enc(id)}`, GenerationDetailDtoSchema),
+      listCreditUsers: () => request('GET', '/api/admin/credit/users', ListCreditUsersResSchema),
+      addCredit: (req: AddCreditReq) =>
+        request('POST', '/api/admin/credit/add', AddCreditResSchema, req),
       adjustCredit: (req: AdjustCreditReq) =>
         request('POST', '/api/admin/credit/adjust', AdjustCreditResSchema, req),
 

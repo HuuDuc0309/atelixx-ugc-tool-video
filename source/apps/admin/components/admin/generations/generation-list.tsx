@@ -334,7 +334,7 @@ export function GenerationList() {
                 <th scope="col" className="px-4 py-2.5 font-medium">Model video</th>
                 <th scope="col" className="px-4 py-2.5 font-medium">Model LLM</th>
                 <th scope="col" className="px-4 py-2.5 font-medium">Trạng thái</th>
-                <th scope="col" className="px-4 py-2.5 font-medium">Chi phí</th>
+                <th scope="col" className="px-4 py-2.5 font-medium">Chi phí (USD)</th>
                 <th scope="col" className="px-4 py-2.5 font-medium">Thời gian chạy</th>
                 <th scope="col" className="px-4 py-2.5">
                   <span className="sr-only">Mở</span>
@@ -364,7 +364,7 @@ export function GenerationList() {
                     </Chip>
                   </td>
                   <td className="px-4 py-2.5 text-text">
-                    {formatCost(item.actualCost, item.estimatedCost)}
+                    {formatCost(item.actualCostUsd, item.estimatedCostUsd)}
                   </td>
                   <td className="px-4 py-2.5 text-text">{formatElapsed(item.durationMs)}</td>
                   <td className="px-2 py-2.5">

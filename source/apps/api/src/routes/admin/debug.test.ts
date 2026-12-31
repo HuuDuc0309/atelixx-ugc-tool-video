@@ -772,7 +772,7 @@ describe('debug timeline', () => {
 
 describe('debug status + video for a voice-over run (T-927)', () => {
   /** A succeeded debug run whose video was replaced by the composed one. */
-  function seedComposedRun(state: State, opts: { composed: boolean }) {
+  function seedComposedRun(state: State, opts: { composed: boolean; legacyCost?: boolean }) {
     const now = new Date();
     const project = ProjectSchema.parse({
       _id: newId(), title: 'Video', templateSlug: 'counter-promo', templateVersion: null, status: 'completed',
@@ -791,6 +791,7 @@ describe('debug status + video for a voice-over run (T-927)', () => {
       provider: 'gemini', model: 'gemini-omni-1.1-flash', agentModel: 'm', masterPrompt: 'p', referenceImageIds: [],
       params: { durationSec: 8, aspectRatio: '9:16' }, status: 'succeeded', error: null, estimatedCost: 800,
       actualCost: 200, output: opts.composed ? composed : raw, providerJobId: null, stub: false,
+      providerCost: opts.legacyCost ? null : { amount: 0.2, currency: 'USD' },
       costs: { videoUsd: 0.2, voiceUsd: 0.0066, totalUsd: 0.2066 },
       warnings: [{ code: 'VOICE_FAILED', message: 'x' }],
       compose: opts.composed
@@ -809,6 +810,25 @@ describe('debug status + video for a voice-over run (T-927)', () => {
     });
     return { project, run };
   }
+
+  it('shows a pre-T-955 RapidStory cost as VND / FX, and keeps the USD of the other models', async () => {
+    const state = createState();
+    const { run } = seedComposedRun(state, { composed: true, legacyCost: true });
+    const url = `/api/admin/debug/runs/${run._id}`;
+    const app = makeApp(state);
+    // gemini was priced at 1000 credit = 1 USD: credit / 1000 really was USD.
+    expect((await app.inject({ method: 'GET', url })).json().generation).toMatchObject({
+      estimatedCostUsd: 0.8,
+      actualCostUsd: 0.2,
+      costs: { videoUsd: 0.2, voiceUsd: 0.0066, totalUsd: 0.2066 },
+    });
+    state.generations[0]!.provider = 'rapidstory';
+    expect((await app.inject({ method: 'GET', url })).json().generation).toMatchObject({
+      estimatedCostUsd: 0.030769,
+      actualCostUsd: 0.007692,
+      costs: { videoUsd: 0.007692, voiceUsd: 0.0066, totalUsd: 0.014292 },
+    });
+  });
 
   it('fills voiceUrl, voice, rawVideoUrl, costs, warnings and compose on the status', async () => {
     const state = createState();

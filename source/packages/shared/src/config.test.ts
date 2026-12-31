@@ -13,7 +13,7 @@ const API_OK = {
   WORK_SPACE_DIR: '/workspace',
   SERVICE_TOKEN: 'tok',
   ROUTER_INTERNAL_URL: 'http://llm-router:20128',
-  VIDEO_PRICING: '{"gemini:gemini-omni-1.1-flash":{"perSec":100}}',
+  VIDEO_PRICING: '{"gemini:gemini-omni-1.1-flash":{"perSec":0.1}}',
 };
 
 const AGENT_OK = {
@@ -36,11 +36,11 @@ describe('ApiEnvSchema', () => {
     expect(env.MAX_PROMPT_CHARS).toBe(4000);
     expect(env.MAX_REF_IMAGES).toBe(6);
     expect(env.SSE_HEARTBEAT_MS).toBe(15_000);
-    expect(env.VIDEO_PRICING).toEqual({ 'gemini:gemini-omni-1.1-flash': { perSec: 100 } });
+    expect(env.VIDEO_PRICING).toEqual({ 'gemini:gemini-omni-1.1-flash': { perSec: 0.1 } });
     expect(env.VIDEO_FAKE).toBe(false);
     expect(env.GEMINI_API_KEY).toBeUndefined();
     expect(env.TEIN_API_KEY).toBeUndefined();
-    expect(env.CREDIT_PER_USD).toBe(1000);
+    expect(env.CREDIT_PER_USD).toBe(26_000);
   });
 
   it('parses the ElevenLabs voice settings (all optional, empty = default)', () => {
@@ -97,14 +97,20 @@ describe('ApiEnvSchema', () => {
     const env = loadConfig(ApiEnvSchema, {
       env: {
         ...API_OK,
-        CREDIT_PER_USD: '2000',
-        VIDEO_PRICING: '{"tein:magi-2":{"perSec":89,"byResolution":{"720p":48,"1080p":89}}}',
+        CREDIT_PER_USD: '26000',
+        VIDEO_PRICING: '{"tein:magi-2":{"perSec":0.089,"byResolution":{"720p":0.048,"1080p":0.089}}}',
       },
     });
-    expect(env.CREDIT_PER_USD).toBe(2000);
-    expect(env.VIDEO_PRICING['tein:magi-2']?.byResolution).toEqual({ '720p': 48, '1080p': 89 });
-    expect(loadConfig(ApiEnvSchema, { env: { ...API_OK, CREDIT_PER_USD: '' } }).CREDIT_PER_USD).toBe(1000);
+    expect(env.CREDIT_PER_USD).toBe(26_000);
+    expect(env.VIDEO_PRICING['tein:magi-2']?.byResolution).toEqual({ '720p': 0.048, '1080p': 0.089 });
+    expect(loadConfig(ApiEnvSchema, { env: { ...API_OK, CREDIT_PER_USD: '' } }).CREDIT_PER_USD).toBe(26_000);
+    // 1 credit = 1 VND: the pre-T-955 value is refused instead of silently mis-billing.
+    expect(() => loadConfig(ApiEnvSchema, { env: { ...API_OK, CREDIT_PER_USD: '1000' } })).toThrow(ConfigError);
     expect(() => loadConfig(ApiEnvSchema, { env: { ...API_OK, CREDIT_PER_USD: '0' } })).toThrow(ConfigError);
+    // A VIDEO_PRICING left on the old credit scale would charge CREDIT_PER_USD times too much.
+    expect(() =>
+      loadConfig(ApiEnvSchema, { env: { ...API_OK, VIDEO_PRICING: '{"tein:magi-2":{"perSec":89}}' } }),
+    ).toThrow(/VIDEO_PRICING\.tein:magi-2\.perSec.*USD per second/s);
     expect(() =>
       loadConfig(ApiEnvSchema, { env: { ...API_OK, VIDEO_PRICING: '{"tein:m":{}}' } }),
     ).toThrow(ConfigError);

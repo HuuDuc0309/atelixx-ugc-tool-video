@@ -17,6 +17,7 @@ import {
   GEMINI_MODEL_INFO,
   HAPPY_WAN_MODEL_INFO,
   MAGI2_MODEL_INFO,
+  RAPIDSTORY_MODEL_INFO,
   WAN_MODEL_INFO,
   cloneModelInfo,
 } from './catalog.js';
@@ -44,6 +45,7 @@ export const DEFAULT_FAKE_MODELS: Readonly<Record<VideoProviderId, VideoModelInf
     { ...cloneModelInfo(HAPPY_WAN_MODEL_INFO), label: 'Happy Wan reference-to-video (fake)' },
   ],
   tein: [{ ...cloneModelInfo(MAGI2_MODEL_INFO), label: 'MAGI-2 reference-to-video (fake)' }],
+  rapidstory: [{ ...cloneModelInfo(RAPIDSTORY_MODEL_INFO), label: 'RapidStory HappyWan (fake)' }],
 };
 
 export type FakeVideoProviderOptions = {

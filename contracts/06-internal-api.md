@@ -27,6 +27,10 @@ type ProjectContextDto = {
   // v13 (T-934): nhớ ngắn hạn theo khách — các video gần nhất của CHÍNH khách này với template này (mới nhất trước), chỉ id/băm.
   // [] khi: SCRIPT_MEMORY_SIZE=0, project không có userId (legacy / AUTH_REQUIRED=false), project debug/stub, chưa có gì, hoặc đọc lỗi.
   recentScripts: ScriptMeta[];                           // default []; tối đa SCRIPT_MEMORY_SIZE, trong SCRIPT_MEMORY_TTL_DAYS ngày
+  // v15 (T-939): tốc độ giọng đã áp mặc định (`template.voice.tempo ?? 1.3`), chỉ có khi template có `voice`. Agent-service ghi ra `voice.json`.
+  voiceTempo?: number;
+  // v18 (T-951): `template.shotConfig`, chỉ có khi template đặt. Agent-service ghi nguyên object ra `shot_config.json`.
+  shotConfig?: { minShots: number; maxShots: number; minClaimShots: number; maxClaimShots: number };
   agentModel: string;                                    // đã resolve theo thứ tự ở 01-template.md
   agentConfig: AgentConfig;
 };
@@ -67,7 +71,7 @@ type CreateMediaJobReq = {
   runId: string; projectId: string; kind: 'video';
   params: {
     prompt: string;                    // master prompt, 1..MAX_PROMPT_CHARS (25 000) rồi ≤ giới hạn của model (v7): prompt.maxChars ?? 20 000
-    referenceImageIds: string[];       // 1..min(MAX_REF_IMAGES, model.maxRefImages); mỗi id là ảnh của project HOẶC `fixed:<key>` của template (v7); không trùng; THỨ TỰ = Image 1..N gửi cho model
+    referenceImageIds: string[];       // 1..model.maxRefImages (v16; schema chỉ chặn REF_IMAGES_HARD_CEILING = 50); mỗi id là ảnh của project HOẶC `fixed:<key>` của template (v7); không trùng; THỨ TỰ = Image 1..N gửi cho model
     durationSec?: number;              // mặc định template.video.params.durationSec
     aspectRatio?: '9:16' | '16:9';     // mặc định template
   };

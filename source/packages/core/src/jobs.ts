@@ -1,7 +1,7 @@
 // BullMQ job payloads (contracts/07-queue-jobs.md). Queue names/options: constants.ts.
 import { z } from 'zod';
 import { IdSchema } from './common.js';
-import { PROJECT_DEBUG_NOTE } from './constants.js';
+import { PROJECT_DEBUG_NOTE, VOICE_TEMPO_MAX, VOICE_TEMPO_MIN } from './constants.js';
 import { ComposeFitModeSchema } from './enums.js';
 import { VoiceConfigSchema } from './voice.js';
 
@@ -65,6 +65,8 @@ export const FitAppliedSchema = z.object({
   tempoApplied: z.number().positive().optional(),
   /** Seconds cut off the end as a last resort. */
   hardTrimmedSec: z.number().nonnegative().optional(),
+  /** T-939: the template's voice tempo applied to the whole track BEFORE any fitting (absent = 1). */
+  voiceTempo: z.number().positive().optional(),
 });
 export type FitApplied = z.infer<typeof FitAppliedSchema>;
 
@@ -81,6 +83,8 @@ export const VideoComposeJobSchema = z.object({
   outputKey: z.string().min(1),
   mix: ComposeMixSchema,
   fit: ComposeFitSchema,
+  /** T-939: `atempo` applied to the voice track before fitting (pitch kept). Absent = 1 (natural speed). */
+  voiceTempo: z.number().min(VOICE_TEMPO_MIN).max(VOICE_TEMPO_MAX).optional(),
 });
 export type VideoComposeJob = z.infer<typeof VideoComposeJobSchema>;
 

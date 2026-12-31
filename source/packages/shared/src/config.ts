@@ -89,6 +89,9 @@ const mongoUrl = z.string().refine(
 
 // --- api ------------------------------------------------------------------------------
 
+/** Lowest plausible VND per USD rate for CREDIT_PER_USD. */
+const MIN_CREDIT_PER_USD = 10_000;
+
 /** api env (contracts/11). `MONGO_URL` etc. may use the in-docker hostnames (`mongo`, `redis`, `minio`). */
 const ApiEnvObjectSchema = BaseEnvSchema.extend({
   API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
@@ -115,10 +118,17 @@ const ApiEnvObjectSchema = BaseEnvSchema.extend({
 
   DEFAULT_CREDIT_BALANCE: z.coerce.number().nonnegative().default(100000),
   VIDEO_PRICING: jsonOf(VideoPricingSchema, 'VIDEO_PRICING', {}),
-  /** Internal credit per 1 USD of provider cost (used when a provider reports its real cost). */
+  /**
+   * VND/credit per 1 USD of provider or voice cost. One internal credit is one VND;
+   * the name is retained for backwards compatibility with existing deployment env.
+   */
   CREDIT_PER_USD: z.preprocess(
     (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
-    z.coerce.number().positive().default(DEFAULT_CREDIT_PER_USD),
+    z.coerce
+      .number()
+      // Fails fast on the pre-T-955 value (1000), which would bill and display USD costs wrongly.
+      .min(MIN_CREDIT_PER_USD, 'is the VND per USD rate since 1 credit = 1 VND, e.g. 26000')
+      .default(DEFAULT_CREDIT_PER_USD),
   ),
   /**
    * T-921: per-model video limits (provider numbers; the app subtracts 1). Overrides the catalog:
@@ -210,7 +220,7 @@ const ApiEnvObjectSchema = BaseEnvSchema.extend({
     (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
     z.coerce.number().int().min(1).max(90).default(DEFAULT_SESSION_TTL_DAYS),
   ),
-  /** Credit of the wallet of a NEW account (CREDIT_PER_USD=1000 → 5000 is about 3 videos). */
+  /** Credit of the wallet of a NEW account (1 credit = 1 VND). */
   NEW_USER_CREDIT: z.preprocess(
     (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
     z.coerce.number().nonnegative().default(DEFAULT_NEW_USER_CREDIT),

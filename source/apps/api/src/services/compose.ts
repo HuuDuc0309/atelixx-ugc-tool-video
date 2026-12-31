@@ -55,8 +55,9 @@ import {
   VideoComposeResultSchema,
   buildGenerationCosts,
   composedVideoKey,
-  roundUsd,
+  creditToUsd,
   statusPayload,
+  usdToCredit,
   type ComposeError,
   type ComposeMix,
   type Generation,
@@ -245,7 +246,7 @@ export function createComposeService(deps: ComposeServiceDeps): ComposeService {
   function videoUsdOf(generation: Generation): number {
     if (generation.stub === true) return 0;
     if (generation.providerCost) return generation.providerCost.amount;
-    return roundUsd((generation.actualCost ?? generation.estimatedCost) / creditPerUsd);
+    return creditToUsd(generation.actualCost ?? generation.estimatedCost, creditPerUsd);
   }
 
   /** Overwrite `generation.costs` with what was really spent (never throws). */
@@ -317,7 +318,7 @@ export function createComposeService(deps: ComposeServiceDeps): ComposeService {
 
   /** Voice credit on top of the reservation. A customer who cannot cover it still keeps the video. */
   async function chargeVoice(generation: Generation, clip: VoiceClip): Promise<void> {
-    const amount = roundUsd(clip.costUsd * creditPerUsd);
+    const amount = usdToCredit(clip.costUsd, creditPerUsd);
     try {
       const project = await repos.projects.get(generation.projectId);
       const charged = await deps.credit.charge(amount, {
@@ -456,6 +457,8 @@ export function createComposeService(deps: ComposeServiceDeps): ComposeService {
       mix,
       // The voice must not outlast the real video; params.durationSec only when ffprobe gave no length.
       fit: { mode: 'trim-silence', maxDurationSec: video.durationSec ?? generation.params.durationSec },
+      // T-939: video-service speeds the track up before fitting it (clip without a tempo = natural speed).
+      ...(clip.tempo !== undefined ? { voiceTempo: clip.tempo } : {}),
     });
     // Written before the enqueue so the timeline never shows the result ahead of the start.
     await note(pending, 'compose_started', {
@@ -463,6 +466,7 @@ export function createComposeService(deps: ComposeServiceDeps): ComposeService {
       voiceKey: clip.key,
       videoDurationSec: video.durationSec,
       voiceDurationSec: clip.durationSec,
+      voiceTempo: job.voiceTempo ?? 1,
       mix: job.mix,
       fit: job.fit,
     });

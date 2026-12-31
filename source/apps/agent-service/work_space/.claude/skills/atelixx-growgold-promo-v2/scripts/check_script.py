@@ -16,7 +16,7 @@ import argparse, json, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from pace import syl as spoken  # noqa: E402
+from pace import expand_numbers, syl as spoken  # noqa: E402
 ASSETS = os.path.join(HERE, "..", "assets")
 DEFAULT_FACTS = os.path.join(ASSETS, "products", "abbott-grow-gold-180ml_facts.json")
 PRODUCT_WORDS = ["lốc", "hộp", "sản phẩm", "thùng", "pack", "carton", "sữa", "packshot"]
@@ -25,6 +25,11 @@ AVOID_SHOTS = ["ecu", "macro", "cận rất sát", "cận sát", "sát ống kí
                "rung tay", "handheld", "lia vụt", "whip", "crash zoom", "zoom giật", "ném", "đưa sát"]
 ONLINE_WORDS = ["online", "giỏ hàng", "săn deal", "link", "tiktok shop", "đặt hàng", "chốt đơn"]
 INSTORE_BUY = ["ra về", "xách", "đi ra", "thanh toán tại quầy"]
+# Digits are fine in the VO (the voice reads them); claim numbers are still checked, as words.
+NUMW = r"(?:không|một|mốt|hai|ba|bốn|tư|năm|lăm|sáu|bảy|tám|chín|mười|mươi|trăm|nghìn|ngàn|linh|lẻ|phẩy|chấm)"
+PROMO_WORDS = r"(?:giảm|sale|off|ưu đãi|khuyến mãi|khuyến mại|voucher|chiết khấu|tặng|hoàn)"
+# "giảm 20%" is the shop's discount, not a product claim
+DISCOUNT = rf"(?<![\wÀ-ỹ]){PROMO_WORDS}(?: (?!tăng |hấp )\S+){{0,3}}? (?:{NUMW} )+phần trăm"
 PACKSHOT = r"packshot|đứng (trên|lên|giữa|cạnh|thẳng)|đặt đứng|trên mặt (quầy|bàn|kệ)|đứng xuống"
 COUNTER = r"đứng (trên|lên) quầy|đứng xuống|trên mặt quầy|packshot"
 
@@ -119,14 +124,12 @@ def main():
         m = re.match(r"(\d+(?:[.,]\d+)?)\s*[–-]\s*(\d+(?:[.,]\d+)?)", col(r, "Giây"))
         return (float(m.group(2).replace(",", ".")) - float(m.group(1).replace(",", "."))) if m else 0
 
-    # 2. VO pace, digits, emoji
+    # 2. VO pace, emoji
     vo_all = []
     for r in rows:
         vo = col(r, "VO")
         for q in re.findall(r"[\"“]([^\"”]+)[\"”]", vo):
             vo_all.append((col(r, "Giây"), q))
-            if re.search(r"\d", re.sub(r"\b(?:D3|K2)\b", "", q)):
-                E.append(f"{col(r,'Giây')}s VO has digits, spell them out: \"{q[:50]}\"")
             if re.search(r"[\U0001F300-\U0001FAFF☀-➿]", q):
                 E.append(f"{col(r,'Giây')}s VO has emoji: \"{q[:50]}\"")
     syl = sum(spoken(q) for _, q in vo_all)
@@ -169,14 +172,14 @@ def main():
     elif rate < 2.2:
         W.append(f"VO sparse ({rate:.1f}/s); dead air unless the shot carries it (music beat, trend move)")
 
-    # 3. count words for the format (VO + action)
+    # 3. count words for the format (picture column only; the VO never reaches the video model)
     avoid = facts["formats"][a.format]["count_words_to_avoid"]
     for r in rows:
         txt = (" ".join(re.findall(r"[\"“]([^\"”]+)[\"”]", col(r, "VO"))) + " " + col(r, "Hành động")).lower()
         NUM = r"(?:một|mốt|hai|ba|bốn|tư|năm|lăm|sáu|bảy|tám|chín|mười|mươi|trăm|nghìn|ngàn|triệu|linh|lẻ)"
         txt = re.sub(rf"\b{NUM}(?:\s+{NUM})+\b", lambda m: " " if re.search(r"mươi|mười|trăm|nghìn|ngàn|triệu", m.group(0)) else m.group(0), txt)  # spoken numbers (hai trăm chín mươi hai, hai mươi lăm) are not pack counts
         allowed = {"4pack": {"4"}, "single": {"1"}, "case": {"48"}, "mix": {"1", "4"}}[a.format]
-        for n, unit in re.findall(r"(\d+)\s*(hộp|lốc|thùng|cartons?|packs?)", txt):
+        for n, unit in re.findall(r"(\d+)\s*(hộp|lốc|thùng|cartons?|packs?)", col(r, "Hành động").lower()):  # picture only
             if n not in allowed and not (a.format == "4pack" and unit == "lốc" and n == "1"):
                 E.append(f"{col(r,'Giây')}s says '{n} {unit}', which contradicts the {a.format} format")
         acts = col(r, "Hành động").lower()
@@ -205,11 +208,12 @@ def main():
         return (float(m.group(2).replace(",", ".")) - float(m.group(1).replace(",", "."))) if m else 0
 
     # 5. claims: platform layer first (how it is said), then menus / registry (what is said)
-    norm = lambda s: re.sub(r"\s+", " ", s.lower().replace("20%", "hai mươi phần trăm")).strip()
+    norm = lambda s: re.sub(r"\s+", " ", expand_numbers(s.lower()).lower()).strip()  # "20%" = "hai mươi phần trăm"
     vo_txt = " ".join(q for _, q in vo_all)
     vo_n = norm(vo_txt)
+    vo_raw = re.sub(r"\s+", " ", vo_txt.lower())  # banned terms written with a digit ("số 1")
     for bad, fix in PL["banned"]:
-        if has(vo_n, bad):
+        if has(vo_n, bad) or has(vo_raw, bad):
             E.append(f"[{plat}] VO says '{bad}' → {fix}")
     for bad, why in PL.get("warn", []):
         if has(vo_n, bad):
@@ -250,7 +254,7 @@ def main():
         flat = lambda x: re.sub(r"[,.;:!?…]", " ", x).split()
         qf = " ".join(flat(ql))
         covered = " ".join(x for x in approved if " ".join(flat(x)) in qf)
-        hits = [k for k in facts["flag_always"] if has(ql, k) and k not in covered
+        hits = [k for k in facts["flag_always"] if (has(ql, k) or has(q.lower(), k)) and k not in covered
                 and not (k in ("bản cũ", "so với bản cũ") and any(c in ql for c in comps))]
         if hits:
             flagged = True
@@ -258,11 +262,24 @@ def main():
         if "so với" in ql and not any(c in ql for c in comps):
             flagged = True
             W.append(f"comparator not approved: \"{q[:60]}\" → [CẦN DUYỆT]")
-        if any(has(ql, k) for k in facts["claim_keywords"]) and not covered and not hits:
+        kw_text = re.sub(DISCOUNT, " ", ql)
+        if any(has(kw_text, k) for k in facts["claim_keywords"]) and not covered and not hits:
             best = max([len(words(p) & words(ql)) / max(1, len(words(p))) for p in pack + approved] or [0])
             if best < 0.6:
                 flagged = True
                 W.append(f"claim not found in the menus / pack wording: \"{q[:60]}\" → check or mark [CẦN DUYỆT]")
+    # a number inside a product claim must be the approved one, written in words or in digits
+    for q in sents:
+        ql = re.sub(DISCOUNT, " ", norm(q))
+        if re.search(r"tăng|hấp thu|canxi", ql):
+            for m in re.finditer(rf"(?<![\wÀ-ỹ])((?:{NUMW} )+)phần trăm", ql):
+                if m.group(1).strip() != "hai mươi" and not re.match(rf" (?:{PROMO_WORDS})", ql[m.end():]):
+                    E.append(f"claim: '{m.group(1).strip()} phần trăm' is not an approved number (only the 20% of Canxi Citrat): \"{q[:50]}\"")
+        for m in re.finditer(rf"(?<![\wÀ-ỹ])((?:{NUMW} )+)(?:mi li gam|miligam)", ql):
+            if m.group(1).strip() != "hai trăm chín mươi hai":
+                E.append(f"claim: '{m.group(1).strip()} mi li gam' is not an approved number (only 292mg Canxi): \"{q[:50]}\"")
+    if re.search(rf"(?<![\wÀ-ỹ])(?:một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười) tuổi(?![\wÀ-ỹ])", vo_n):
+        E.append("wording: the VO never says a child's age")
     if flagged and "[CẦN DUYỆT]" not in md:
         E.append("claims need sign-off but the script has no [CẦN DUYỆT] list")
 

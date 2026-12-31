@@ -13,6 +13,7 @@ import {
   TOOL_GENERATE_VOICE,
   VIDEO_COMPOSE_MIX_DEFAULTS,
   VOICE_ID_PLACEHOLDER,
+  VOICE_TEMPO_DEFAULT,
 } from './constants.js';
 import { buildGenerationCosts, GenerationCostsSchema, roundUsd } from './costs.js';
 import {
@@ -26,6 +27,7 @@ import { GenerationSchema, GenerationWarningSchema, VoiceClipSchema, Collections
 import {
   ComposeFitSchema,
   ComposeMixSchema,
+  FitAppliedSchema,
   VideoComposeJobSchema,
   VideoComposeResultSchema,
   VoiceGenerateJobSchema,
@@ -45,7 +47,7 @@ import {
   pickVoiceModel,
   staticVoiceCostMultiplier,
   countVoiceCharacters,
-  isVoicePlaceholder,
+  isVoicePlaceholder, resolveVoiceTempo,
   voiceClipKey,
   voiceCostUsd,
 } from './voice.js';
@@ -72,7 +74,7 @@ describe('voice constants and tool name', () => {
     expect(AdminApiPaths.debugRawVideo('r1')).toBe('/api/admin/debug/runs/r1/video?raw=1');
     expect(AdminApiPaths.voices).toBe('/api/admin/voices');
     expect(VIDEO_COMPOSE_MIX_DEFAULTS.duckedVideoVolume).toBeLessThan(VIDEO_COMPOSE_MIX_DEFAULTS.videoVolume);
-    expect(FIT_AUDIO_DEFAULTS.maxTempo).toBe(1.1);
+    expect(FIT_AUDIO_DEFAULTS.maxTempo).toBe(1.5);
     expect(Collections.voiceClips).toBe('voice_clips');
   });
 });
@@ -152,6 +154,15 @@ describe('template.voice', () => {
     expect(VoiceConfigSchema.safeParse({ ...voice, voiceId: '' }).success).toBe(false);
   });
 
+  it('tempo (T-939): optional 1-1.5, 1.3 when missing, and the schema adds no key of its own', () => {
+    const bare = VoiceConfigSchema.parse({ provider: 'elevenlabs', voiceId: 'abc123' });
+    expect('tempo' in bare).toBe(false);
+    expect(resolveVoiceTempo(bare)).toBe(1.3);
+    expect(VOICE_TEMPO_DEFAULT).toBe(1.3);
+    for (const tempo of [1, 1.15, 1.5]) expect(resolveVoiceTempo(VoiceConfigSchema.parse({ ...voice, tempo }))).toBe(tempo);
+    for (const tempo of [0.99, 1.51, '1.3', Number.NaN]) expect(VoiceConfigSchema.safeParse({ ...voice, tempo }).success).toBe(false);
+  });
+
   it('placeholder voiceId is schema-valid and detectable', () => {
     const v = VoiceConfigSchema.parse({ provider: 'elevenlabs', voiceId: VOICE_ID_PLACEHOLDER });
     expect(isVoicePlaceholder(v)).toBe(true);
@@ -184,6 +195,14 @@ describe('video.compose queues', () => {
     expect(VideoComposeJobSchema.safeParse({ ...job, generationId: 'g1' }).success).toBe(false);
     expect(ComposeMixSchema.safeParse({ videoVolume: 1, duckedVideoVolume: 0.3 }).success).toBe(false);
     expect(ComposeFitSchema.safeParse(job.fit).success).toBe(true);
+  });
+
+  it('job payload voiceTempo and fitApplied.voiceTempo (T-939)', () => {
+    expect(VideoComposeJobSchema.parse(job)).not.toHaveProperty('voiceTempo');
+    expect(VideoComposeJobSchema.parse({ ...job, voiceTempo: 1.3 }).voiceTempo).toBe(1.3);
+    expect(VideoComposeJobSchema.safeParse({ ...job, voiceTempo: 0.9 }).success).toBe(false);
+    expect(VideoComposeJobSchema.safeParse({ ...job, voiceTempo: 2 }).success).toBe(false);
+    expect(FitAppliedSchema.parse({ removedSec: 0, gaps: 0, voiceTempo: 1.3 }).voiceTempo).toBe(1.3);
   });
 
   it('result payload: succeeded needs outputKey, failed needs error', () => {

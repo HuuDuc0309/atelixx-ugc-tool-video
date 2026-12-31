@@ -1,7 +1,7 @@
 // Pure draft model: validation mirrors contracts/01-template.md, so the editor can block a save
 // without the api. No DOM involved.
 import { describe, expect, it } from 'vitest';
-import type { AdminVideoModelDto, Template } from '@ugc/core';
+import { defineVideoModelInfo, type AdminVideoModelDto, type Template } from '@ugc/core';
 import {
   draftFromAdminDto,
   durationOptions,
@@ -9,6 +9,7 @@ import {
   issueMap,
   issuesFromServerErrors,
   normalizeTemplateDraft,
+  refImageLimitHint,
   toTemplateJson,
   validateTemplateDraft,
 } from './template-draft';
@@ -161,6 +162,37 @@ describe('template-draft — validation', () => {
     expect(issueMap(validateTemplateDraft(withFixed(0, 0), models))['inputSchema.imageSlots']).toContain('ít nhất 1 ảnh');
   });
 
+  it('follows the image limit of the selected model (T-944)', () => {
+    const model = (name: string, maxRefImages: number): AdminVideoModelDto => ({
+      ...defineVideoModelInfo({
+        provider: 'gemini',
+        model: name,
+        label: name,
+        durations: [8],
+        aspectRatios: ['9:16'],
+        maxRefImages,
+        minRefImages: 1,
+      }),
+      configured: true,
+    });
+    const list = [model('takes-50', 50), model('takes-10', 10)];
+    const withModel = (name: string): Template => ({
+      ...draft(),
+      inputSchema: { textFields: [], imageSlots: [{ key: 'product', label: 'Ảnh', min: 0, max: 14 }] },
+      video: { ...draft().video, model: name },
+    });
+
+    expect(validateTemplateDraft(withModel('takes-50'), list)).toEqual([]);
+    const issues = issueMap(validateTemplateDraft(withModel('takes-10'), list));
+    expect(issues['inputSchema.imageSlots']).toBe(
+      'Model này nhận tối đa 10 ảnh tham chiếu (gồm ảnh cố định 0, ảnh khách tối đa 14).',
+    );
+    expect(issues['inputSchema.imageSlots.0.max']).toBe('Số ảnh tối đa từ 1 đến 10.');
+    expect(refImageLimitHint(list[0]!, withModel('takes-50'))).toContain('tối đa 50 ảnh');
+    expect(refImageLimitHint(list[1]!, withModel('takes-10'))).toContain('tối đa 10 ảnh');
+    expect(refImageLimitHint(list[1]!, withModel('takes-10'))).toContain('Đang dùng 14.');
+  });
+
   it('validates fixed image fields and a select field (T-917)', () => {
     const bad: Template = {
       ...draft(),
@@ -277,6 +309,16 @@ describe('voice (T-925)', () => {
     expect(JSON.parse(toTemplateJson(rest))).not.toHaveProperty('voice');
   });
 
+  it('keeps the voice tempo (T-939) and refuses one outside 1.0-1.5', () => {
+    const d = normalizeTemplateDraft(
+      { ...JSON.parse(toTemplateJson(draft())), voice: { provider: 'elevenlabs', voiceId: 'abc_123', tempo: 1.4 } },
+      'x',
+    );
+    expect(JSON.parse(toTemplateJson(d)).voice).toEqual({ provider: 'elevenlabs', voiceId: 'abc_123', tempo: 1.4 });
+    const issues = issueMap(validateTemplateDraft({ ...d, voice: { provider: 'elevenlabs', voiceId: 'ok', tempo: 1.6 } }, models));
+    expect(issues['voice.tempo']).toContain('1.0 đến 1.5');
+  });
+
   it('refuses the placeholder voiceId, a bad id and out-of-range numbers', () => {
     const base = draft();
     const check = (voice: Template['voice']) =>
@@ -287,5 +329,26 @@ describe('voice (T-925)', () => {
     expect(ranges['voice.stability']).toBeTruthy();
     expect(ranges['voice.speed']).toBeTruthy();
     expect(check({ provider: 'elevenlabs', voiceId: 'ok', speed: 1 })).toEqual({});
+  });
+});
+
+describe('shotConfig (T-951)', () => {
+  const shotConfig = { minShots: 6, maxShots: 9, minClaimShots: 1, maxClaimShots: 3 };
+  const base = emptyTemplateDraft('shots', 'Shots');
+  const flagged = (raw: unknown) =>
+    validateTemplateDraft(normalizeTemplateDraft({ ...base, shotConfig: raw }, 'shots'), []).some(
+      (i) => i.path === 'shotConfig',
+    );
+
+  it('round-trips, omits an unset one, and flags partial or invalid values', () => {
+    const json = JSON.parse(toTemplateJson(normalizeTemplateDraft({ ...base, shotConfig }, 'shots')));
+    expect(json.shotConfig).toEqual(shotConfig);
+    expect(JSON.parse(toTemplateJson(normalizeTemplateDraft({ ...base, shotConfig: {} }, 'shots')))).not.toHaveProperty(
+      'shotConfig',
+    );
+    expect(flagged(shotConfig)).toBe(false);
+    expect(flagged(undefined)).toBe(false);
+    expect(flagged({ minShots: 6 })).toBe(true);
+    expect(flagged({ ...shotConfig, minShots: 10 })).toBe(true);
   });
 });

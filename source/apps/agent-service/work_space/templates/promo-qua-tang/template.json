@@ -4,7 +4,7 @@
   "description": "Một cú máy liền quanh món quà của bé, kèm lốc sữa.",
   "cover": "cover.jpg",
   "preview": "preview.mp4",
-  "enabled": true,
+  "enabled": false,
   "order": 3,
   "inputSchema": {
     "textFields": [

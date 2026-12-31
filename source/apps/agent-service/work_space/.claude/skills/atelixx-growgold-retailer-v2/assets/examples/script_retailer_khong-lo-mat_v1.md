@@ -1,29 +1,29 @@
 # script_retailer_khong-lo-mat_v1.md
 
 - Dạng: Retailer (nhịp nhanh, giọng đọc ghép ngoài)
-- Mode: B: tự dựng từ tham chiếu
+- Lời: theo references/vo.md
 - Tham chiếu: có lốc → lốc 4 · không thấy tên → xưng "shop em"
 - Sản phẩm: Abbott Grow Gold Hương Vani 180ml · lốc 4 (nhát bé uống: chỉ hộp bé đang uống)
 - Nền tảng: tiktok · Tỉ lệ: 9:16 · Thời lượng: 15s
-- Ngày viết: 2026-12-22 · Mùa vụ dùng: không
-- Thông điệp chính: claim citrat_20 + d3_k2 + CTA giỏ hàng
+- Ngày viết: 2026-12-25 · Mùa vụ dùng: Noel ở trường · giọng 1.3x (lời 67–80 âm tiết)
+- Thông điệp chính: claim dha_tryptophan + citrat_d3k2 + CTA giỏ hàng
 - Không lộ mặt: mọi cảnh chỉ thấy tay, thân dưới cằm hoặc sau lưng; không khuôn mặt nào trong khung (giữ nguyên ở bước prompt)
-- Nhân vật: Không lộ mặt: nhân viên (chỉ tay, thân áo đồng phục), mẹ khách (thân, tay, túi), bé mẫu giáo ở cảnh uống sữa (tay, balo, chân); không khuôn mặt nào trong khung
+- Nhân vật: Không lộ mặt: nhân viên (chỉ tay, thân áo đồng phục), mẹ khách (thân, tay, túi), bé mẫu giáo ở cảnh uống sữa (tay, chân; mẹ hoặc bạn đi cùng cũng không lộ mặt); không khuôn mặt nào trong khung · ở quầy không có khách nào khác
 - Thoại: Không ai nói trên hình. VO = giọng đọc tạo riêng (ElevenLabs), ghép lên video sau; video chỉ có nhạc nền không lời, không SFX
 - Nhịp: Cắt nhanh: 15s ≈ 7 nhát, 20s ≈ 9–10 nhát; cảnh quầy tua nhanh (timelapse), cảnh claim / packshot / bé uống tốc độ thật
-- Nhạc: commercial pop năng lượng 124 BPM: kick chắc, clap sáng, synth nảy (gen trong prompt)
-- Look: commercial sáng high-key; cửa hàng gọn sạch, kệ thẳng; máy tĩnh / slider / gimbal êm, mọi góc lệch, không chính diện, không lố; cảnh tua nhanh: người và túi nhòe, lốc và tay nhân viên luôn nét; cảnh bé uống: nắng tự nhiên, ngang tầm bé
-- Voice: giọng đọc tạo riêng (generate_voice) và ghép ngoài; cột VO dưới đây là lời để đọc, canh theo mốc giây
+- Nhạc: commercial future-pop năng lượng 124 BPM: marimba, synth bật, kick chắc, clap sáng (gen trong prompt)
+- Look: commercial sáng high-key; mặt quầy gọn sạch, chỉ có nhân viên và một mẹ khách, không khách nào khác; mỗi nhát cắt đổi vị trí máy (qua vai mẹ khách / chếch nhẹ trái / chếch nhẹ phải / thấp ngang mặt quầy / hơi cao nhìn xuống mặt quầy) và đổi cỡ cảnh, không hai nhát liền cùng chỗ; máy tĩnh / slider / gimbal êm, mọi góc lệch, không chính diện, không lố; cảnh tua nhanh: tay nhân viên nhanh, lốc luôn nét; cảnh bé uống: nắng tự nhiên, ngang tầm bé
+- Voice: giọng đọc tạo riêng (generate_voice) và ghép ngoài; cột VO dưới đây được đọc liền một mạch theo thứ tự bảng (không canh từng nhát)
 
 | Giây | Shot | Cỡ cảnh | Cú máy | Hành động | Mốc tỉ lệ | VO | Nhạc |
 |---|---|---|---|---|---|---|---|
-| 0–2 | 1 | MS | dọc quầy từ đầu phải, máy tĩnh, khung dưới cằm, tua nhanh (timelapse) | Tua nhanh: tay nhân viên lấy lốc 4 từ kệ đặt lên mặt quầy rồi lau nhanh mặt kính; lốc đứng yên nét, mặt trước xoay về máy, bàn tay đặt phẳng cạnh lốc; cửa hàng gọn, không có khách nào khác; không lộ mặt | bàn tay đặt phẳng cạnh lốc | VO: "Sữa grow gold lo cả chiều cao, trí não nè chị!" | vào nhạc |
-| 2–4 | 2 | MCU | qua vai mẹ khách, máy tĩnh, khung dưới cằm | Lòng bàn tay mẹ khách đỡ lốc 4, mặt trước hướng về máy sau vai, ngón cái lướt nhẹ dọc mép hộp; bên kia quầy chỉ thấy tay nhân viên đặt phẳng trên mặt kính chờ | lốc trên lòng bàn tay mẹ khách, cả bàn tay đỡ | ↳ (tiếp câu trên) | nhịp mạnh giây 2 |
-| 4–6 | 3 | MCU | góc thấp ngang mặt quầy, máy tĩnh, chỉ thấy tay | Tốc độ thật, nhịp chậm lại: lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; đầu ngón trỏ nhân viên đặt lên con số 20% trên khiên canxi ở góc phải dưới của hộp ngoài cùng bên phải, giữ yên một nhịp, cả bàn tay trong khung | đầu ngón trỏ trên khiên, cả bàn tay trong khung | VO: "Bản mới: Canxi Citrat quý, dễ hấp thu." | nhịp mạnh giây 4 |
-| 6–8 | 4 | MS | máy tĩnh ngang tầm bé, khung dưới cằm | Cảnh phụ, tốc độ thật: bé vừa chơi xong ở sân, ngồi bệt nghỉ, ôm hộp sữa trong lòng bàn tay, ống hút đi lên ra khỏi khung, giày thể thao lấm bụi; không có lốc trong khung; không lộ mặt | hộp trong lòng bàn tay bé, cả bàn tay trong khung | ↳ (tiếp câu trên) | nhịp mạnh giây 6 |
-| 8–10 | 5 | MS | dọc quầy từ đầu phải, máy tĩnh, khung dưới cằm | Lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; bàn tay nhân viên mở hướng về lốc như mời, tay kia đặt phẳng cạnh lốc; chỉ thấy tay và thân áo đồng phục | bàn tay đặt phẳng cạnh lốc | VO: "D3, K2 đưa Canxi vào thẳng trong xương." | nhịp mạnh giây 8 |
-| 10–12 | 6 | MCU | dọc quầy từ đầu trái, máy tĩnh, khung dưới cằm, tua nhanh (timelapse) | Tua nhanh: tay mẹ khách đưa điện thoại quét mã QR trên quầy, lốc 4 đứng cạnh mã, mặt trước xoay về máy; bàn tay nhân viên đặt phẳng cạnh lốc; không lộ mặt | bàn tay nhân viên đặt phẳng cạnh lốc | ↳ (tiếp câu trên) | nhịp mạnh giây 10 |
-| 12–15 | 7 | MS | từ lối đi giữa kệ, máy tĩnh, khung dưới cằm | Tay mẹ khách xách túi giấy, bốn nắp cam của lốc 4 lộ trên miệng túi, bước đi khỏi quầy, chỉ thấy thân và túi; sau quầy tay nhân viên xếp lại mặt quầy; chừa 1/5 dưới khung | túi cao hơn lốc nhiều, tay cầm quai | VO: "Săn ngay giá tốt trong giỏ hàng nha!" | nhịp mạnh giây 12 |
+| 0–2 | 1 | MS | chếch nhẹ trái, slider ngang chậm, khung dưới cằm, tua nhanh (timelapse) | Mở ca, tua nhanh: lốc 4 đứng sẵn trên mặt quầy; ngón cái và ngón trỏ nhân viên xoay nhẹ lốc cho mặt trước hướng về máy rồi giữ yên, lốc luôn nét; không có khách nào khác; không lộ mặt | Ngón cái và ngón trỏ giữ lốc, cả bàn tay trong khung | VO: "Sáng nào cũng sẵn sữa grow gold cho bé nha mom!" | vào nhạc |
+| 2–4 | 2 | MS | máy tĩnh ngang tầm bé, khung dưới cằm | Cảnh phụ, tốc độ thật: trước cửa nhà, bé mẫu giáo khoảng 4-5 tuổi vừa phụ mẹ mang rau quả về, túi vải đã đặt xuống đất; bé đứng nghỉ, tay bé cầm hộp sữa uống bằng ống hút cắm ở nắp bạc; mẹ đứng chờ bên cạnh, mẹ chỉ thấy từ vai trở xuống; không có lốc trong khung; không lộ mặt | Hộp trong lòng bàn tay bé, cả bàn tay trong khung | VO: "Trường con trang trí Noel, đẹp lắm nè." | nhịp mạnh giây 2 |
+| 4–6 | 3 | MCU | chếch nhẹ trái, máy tĩnh, chỉ thấy tay, tua nhanh (timelapse) | Tua nhanh: lòng bàn tay nhân viên đỡ dưới đáy lốc 4, hơi nâng khỏi mặt quầy; đầu ngón tay mẹ khách chạm nhẹ cạnh lốc; chỉ thấy tay, lốc xoay mặt trước về máy và luôn nét | Lốc trên lòng bàn tay, cả bàn tay đỡ dưới đáy | VO: "Có DHA và Tryptophan hỗ trợ phát triển não bộ." | nhịp mạnh giây 4 |
+| 6–8 | 4 | MS | qua vai mẹ khách, máy tĩnh, chỉ thấy tay | Tốc độ thật, nhịp chậm lại: lốc 4 đứng trên mặt quầy, mặt trước xoay về máy; đầu ngón trỏ nhân viên chạm con số 20% trên khiên canxi của hộp ngoài cùng bên phải, giữ yên một nhịp; tay mẹ khách đặt trên mép quầy | Đầu ngón trỏ trên khiên, cả bàn tay trong khung | VO: "Tem nhãn, hạn sử dụng rõ ràng, mom coi nè." | nhịp mạnh giây 6 |
+| 8–10 | 5 | MS | chếch nhẹ trái, slider ngang chậm, chỉ thấy tay | Packshot: lốc 4 đứng trên mặt quầy ở giữa khung; ngón cái và ngón trỏ nhân viên xoay nhẹ cho mặt trước hướng về máy rồi giữ yên; mặt quầy chạy xiên trong khung, khoảng trống phía trên lốc | Ngón cái và ngón trỏ giữ lốc, cả bàn tay trong khung | VO: "Bản mới có Canxi Citrat dễ hấp thu." | nhịp mạnh giây 8 |
+| 10–12 | 6 | MCU | thấp ngang mặt quầy, máy tĩnh, chỉ thấy tay, tua nhanh (timelapse) | Tua nhanh: tờ bill vừa in nhô ra khỏi máy tính tiền trên quầy, tay nhân viên giữ mỗi bên một đầu lốc 4, hạ lốc vào túi bóng trong suốt trơn miệng mở trên mặt quầy; cuối nhát lốc nằm trong túi; chỉ thấy tay | Mỗi tay giữ một đầu lốc, túi cao hơn lốc nhiều | VO: "Em nói thiệt, mom coi kỹ rồi hẵng quyết cũng được." | nhịp mạnh giây 10 |
+| 12–15 | 7 | MS | chếch nhẹ phải, máy tĩnh, chỉ thấy tay | Tay nhân viên đẩy trượt túi bóng trong suốt trơn miệng mở trên mặt quầy về phía mẹ khách, lốc 4 đứng bên trong thấy rõ qua túi; tay mẹ khách đưa ra cầm quai; chỉ thấy tay; chừa 1/5 dưới khung | Tay đẩy túi, tay mẹ cầm quai, túi cao hơn lốc nhiều | VO: "Săn lốc này trong giỏ hàng nha!" | nhịp mạnh giây 12 |
 
 **Dựng / super (edit notes, model không vẽ chữ):**
 - nhát claim: '20%' cạnh ngón tay chỉ · packshot: tên sản phẩm · khung cuối: logo + nút giỏ hàng ở 1/5 dưới

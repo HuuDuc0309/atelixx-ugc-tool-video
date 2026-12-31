@@ -58,7 +58,14 @@ export function createInternalRoutes(ctx: ApiContext): FastifyPluginAsync {
     }),
     // Pricing comes from the parsed config (env VIDEO_PRICING), never from process.env here.
     estimateCost: (provider, model, durationSec, resolution) =>
-      estimateCost(provider, model, durationSec, ctx.config.VIDEO_PRICING, resolution),
+      estimateCost(
+        provider,
+        model,
+        durationSec,
+        ctx.config.VIDEO_PRICING,
+        resolution,
+        ctx.config.CREDIT_PER_USD,
+      ),
     hasPricing: (provider, model, resolution) =>
       hasPricing(provider, model, ctx.config.VIDEO_PRICING, resolution),
     listVideoModels,

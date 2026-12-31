@@ -31,4 +31,4 @@ export type VideoModelListItem = VideoModelInfo & {
 };
 
 /** Max wall time for one provider call (contract 10). Adapters use it for their poll loop. */
-export const VIDEO_GENERATE_TIMEOUT_MS = 15 * 60 * 1000;
+export const VIDEO_GENERATE_TIMEOUT_MS = 30 * 60 * 1000;

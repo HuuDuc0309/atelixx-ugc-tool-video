@@ -80,6 +80,15 @@ describe('join: voice + video in any order → compose → close the run (T-927)
     expect(w.jobs[0]!.fit.maxDurationSec).toBe(7.4);
   });
 
+  it('sends the voice tempo stored on the clip to video-service (T-939)', async () => {
+    const w = createWorld();
+    w.voiceClip({ tempo: 1.3 });
+    await w.service().onVideoSucceeded(w.videoSucceeded());
+    expect(w.jobs[0]!.voiceTempo).toBe(1.3);
+    expect(VideoComposeJobSchema.parse(w.jobs[0])).toEqual(w.jobs[0]);
+    expect(w.debug.find((d) => d.name === 'compose_started')?.output).toMatchObject({ voiceTempo: 1.3 });
+  });
+
   it('both sides arriving at the same time enqueue exactly ONE compose job', async () => {
     const w = createWorld();
     const svc = w.service();

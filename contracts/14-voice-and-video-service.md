@@ -38,14 +38,25 @@ Model gen video nói tiếng Việt ngọng → template loại **V2** (có `voi
 voice?: {
   provider: 'elevenlabs';
   voiceId: string;            // /^[A-Za-z0-9_-]{1,64}$/ ; placeholder hợp lệ: 'CHON_GIONG_O_ADMIN' (VOICE_ID_PLACEHOLDER)
-  modelId?: string;           // mặc định env ELEVENLABS_DEFAULT_MODEL → 'eleven_multilingual_v2'
+  modelId?: string;           // thiếu = tự chọn theo giọng, cuối cùng ELEVENLABS_DEFAULT_MODEL → 'eleven_v4'
   stability?: number;         // 0–1
   similarityBoost?: number;   // 0–1
   style?: number;             // 0–1
-  speed?: number;             // 0.7–1.2
+  speed?: number;             // 0.7–1.2 (ElevenLabs; model v4 gần như bỏ qua)
+  tempo?: number;             // v15: 1.0–1.5, thiếu = 1.3 — tốc độ giọng trong video (mục "Tốc độ giọng")
 }
 ```
 Có `voice` ⇒ template loại VO (agent phải gọi `generate_voice`). Không có ⇒ luồng cũ. Chỉ admin thấy (`PublicTemplateDto` không có). Admin chọn giọng ở editor (T-925). Hàm `isVoicePlaceholder(voice)` trong core.
+
+## Tốc độ giọng (v15, T-939)
+
+- Vì sao: `speed` của ElevenLabs gần như vô tác dụng với `eleven_v4` (1.2 chỉ nhanh ~3%) → tăng tốc ở bước ghép bằng ffmpeg `atempo` (giữ cao độ, không đổi giọng).
+- `template.voice.tempo` (admin: ô "Tốc độ giọng") → api chụp vào `voice_clips.tempo` lúc nhận lời → job `video.compose.voiceTempo`.
+- video-service: `atempo = voiceTempo` cho **cả** track giọng (khoảng nghỉ co theo) → rồi mới `fitAudio` như cũ. `voiceTempo` 1 / thiếu = hành vi cũ.
+- Lời thoại dài hơn tương ứng: api trả `voiceTempo` trong context → agent-service ghi `voice.json` → script skill co giãn ngân sách âm tiết và khoảng nghỉ (09).
+- Ngân sách lời của script (Retailer V2): `[min_rate, max_rate]` (âm tiết/giây ở 1.0x, `assets/types.json`) × `voiceTempo` × độ dài video; dưới sàn chỉ cảnh báo.
+- TTS vẫn sinh ở tốc độ tự nhiên; độ dài / chi phí của `voice_clips` là của mp3 gốc. "Nghe thử" ở admin phát bằng `playbackRate`.
+- **Triển khai:** api, video-service, agent-service phải build lại cùng đợt (video-service cũ bỏ qua `voiceTempo` → lời dài bị cắt cụt).
 
 ## Giọng khớp 100% (v11, T-928)
 
@@ -89,10 +100,11 @@ Thay điều kiện chờ cũ của T-927. Khi video `succeeded` và clip chưa 
   voiceKey: string;                               // MinIO: voice_clips.key (mp3)
   outputKey: string;                              // MinIO: nơi ghi mp4 đã ghép — composedVideoKey(projectId, generationId)
   mix: { videoVolume; duckedVideoVolume; voiceVolume };   // gain tuyến tính 0–4; mặc định VIDEO_COMPOSE_MIX_DEFAULTS = 1 / 0.3 / 1
-  fit: { mode: 'trim-silence'; maxDurationSec: number } } // maxDurationSec = độ dài video thật (ffprobe)
+  fit: { mode: 'trim-silence'; maxDurationSec: number }; // maxDurationSec = độ dài video thật (ffprobe)
+  voiceTempo?: number }                           // v15 (T-939): 1–1.5, atempo cả track giọng trước khi fit; thiếu = 1
 
 // VideoComposeResultSchema (discriminated union theo status)
-{ generationId; runId; status: 'succeeded'; outputKey; durationSec?; fitApplied?: { removedSec; gaps; tempoApplied?; hardTrimmedSec? } }
+{ generationId; runId; status: 'succeeded'; outputKey; durationSec?; fitApplied?: { removedSec; gaps; tempoApplied?; hardTrimmedSec?; voiceTempo? } }
 | { generationId; runId; status: 'failed'; error: { code: string; message: string } }   // mã: COMPOSE_FAILED (mặc định) | COMPOSE_INPUT_INVALID | COMPOSE_TIMEOUT
 ```
 - Options job: `VIDEO_COMPOSE_JOB_OPTIONS` (`attempts: 2`, backoff mũ 5 s; chỉ retry lỗi tạm như tải MinIO), kết quả: `VIDEO_COMPOSE_RESULT_JOB_OPTIONS` (`attempts: 3`). `removeOnComplete/Fail: 1000`.
@@ -101,7 +113,7 @@ Thay điều kiện chờ cũ của T-927. Khi video `succeeded` và clip chưa 
 
 ## Hàm `fitAudio` (T-924; module thay thế được)
 
-Khi VO dài hơn video (`fit.maxDurationSec`): đo khoảng im lặng (`silencedetect`, ngưỡng `FIT_AUDIO_DEFAULTS.silenceThresholdDb` = -35 dB, tối thiểu `silenceMinSec` = 0.15 s), tính tổng cần cắt, **chia đều mức cắt cho mọi khoảng lặng** (mỗi khoảng giữ tối thiểu `gapKeepSec` = 0.12 s), cắt rồi nối; nếu cắt hết mức cho phép mà vẫn dài hơn → tăng tốc nhẹ `atempo` ≤ `maxTempo` = 1.1 rồi cắt cứng cuối. Kết quả báo qua `fitApplied` (`removedSec`, `gaps`, `tempoApplied?`, `hardTrimmedSec?`). Độ dài output = độ dài video.
+Trước hết (v15) áp `voiceTempo` cho cả track (`atempo`, kể cả khi track đã vừa). Sau đó, khi VO vẫn dài hơn video (`fit.maxDurationSec`): đo khoảng im lặng (`silencedetect`, ngưỡng `FIT_AUDIO_DEFAULTS.silenceThresholdDb` = -35 dB, tối thiểu `silenceMinSec` = 0.15 s), tính tổng cần cắt, **chia đều mức cắt cho mọi khoảng lặng** (mỗi khoảng giữ tối thiểu `gapKeepSec` = 0.12 s), cắt rồi nối; nếu cắt hết mức cho phép mà vẫn dài hơn → tăng tốc `atempo` vừa đủ, ≤ `maxTempo` = 1.5 (v18, T-951; trước 1.1) rồi cắt cứng cuối. Kết quả báo qua `fitApplied` (`removedSec`, `gaps`, `tempoApplied?`, `hardTrimmedSec?`, `voiceTempo?`; `tempoApplied` là phần tăng thêm ≤ 1.5 của `fitAudio`, tính trên track đã tua). Độ dài output = độ dài video.
 
 ## Dữ liệu (xem `02-data-model.md`)
 

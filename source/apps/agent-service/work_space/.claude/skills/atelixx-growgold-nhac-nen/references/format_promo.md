@@ -19,7 +19,7 @@ Two branches, chosen by the promo the client gives: **A · gift** (`--gift`, or 
 ## The oneshot: four beats in one camera move
 | Beat | Seconds | Camera (continuous gimbal) | Picture | VO |
 |---|---|---|---|---|
-| 1 · reveal | 0–3 | opens at MS, child's eye level | the child opens the gift; the milk is already in frame (lốc on the table with mom's hand beside it, or the carton in the child's hand) | hook = the gift + the brand ("Mua gờ râu gôn, tặng balo khủng long nè!") |
+| 1 · reveal | 0–3 | opens at MS, child's eye level | the child opens the gift; the milk is already in frame (lốc on the table with mom's hand beside it, or the carton in the child's hand) | hook = the gift + the brand ("Mua sữa grow gold, tặng balo khủng long nè!") |
 | 2 · use | 3–6 | eases back / follows the child | the child uses the gift (wears the backpack, rides, builds, colours) | gift line ("Bé mê balo lắm luôn.") or the claim |
 | 3 · milk moment | 6–9 | lowers, moves in slowly | the child comes back to the milk: hand beside the lốc, or drinks / tucks the carton in the backpack | the claim (menu, platform wording) |
 | 4 · packshot end | 9–12 | stops, settles on the table | the milk standing front-on next to the gift, the child's hand flat beside it, the child smiling at the camera behind; lower fifth clear | cart CTA ("Bấm giỏ hàng, nhận quà liền nha!") |
@@ -31,7 +31,7 @@ One continuous shot at the counter: the camera comes in from the door, **the sel
 
 | Beat | Seconds | Camera | Picture | VO |
 |---|---|---|---|---|
-| 1 · entry | 0–3 | gimbal in from the door to the counter | the seller lifts the lốc 4 (or one carton) on her palm, front to camera | hook = voucher + brand ("Voucher giảm năm mươi nghìn cho gờ râu gôn!") |
+| 1 · entry | 0–3 | gimbal in from the door to the counter | the seller lifts the lốc 4 (or one carton) on her palm, front to camera | hook = voucher + brand ("Voucher giảm năm mươi nghìn cho sữa grow gold!") |
 | 2 · counter | 3–5/6 | slides along the counter | the pack set on the counter, fronts to the lens, her hand flat beside it, her other hand tapping the till | product line ("Vị vani bé mê, pha sẵn tiện lắm.") or music |
 | 3 · hand-over | 5/6–9 | lowers, moves in slowly | the pack passes across the counter to the mother, on her palm | the claim (short wording) |
 | 4 · packshot | 9–12 | stops at counter height | pack front-on on the counter, her hand flat beside it, the seller behind pointing down; lower fifth clear | "Lưu voucher, bấm giỏ hàng nha!" |

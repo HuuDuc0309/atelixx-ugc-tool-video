@@ -35,31 +35,7 @@
  "default_claim2_weight": 1,
  "claim2_other_share": 0.8,
 
- "_shot_weights": "Cảnh: trọng số từng id cảnh (tên cảnh trong assets/pools.json › shots). Cảnh mới thêm vào pools mà chưa ghi ở đây = default_shot_weight.",
- "shot_weights": {
-  "open_rush": 1,
-  "open_restock": 1,
-  "open_greet": 1,
-  "sell_show": 1,
-  "sell_read": 1,
-  "sell_bag": 1,
-  "pay_qr": 1,
-  "pay_handbag": 1,
-  "pay_register": 1,
-  "cp_counter_20": 1,
-  "cp_palm_20": 1,
-  "pp_present": 1,
-  "pp_tap": 1,
-  "ps_counter_flat": 1,
-  "ps_counter_rush": 1,
-  "drink_kitchen": 1,
-  "drink_schoolbag": 1,
-  "drink_after_play": 1,
-  "cta_handover": 1,
-  "cta_counter_nod": 1,
-  "cta_bag_out": 1
- },
- "default_shot_weight": 1,
+ "_shot_weights": "Tỉ lệ cảnh, tỉ lệ khung video và cảnh bé uống chỉnh ở assets/pools.json (weight của từng cảnh, template_weights, drink_share), không chỉnh ở đây.",
 
  "_setup": "Nâng cao. setup_soft_weight: cảnh chỉ 'đổi thiết lập vừa đủ' (không bị lỗi nhảy cắt) vẫn được chọn với trọng số này so với cảnh 'đổi hẳn chỗ / cỡ / góc' (=1). 0 = chỉ lấy cảnh đổi hẳn (cũ, hay lệch cảnh). default_place_by_type: cảnh mà mô tả không nêu địa điểm (và không có trường place) coi như ở chỗ này; retailer = store (quầy). Cảnh có thể ghi rõ trường place trong pools.json.",
  "setup_soft_weight": 0.8,
@@ -70,5 +46,7 @@
  "optional_keep": {"season": 0.85, "proof": 0.5},
 
  "_recent": "Chỉ có tác dụng khi truyền --recent (nhớ ngắn hạn theo khách). 0 = bỏ hẳn cảnh / claim / câu vừa dùng nếu còn lựa chọn khác (hết lựa chọn thì tự cho dùng lại). 0.1 = vẫn có thể chọn lại nhưng chỉ còn 10% cơ hội mỗi lần đã dùng.",
- "recent_penalty": 0
+ "recent_penalty": 0,
+ "_recent_penalty_shots": "Khung theo luật 15s: riêng cảnh đã xem không bị loại. Mỗi lần xem, trọng số nhân với số này (0.3 = còn 30%, hai lần còn 9%; tối đa 8 lần). Claim, câu và mạch cảnh vẫn theo recent_penalty.",
+ "recent_penalty_shots": 0.3
 }

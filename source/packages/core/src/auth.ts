@@ -28,7 +28,7 @@ export const OAUTH_COOKIE_NAME = 'ugc_oauth';
 export const OAUTH_COOKIE_TTL_SEC = 600;
 
 export const DEFAULT_SESSION_TTL_DAYS = 14;
-/** Credit given to a brand-new account (~3 videos at CREDIT_PER_USD=1000). */
+/** Credit given to a brand-new account; one credit is one VND. */
 export const DEFAULT_NEW_USER_CREDIT = 5000;
 /** Credit account id of a user: `user:<users._id>`. */
 export function userCreditAccountId(userId: string): string {

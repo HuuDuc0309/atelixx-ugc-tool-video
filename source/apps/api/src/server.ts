@@ -8,7 +8,7 @@ import {
   AppError,
   ERROR_HTTP_STATUS,
   MAX_IMAGE_BYTES,
-  MAX_REF_IMAGES,
+  REF_IMAGES_HARD_CEILING,
   SERVICE_TOKEN_HEADER,
   buildErrorBody,
   formatZodIssues,
@@ -178,7 +178,7 @@ export function createServer(baseCtx: ApiContext): FastifyInstance {
     limits: {
       fileSize: MAX_IMAGE_BYTES,
       // Reference images + an admin cover upload; the route validates the exact counts.
-      files: MAX_REF_IMAGES + 2,
+      files: REF_IMAGES_HARD_CEILING + 2,
       fields: 20,
     },
   });

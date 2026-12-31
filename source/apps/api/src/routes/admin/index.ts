@@ -35,6 +35,7 @@ export function createAdminRoutes(ctx: ApiContext): FastifyPluginAsync {
     logger: {
       warn: (fields, message) => ctx.logger.warn(fields, message),
     },
+    creditPerUsd: ctx.config.CREDIT_PER_USD,
   });
 
   // T-911: debug E2E reuses the public submit path and the internal run service, but only
@@ -67,7 +68,13 @@ export function createAdminRoutes(ctx: ApiContext): FastifyPluginAsync {
       warn: (fields, message) => ctx.logger.warn(fields, message),
     },
   });
-  const debug = createAdminDebugService({ projects, runs, repos: ctx.repos, redis: ctx.redis });
+  const debug = createAdminDebugService({
+    projects,
+    runs,
+    repos: ctx.repos,
+    redis: ctx.redis,
+    creditPerUsd: ctx.config.CREDIT_PER_USD,
+  });
   // T-923/T-928: ElevenLabs voice list (cached), the model a voice should use, the debug run's mp3 and the
   // admin "nghe thử đúng cấu hình" preview (the only synthesis done from here: short, rate limited).
   const voice = createVoiceService({

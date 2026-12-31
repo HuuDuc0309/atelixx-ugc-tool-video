@@ -6,9 +6,11 @@ import type { VideoProvider, VideoProviderId } from './types.js';
 import { GeminiVideoProvider } from './gemini.js';
 import { HiggsfieldVideoProvider } from './higgsfield.js';
 import { TeinVideoProvider } from './tein.js';
+import { RapidStoryVideoProvider } from './rapidstory.js';
 
 export const BUILTIN_ADAPTERS: Partial<Record<VideoProviderId, () => VideoProvider>> = {
   gemini: () => new GeminiVideoProvider(),
   higgsfield: () => new HiggsfieldVideoProvider(),
   tein: () => new TeinVideoProvider(),
+  rapidstory: () => new RapidStoryVideoProvider(),
 };

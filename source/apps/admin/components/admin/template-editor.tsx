@@ -51,9 +51,11 @@ import {
   durationHint,
   durationOptions,
   findVideoModel,
+  refImageLimitHint,
   issueMap,
   issuesFromServerErrors,
   newFieldKeyError,
+  normalizeShotConfig,
   toTemplateJson,
   validateTemplateDraft,
   type TemplateIssueMap,
@@ -727,6 +729,9 @@ export function TemplateEditor({ slug, onDeleted }: { slug: string; onDeleted?: 
 
               <section aria-label="Ô ảnh">
                 <h3 className="mb-2 text-body font-semibold text-text">Ô ảnh</h3>
+                {selectedModel && (
+                  <p className="mb-2 text-small text-muted">{refImageLimitHint(selectedModel, draft)}</p>
+                )}
                 {draft.inputSchema.imageSlots.length === 0 ? (
                   <p className="text-small text-muted">Chưa có ô ảnh khách (mẫu chỉ dùng ảnh cố định).</p>
                 ) : (
@@ -1001,6 +1006,42 @@ export function TemplateEditor({ slug, onDeleted }: { slug: string; onDeleted?: 
                 />
               </AdminField>
             </div>
+          </Card>
+
+          <Card>
+            <AdminSectionHeader title="Số cảnh" hint="Để trống cả 4 ô = dùng mặc định" />
+            <div className="grid gap-4 sm:grid-cols-2">
+              {(
+                [
+                  ['minShots', 'Số cảnh ít nhất'],
+                  ['maxShots', 'Số cảnh nhiều nhất'],
+                  ['minClaimShots', 'Cảnh claim ít nhất'],
+                  ['maxClaimShots', 'Cảnh claim nhiều nhất'],
+                ] as const
+              ).map(([key, label]) => (
+                <AdminField key={key} label={label} htmlFor={`t-${key}`}>
+                  <AdminTextInput
+                    id={`t-${key}`}
+                    type="number"
+                    inputMode="numeric"
+                    value={String(draft.shotConfig?.[key] ?? '')}
+                    onChange={(value) =>
+                      update({
+                        shotConfig: normalizeShotConfig({
+                          ...draft.shotConfig,
+                          [key]: value === '' ? undefined : Number(value),
+                        }),
+                      })
+                    }
+                  />
+                </AdminField>
+              ))}
+            </div>
+            {issueFor('shotConfig') && (
+              <p role="alert" className="mt-2 text-small text-danger">
+                {issueFor('shotConfig')}
+              </p>
+            )}
           </Card>
 
           <Card>

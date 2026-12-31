@@ -35,7 +35,13 @@ import {
   type AgentMcp,
   type RunAgent,
 } from './sdk.js';
-import { RECENT_SCRATCH_FILE, recentScriptsFile } from './script-meta.js';
+import {
+  RECENT_SCRATCH_FILE,
+  SHOT_CONFIG_SCRATCH_FILE,
+  VOICE_SCRATCH_FILE,
+  recentScriptsFile,
+  voiceScratchFile,
+} from './script-meta.js';
 import { buildUserPrompt } from './user-prompt.js';
 
 /**
@@ -180,6 +186,19 @@ export async function processAgentRun(job: AgentRunJob, deps: AgentRunDeps): Pro
     const written = sandbox.writeScratch({ path: RECENT_SCRATCH_FILE, content: recentJson });
     if ('error' in written) log.warn({ reason: written.error.message }, 'recent scripts file not written (continuing)');
     else recentUsed = ctx.recentScripts.length;
+  }
+
+  // T-939: the voice speed of this template, for the syllable budget of the script tools. Only what the api
+  // resolved: an api without the field also mixes at natural speed, so no file keeps both sides in step.
+  if (sandbox && ctx.voiceTempo !== undefined) {
+    const written = sandbox.writeScratch({ path: VOICE_SCRATCH_FILE, content: voiceScratchFile(ctx.voiceTempo) });
+    if ('error' in written) log.warn({ reason: written.error.message }, 'voice tempo file not written (continuing)');
+  }
+
+  // T-951: the template's shot budget for the script tools.
+  if (sandbox && ctx.shotConfig) {
+    const written = sandbox.writeScratch({ path: SHOT_CONFIG_SCRATCH_FILE, content: JSON.stringify(ctx.shotConfig) });
+    if ('error' in written) log.warn({ reason: written.error.message }, 'shot config file not written (continuing)');
   }
 
   try {

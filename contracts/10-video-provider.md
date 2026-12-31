@@ -22,7 +22,7 @@ type NullableMediaLimit = {
 };
 
 type VideoModelInfo = {
-  provider: 'gemini' | 'higgsfield' | 'tein';
+  provider: 'gemini' | 'higgsfield' | 'tein' | 'rapidstory';
   model: string;
   label: string;
   inputMode: 'reference-to-video';
@@ -122,7 +122,7 @@ Worker `media.video` sau khi sinh video xong:
 ## Giới hạn dùng chung cho template/job (v7, T-917)
 
 - **Prompt:** `effectivePromptMaxChars(model) = min(MAX_PROMPT_CHARS = 25 000, prompt.maxChars ?? DEFAULT_MODEL_PROMPT_CHARS = 20 000)`. Giá trị hiện tại: Gemini Omni **20 000** (catalog `null`), Wan 3 **20 000** (`null`), Happy Wan **25 000**, MAGI-2 **15 000**. `POST /internal/media/jobs` vượt → `400 INVALID_PARAMS` (message nêu số ký tự + giới hạn) **trước** rate limit/credit. Adapter vẫn tự kiểm lần cuối (Higgsfield theo `prompt.maxChars`, Tein 15 000).
-- **Ảnh tham chiếu:** `effectiveMaxRefImages(model) = min(MAX_REF_IMAGES = 10, maxRefImages, inputs.images.maxCount ?? ∞)` (Gemini 6, Wan 3 6, Happy Wan 10, MAGI-2 10; Tein 720p vẫn tự chặn > 9). Đếm cả ảnh khách lẫn ảnh cố định của template; kiểm khi lưu template (`validateTemplateAgainstModels`), khi submit và khi tạo job (`checkVideoParams.refImageCount`).
+- **Ảnh tham chiếu:** `effectiveMaxRefImages(model) = min(maxRefImages, inputs.images.maxCount ?? ∞, REF_IMAGES_HARD_CEILING = 50)` (v16: Gemini 6, Wan 3 6, Happy Wan 50, MAGI-2 10; Tein 720p vẫn tự chặn > 9). Happy Wan > 10 ảnh mới theo tài liệu, chưa kiểm chứng bằng request thật. Đếm cả ảnh khách lẫn ảnh cố định của template; kiểm khi lưu template (`validateTemplateAgainstModels`), khi submit và khi tạo job (`checkVideoParams.refImageCount`).
 - **Thứ tự ảnh:** `GenerateVideoInput.referenceImages[i]` = "Image i+1" trong prompt. Worker nạp theo đúng thứ tự `referenceImageIds` (ảnh khách từ MinIO, `fixed:<key>` từ work_space — api mount rw); cả 3 adapter giữ thứ tự (Higgsfield `image_urls` theo thứ tự đầu vào dù upload song song; Tein `images[]`; Gemini `input[1..N]`) — có test `reference-order.test.ts`.
 - Prompt gửi đi là **một chuỗi** (agent nối "Negative prompt:" vào cuối); không có tham số phủ định riêng.
 

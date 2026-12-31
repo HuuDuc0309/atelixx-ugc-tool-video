@@ -88,6 +88,11 @@ export function createUsersRepo(c: DbCollections) {
       return users.findOne({ emailLower: normalizeEmail(email) });
     },
 
+    /** Admin-only user directory; callers must map documents to a safe DTO before returning them. */
+    list(): Promise<User[]> {
+      return users.find({}).sort({ createdAt: -1, _id: -1 }).toArray();
+    },
+
     /**
      * Sign-in: find the user by `googleSub` (refresh name/picture/email/lastLoginAt) or create it with
      * its own wallet. Idempotent and safe when two callbacks of a brand-new account run at once.

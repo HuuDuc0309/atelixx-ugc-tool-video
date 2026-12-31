@@ -1,5 +1,6 @@
 // Admin-only formatting for the generation log (technical data is allowed here, contracts/13 §6).
 import type { GenerationStatus } from '@ugc/core';
+import { fmtUsdAmount } from '../debug/run-outputs';
 
 export const GENERATION_STATUSES: readonly GenerationStatus[] = [
   'queued',
@@ -37,11 +38,12 @@ export function generationStatusTone(
   }
 }
 
-/** Credit units are internal (contracts/10): show the number, `~` while only the estimate exists. */
-export function formatCost(actual: number | null, estimated: number): string {
-  const value = actual ?? estimated;
-  const text = value.toLocaleString('vi-VN', { maximumFractionDigits: 2 });
-  return actual === null ? `~${text}` : text;
+/** Video cost in USD, `~` while only the estimate exists. */
+export function formatCost(actualUsd: number | null | undefined, estimatedUsd: number | undefined): string {
+  if (actualUsd === null || actualUsd === undefined) {
+    return estimatedUsd === undefined ? '—' : `~${fmtUsdAmount(estimatedUsd)}`;
+  }
+  return fmtUsdAmount(actualUsd);
 }
 
 /** `142000` → `2 phút 22 giây`. */

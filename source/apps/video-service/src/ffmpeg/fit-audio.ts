@@ -3,13 +3,16 @@
 // This module is deliberately self-contained and replaceable: the processor only depends on the
 // `FitAudio` function type, so the strategy can be swapped without touching compose or the worker.
 //
+// T-939: first the whole track is played at the template's voice `tempo` (`atempo`, pitch kept), pauses
+// included; everything below then works on the sped-up track.
+//
 // Strategy when the voice is longer than `maxDurationSec` (excess = voice - max):
 //   1. `silencedetect` (default -35 dB, >= 0.15 s) finds the gaps.
 //   2. The cut is split EQUALLY over all gaps (water-filling): every gap loses the same amount, a gap
 //      that cannot give that much (it keeps at least `gapKeepSec` = 0.12 s) gives all it can and the
 //      rest is shared by the others. The cut is taken from the MIDDLE of each gap, so the pause
 //      keeps its edges and nothing audible is touched.
-//   3. Still too long (gaps exhausted): `atempo` just enough, capped at `maxTempo` (1.1).
+//   3. Still too long (gaps exhausted): `atempo` just enough, capped at `maxTempo` (1.5).
 //   4. Still too long: cut the tail (with a 120 ms fade-out so it does not click).
 import path from 'node:path';
 import { FIT_AUDIO_DEFAULTS, type FitApplied } from '@ugc/core';
@@ -28,6 +31,8 @@ export type FitAudioInput = {
   /** Voice file (any format ffmpeg reads; normally the api's mp3). */
   voiceFile: string;
   maxDurationSec: number;
+  /** T-939: the template's voice tempo, applied before any fitting (absent or 1 = natural speed). */
+  tempo?: number;
   /** Per-job temp directory: intermediate files go here and are cleaned by the caller. */
   workDir: string;
   tools: FfmpegTools;
@@ -125,38 +130,51 @@ export const fitAudio: FitAudio = async (input) => {
   };
 
   const original = await probe(voiceFile, tools, deadline);
-  if (original.durationSec <= maxDurationSec + FIT_TOLERANCE_SEC) {
-    return { file: voiceFile, durationSec: original.durationSec, removedSec: 0, gaps: 0 };
-  }
-
   let file = voiceFile;
   let duration = original.durationSec;
+
+  // 0) T-939: the template's voice speed, for the whole track (also when it already fits)
+  const baseTempo = input.tempo ?? 1;
+  const applied: Pick<FitApplied, 'voiceTempo'> = {};
+  if (Math.abs(baseTempo - 1) > 0.001) {
+    const based = path.join(workDir, 'voice-base-tempo.wav');
+    await renderWav(voiceFile, based, { audioFilter: `atempo=${baseTempo.toFixed(5)}` }, tools, deadline);
+    file = based;
+    duration = (await probe(based, tools, deadline)).durationSec;
+    applied.voiceTempo = baseTempo;
+  }
+  if (duration <= maxDurationSec + FIT_TOLERANCE_SEC) {
+    return { file, durationSec: duration, removedSec: 0, gaps: 0, ...applied };
+  }
+
+  const source = file;
+  const sourceSec = duration;
   let removedSec = 0;
   let gapsCut = 0;
 
   // 1) trim silence, equally over every gap
   const silences = await detectSilence(
-    voiceFile,
-    original.durationSec,
+    source,
+    sourceSec,
     { thresholdDb: opts.silenceThresholdDb, minSec: opts.silenceMinSec },
     tools,
     deadline,
   );
   const cuts = planGapCuts(silences, duration - maxDurationSec, opts.gapKeepSec);
   if (cuts.length > 0) {
-    const kept = keptSegments(cuts, original.durationSec);
+    const kept = keptSegments(cuts, sourceSec);
     const trimmed = path.join(workDir, 'voice-trimmed.wav');
-    await renderWav(voiceFile, trimmed, { filterComplex: buildTrimGraph(kept) }, tools, deadline);
+    await renderWav(source, trimmed, { filterComplex: buildTrimGraph(kept) }, tools, deadline);
     file = trimmed;
     duration = (await probe(trimmed, tools, deadline)).durationSec;
     removedSec = cuts.reduce((sum, c) => sum + c.cutSec, 0);
     gapsCut = cuts.length;
   }
 
-  const result: FitAudioResult = { file, durationSec: duration, removedSec: round3(removedSec), gaps: gapsCut };
+  const result: FitAudioResult = { file, durationSec: duration, removedSec: round3(removedSec), gaps: gapsCut, ...applied };
   if (duration <= maxDurationSec + FIT_TOLERANCE_SEC) return result;
 
-  // 2) gentle speed-up, just enough, never above maxTempo
+  // 2) speed-up, just enough, never above maxTempo
   const tempo = Math.min(opts.maxTempo, duration / maxDurationSec);
   const sped = path.join(workDir, 'voice-tempo.wav');
   await renderWav(file, sped, { audioFilter: `atempo=${tempo.toFixed(5)}` }, tools, deadline);

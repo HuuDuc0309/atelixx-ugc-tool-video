@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AddCreditReqSchema,
   AdjustCreditReqSchema,
   CreateMediaJobReqSchema,
   CreateProjectReqSchema,
@@ -132,6 +133,14 @@ describe('admin request schemas', () => {
     expect(WorkspacePathQuerySchema.safeParse({ path: 'config/agent.json' }).success).toBe(true);
   });
 
+  it('AddCreditReq only accepts a selected user and positive integer amount', () => {
+    expect(AddCreditReqSchema.safeParse({ userId: 'u1', amount: 100, note: '' }).success).toBe(true);
+    expect(AddCreditReqSchema.safeParse({ userId: 'u1', amount: 1.5, note: '' }).success).toBe(false);
+    expect(AddCreditReqSchema.safeParse({ userId: 'u1', amount: 0, note: '' }).success).toBe(false);
+    expect(AddCreditReqSchema.safeParse({ userId: 'u1', amount: -1, note: '' }).success).toBe(false);
+    expect(AddCreditReqSchema.safeParse({ userId: 'u1', amount: 100 }).success).toBe(true);
+  });
+
   it('AdjustCreditReq', () => {
     expect(
       AdjustCreditReqSchema.safeParse({ accountId: 'default', amount: -500, note: 'test' }).success,
@@ -193,9 +202,10 @@ describe('internal request schemas', () => {
     expect(bad({ prompt: 'x'.repeat(25_001) }).success).toBe(false);
     expect(bad({ referenceImageIds: [] }).success).toBe(false);
     expect(bad({ referenceImageIds: ['1', '2', '3', '4', '5', '6', '7'] }).success).toBe(true);
-    expect(
-      bad({ referenceImageIds: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11'] }).success,
-    ).toBe(false);
+    // T-944: the schema only applies the hard ceiling; the model limit is checked by api.
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => String(i + 1));
+    expect(bad({ referenceImageIds: ids(14) }).success).toBe(true);
+    expect(bad({ referenceImageIds: ids(51) }).success).toBe(false);
     expect(bad({ aspectRatio: '1:1' }).success).toBe(false);
     expect(bad({ durationSec: 2.5 }).success).toBe(false);
     expect(CreateMediaJobReqSchema.safeParse({ ...validJob, kind: 'image' }).success).toBe(false);

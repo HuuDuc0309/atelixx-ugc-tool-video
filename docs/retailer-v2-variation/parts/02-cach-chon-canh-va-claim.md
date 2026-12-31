@@ -2,6 +2,14 @@
 
 > Dành cho anh Thiện. Đây là phần "máy chọn kịch bản" (`scripts/compose.py`) trong skill Retailer V2. Số liệu đo trên 300 lần chạy mỗi loại (video 15s và 20s, ngày 23/12/2026, dữ liệu cảnh/claim/mùa vụ hiện tại). Nội dung cảnh và câu do agent nội dung phụ trách; phần này chỉ nói về **cách chọn**.
 
+## Khung 15 giây theo luật (T-946)
+
+- Chỉnh `assets/pools.json`: `frame_mode_15: "rules"` (mặc định), đổi thành `"legacy"` để dùng lại khung cố định. `--legacy-frames` chỉ đổi một lần chạy, `--template A|B|C|K` chọn thẳng khung cũ. Video 20 giây giữ cách cũ. Các số đo trước T-946 dưới đây là dữ liệu lịch sử.
+- `rules_15`: `cta_prob` và `pay_prob` cùng 0,5; `pay_given_cta` 0,8 là tỉ lệ đề xuất trước lọc. Vì cả 9 cảnh CTA đều có túi và sau thanh toán không thể quay lại lốc trên quầy, chỉ giữ hai trường hợp hợp lệ: có cả hai hoặc không có cả hai. Mặc định mỗi trường hợp khoảng 50%. Không có cảnh CTA vẫn có **lời chốt** trên cảnh sản phẩm cuối.
+- `kid_open_prob` 0,25; nếu mở bằng bé thì `kid_moment_prob` 0,3. `drink_prob` 0,2 tính trên tổng video, chỉ chọn khi không có bé trong tiệm. `second_claim_point_prob` nhắm 0,3 cho hai cảnh chỉ khiên; không tính theo số câu claim. Khi không tính tiền và không có cảnh bé ở giữa, cần hai cảnh chỉ khiên mới đủ 6 nhát. **Luật cứng ưu tiên hơn tỉ lệ**.
+- `shot_clusters`: mỗi id thuộc một nhóm cử chỉ. Trong một video không lặp nhóm (ngoại lệ chuỗi bỏ vào túi → trao túi), không liền hai cảnh cận sản phẩm. Mỗi biến thể in `- Kiểu cảnh: …`; giữ nguyên để máy kiểm.
+- `assets/selection.json › recent_penalty_shots` = **0,3**: mỗi lần khách đã xem cảnh, nhân trọng số với 0,3 (hai lần còn 0,09; tính tối đa 8 lần). Đây là trọng số tương đối, không phải xác suất 30%. Không có `--recent` thì không giảm. Claim, câu và mã mạch `R.…` vẫn theo `recent_penalty` = 0, né hẳn khi còn lựa chọn. 20 giây và khung cũ giữ cơ chế trước T-946.
+
 ## Tóm tắt
 
 - Trước đây máy **chọn lệch**: claim `citrat_20` chiếm 52% số video, vài cảnh chiếm 34-42% trong loại của nó (ví dụ cảnh packshot `ps_shelf_soft` 42%). Giờ không claim nào quá 24% và **không cảnh nào quá 18%** trong cùng loại.
@@ -234,5 +242,5 @@ Cách quy đổi nhanh: tỉ lệ một claim ≈ `calcium_share` (hoặc 1 tr�
 | `SCRIPT_MEMORY_SIZE` | `5` | số video gần nhất được tránh lặp. `0` = **tắt hẳn** (không đọc, không ghi) |
 | `SCRIPT_MEMORY_TTL_DAYS` | `7` | quên sau bao nhiêu ngày (1 đến 90) |
 
-- **Lưu ý khi đọc kết quả:** câu mềm (hook, mùa vụ, proof, CTA) mà agent viết lại ở Bước 2b vẫn được tính theo **câu gốc máy chọn**, không phải câu agent viết lại; phần chắc chắn nhất là **cảnh** và **claim**. Claim chỉ có 7 nên với 5 video thì claim lặp lại sớm là bình thường; cảnh và câu thì gần như không lặp.
+- **Lưu ý khi đọc kết quả:** câu mềm (hook, mùa vụ, proof, CTA) mà agent viết lại ở Bước 2b vẫn được tính theo **câu gốc máy chọn**, không phải câu agent viết lại; phần chắc chắn nhất là **cảnh** và **claim**. Claim chỉ có 7 nên với 5 video thì claim lặp lại sớm là bình thường; từ T-946 cảnh 15s theo luật có thể lặp với trọng số thấp hơn.
 - Kỹ thuật cho dev: xem `tasks/T-934-per-customer-script-memory.md`.

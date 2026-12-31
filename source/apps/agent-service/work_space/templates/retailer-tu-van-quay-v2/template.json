@@ -3,6 +3,7 @@
   "name": "Retailer V2 · Tư vấn tại quầy (giọng đọc)",
   "description": "Nhân viên cửa hàng tư vấn cho mẹ tại quầy, xen cảnh bé uống sữa, lời tư vấn do giọng đọc ghép lên sau.",
   "cover": "cover.jpg",
+  "preview": "preview.mp4",
   "enabled": true,
   "order": 11,
   "inputSchema": {
@@ -53,28 +54,32 @@
         "label": "Ảnh quầy cửa hàng",
         "hint": "Chụp thẳng quầy, ngang ngực, mặt quầy trống.",
         "min": 1,
-        "max": 1
+        "max": 2,
+        "example": "example-store.jpg"
       },
       {
         "key": "staff",
         "label": "Ảnh nhân viên",
         "hint": "Nửa người hoặc toàn thân, đúng đồng phục.",
         "min": 1,
-        "max": 1
+        "max": 1,
+        "example": "example-staff.jpg"
       },
       {
-        "key": "mother",
-        "label": "Ảnh mẹ",
-        "hint": "Nửa người, nền trơn, mặt rõ. Không bắt buộc.",
+        "key": "aisle",
+        "label": "Ảnh lối đi trong tiệm (không bắt buộc)",
+        "hint": "Chụp thẳng lối đi giữa các kệ, đủ sáng, không có người",
         "min": 0,
-        "max": 1
+        "max": 2,
+        "example": "example-aisle.jpg"
       },
       {
-        "key": "child",
-        "label": "Ảnh bé",
-        "hint": "Toàn thân, nền trơn. Chỉ dùng ảnh bé đã đi nhà trẻ / mẫu giáo. Không bắt buộc.",
+        "key": "shelf",
+        "label": "Kệ để sữa",
+        "hint": "Kệ để sữa trong cửa hàng",
         "min": 0,
-        "max": 1
+        "max": 2,
+        "example": "example-shelf.jpg"
       }
     ]
   },
@@ -83,7 +88,7 @@
       "key": "product_pack",
       "file": "ref-product_pack.jpg",
       "label": "Lốc 4 hộp, mặt trước",
-      "role": "the 4-pack: design only"
+      "role": "primary 4-pack design reference"
     },
     {
       "key": "hand_pack",
@@ -96,30 +101,101 @@
       "file": "ref-straw.jpg",
       "label": "Hộp có ống hút (cảnh bé uống)",
       "role": "the drinking carton with its straw: drink shot only, design and straw position only"
+    },
+    {
+      "key": "mother_fixed",
+      "file": "ref-mother_fixed.jpg",
+      "label": "mother",
+      "role": "the mother customer: face, hair and clothes"
+    },
+    {
+      "key": "child_fixed",
+      "file": "ref-child_fixed.jpg",
+      "label": "child",
+      "role": "the kindergarten child, about 4-5 years old: face, hair and clothes"
+    },
+    {
+      "key": "product_pack2",
+      "file": "ref-product_pack2.jpg",
+      "label": "Lốc 4 hộp, mặt trước, chụp thẳng",
+      "role": "supplementary 4-pack design reference, same product, alternate view"
+    },
+    {
+      "key": "case_front",
+      "file": "ref-case_front.jpg",
+      "label": "Thùng 180 ml mặt trước",
+      "role": "shipping case of 48 cartons: front face artwork"
+    },
+    {
+      "key": "case_hand",
+      "file": "ref-case_hand.png",
+      "label": "Tay với thùng sữa làm tỷ lệ",
+      "role": "case size with a real adult hand"
+    },
+    {
+      "key": "case_scale",
+      "file": "ref-case_scale.jpg",
+      "label": "tỷ lệ lốc sữa với thùng sữa",
+      "role": "case beside one 4-pack, relative scale only"
+    },
+    {
+      "key": "case_scale2",
+      "file": "ref-case_scale2.png",
+      "label": "tỷ lệ lốc với thùng 2",
+      "role": "case with one 4-pack in front, relative scale only"
+    },
+    {
+      "key": "case_angle",
+      "file": "ref-case_angle.png",
+      "label": "thùng góc nghiêng",
+      "role": "case three-quarter geometry only, ignore printed text"
+    },
+    {
+      "key": "case_open",
+      "file": "ref-case_open.png",
+      "label": "thùng sữa mở",
+      "role": "open case layout only"
+    },
+    {
+      "key": "carton_right",
+      "file": "ref-carton_right.jpg",
+      "label": "Mặt hộp sữa bên phải",
+      "role": "single carton, right side panel"
+    },
+    {
+      "key": "carton_left",
+      "file": "ref-carton_left.jpg",
+      "label": "Mặt hộp sữa bên trái",
+      "role": "single carton, left side panel"
     }
   ],
   "video": {
-    "provider": "tein",
-    "model": "magi-2",
+    "provider": "rapidstory",
+    "model": "happywan/video",
     "params": {
       "durationSec": 15,
       "aspectRatio": "9:16"
     },
-    "resolution": "1080p"
+    "resolution": "480p"
   },
   "agent": {
     "model": null
+  },
+  "voice": {
+    "provider": "elevenlabs",
+    "voiceId": "dTAJDlY3GStl8bozYkVt",
+    "modelId": "eleven_v4"
+  },
+  "shotConfig": {
+    "minShots": 8,
+    "maxShots": 10,
+    "minClaimShots": 2,
+    "maxClaimShots": 3
   },
   "instructionsFile": "instructions.md",
   "skills": [
     "atelixx-growgold-retailer-v2",
     "atelixx-growgold-nhac-nen"
   ],
-  "rules": [
-    "abbott-content.md"
-  ],
-  "voice": {
-    "provider": "elevenlabs",
-    "voiceId": "CHON_GIONG_O_ADMIN"
-  }
+  "rules": []
 }

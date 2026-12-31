@@ -129,6 +129,22 @@ describe.skipIf(!HAS_FFMPEG)('processComposeJob (ffmpeg, fake storage)', () => {
     expect(result.fitApplied).toEqual({ removedSec: 0.25, gaps: 2 });
   });
 
+  it('passes the job voiceTempo to fitAudio and reports it in fitApplied (T-939)', async () => {
+    const job = makeJob({ voiceTempo: 1.3 });
+    const objects = new Map([[job.videoKey, sampleBytes], [job.voiceKey, voiceMp3]]);
+    const seen: (number | undefined)[] = [];
+    const fitAudio = vi.fn(async (i: { voiceFile: string; tempo?: number }) => {
+      seen.push(i.tempo);
+      return { file: i.voiceFile, durationSec: 1.4, removedSec: 0, gaps: 0, voiceTempo: 1.3 };
+    });
+
+    const { result } = await processComposeJob(job, deps(objects, { fitAudio }));
+
+    expect(seen).toEqual([1.3]);
+    if (result?.status !== 'succeeded') throw new Error('expected success');
+    expect(result.fitApplied).toEqual({ removedSec: 0, gaps: 0, voiceTempo: 1.3 });
+  });
+
   it('removes its temp directory after success and after every kind of failure', async () => {
     const ok = makeJob();
     await processComposeJob(ok, deps(new Map([[ok.videoKey, sampleBytes], [ok.voiceKey, voiceMp3]])));

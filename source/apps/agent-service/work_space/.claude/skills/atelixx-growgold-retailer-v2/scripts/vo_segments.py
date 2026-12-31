@@ -1,29 +1,32 @@
 #!/usr/bin/env python3
 """Turn the VO column of a script table into the `segments` for the `generate_voice` tool.
 
-  python3 vo_segments.py script.md [--rate 3.5] [--out segments.json]
+  python3 vo_segments.py script.md [--rate 3.9] [--voice-tempo 1.3] [--out segments.json]
 
-Reads the first table whose header has "Giây" and "VO" (the same table phonetic.py / check_script.py read).
+Reads the first table whose header has "Giây" and "VO" (the same table check_script.py reads).
 One spoken line = one segment. A "↳ (tiếp câu trên)" row only lengthens the line before it; a claim split across
-two rows ("…" at the end of one, "…" at the start of the next) becomes ONE segment. `pauseAfterSec` is the silence
-that keeps the NEXT line on its own cut: (next line's start second) - (this line's start + its estimated speaking time),
-never below 0 and at most 5 (the tool's limit); the last segment has none (a trailing pause is dropped anyway).
-Speaking time is estimated as spoken syllables / --rate (default 3.5 per second, the pace the scripts are written to; scripts/pace.py counts DHA = 3, Canxi = 2).
+two rows ("…" at the end of one, "…" at the start of the next) becomes ONE segment.
 
-The text is made ready for a voice engine: DHA / D3 / K2 / 3A are spelled the way they are read; any digit still left is an
-ERROR (write numbers as words in the script, e.g. "hai mươi phần trăm"). Exit 0 = the JSON between the markers is ready to
-pass as `segments`; exit 1 = fix the script's VO column and run phonetic.py / this script again.
+The voice reads the whole VO in ONE go, like a sales clip that keeps talking: every `pauseAfterSec` is 0, so the voice
+engine gets all segments as a single request (a pause would split it into separate, slower requests). The lines keep the
+order of the table but are not tied to the start of their cuts.
+Voice time is estimated as spoken syllables / (--rate x voice tempo) (scripts/pace.py counts DHA = 3, Canxi = 2, digits
+as they are read; tempo = voice.json in the scratch folder or --voice-tempo, no file = 1.0).
+
+The text is sent as written, with no phonetic respelling: DHA, D3, K2, 3A and digits ("27/12", "20%") are read by the
+voice engine. Exit 0 = the JSON between the markers is ready to pass as `segments`;
+exit 1 = fix the script's VO column and run this script again.
 """
 import argparse, json, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from pace import syl  # noqa: E402
+from pace import NATURAL_RATE, load_tempo, syl  # noqa: E402
 
-MAX_CHARS, MAX_SEGMENTS, MAX_PAUSE = 500, 20, 5.0
-# written the way a Vietnamese voice reads them (whole tokens, case-sensitive)
-SPELL = [("DHA", "đê hát a"), ("D3", "đê ba"), ("K2", "ca hai"), ("3A", "ba a")]
-ALLOWED_CAPS = {"A", "VO"}
+MAX_CHARS, MAX_SEGMENTS = 500, 20
+# capital words that are sent as written (the voice engine reads them correctly)
+ALLOWED_CAPS = {"A", "VO", "DHA"}
+MAX_OVERRUN = 1.08  # past the video's end by more than this = the mixer (atempo <= 1.1) may cut the voice off
 TIME = re.compile(r"(\d+(?:\.\d+)?)\s*[–-]\s*(\d+(?:\.\d+)?)")
 QUOTED = re.compile(r'["“]([^"”]+)["”]')
 
@@ -82,60 +85,59 @@ def parse_lines(rows, errors):
 
 def spoken(text):
     t = text.replace("…", " ").replace("..", ".")
-    for real, said in SPELL:
-        t = re.sub(r"(?<![\wÀ-ỹ])" + re.escape(real) + r"(?![\wÀ-ỹ])", said, t)
     t = re.sub(r"\s+", " ", t).strip()
+    if t and t[-1] not in ".!?,;:":
+        t += "."  # the lines are read in one request: keep the sentences apart
     return t[:1].upper() + t[1:]
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("md")
-    ap.add_argument("--rate", type=float, default=3.5, help="speaking speed used to estimate each line, syllables per second")
+    ap.add_argument("--rate", type=float, help="natural speed of a continuous read, syllables per second "
+                    f"(default {NATURAL_RATE})")
+    ap.add_argument("--voice-tempo", type=float, help="voice speed (manual tests); default: voice.json, else 1.0")
     ap.add_argument("--out", help="also write the JSON to this scratch file (a bare file name)")
     a = ap.parse_args()
     md = open(a.md, encoding="utf-8").read()
     errors, warns = [], []
+    tempo = load_tempo(a.voice_tempo)
+    rate = a.rate or NATURAL_RATE
     rows = read_rows(md)
     if rows is None:
         sys.exit("ERROR no script table with 'Giây' and 'VO' columns found in " + a.md)
     lines = parse_lines(rows, errors)
     if not lines:
         errors.append("the VO column has no spoken line")
-    segs, est = [], []
+    segs, kept, count = [], [], 0
     for ln in lines:
+        if re.search(r"\[\s*GHI CHÚ", ln["text"], re.I):
+            errors.append(f"the line at {ln['start']:g}s is still the blank for the customer note: write it first")
         txt = spoken(ln["text"])
         if not txt:
             continue
-        segs.append({"text": txt})
-        est.append(max(0.3, syl(ln["text"]) / a.rate))
-        ln["spoken"] = txt
-    kept = [ln for ln in lines if ln.get("spoken")]
-    for i, (ln, s) in enumerate(zip(kept, segs)):
+        segs.append({"text": txt, "pauseAfterSec": 0})
+        count += syl(ln["text"])
+        kept.append(ln)
+    for i, s in enumerate(segs):
         if len(s["text"]) > MAX_CHARS:
             errors.append(f"line {i + 1} has {len(s['text'])} characters (limit {MAX_CHARS}): split or shorten it")
-        if re.search(r"\d", s["text"]):
-            errors.append(f"line {i + 1} still has a digit: {s['text'][:60]!r}; write numbers as words")
         caps = sorted({w for w in re.findall(r"\b[A-Z]{2,}\b", s["text"]) if w not in ALLOWED_CAPS})
         if caps:
-            warns.append(f"line {i + 1} has capital-letter words a voice may spell out: {caps}; write them the way they are read")
-        if i + 1 < len(kept):
-            gap = kept[i + 1]["start"] - (ln["start"] + est[i])
-            if gap < -0.3:
-                warns.append(f"line {i + 1} (~{est[i]:.1f}s of speech from {ln['start']:g}s) runs past the next line's start at "
-                             f"{kept[i + 1]['start']:g}s: shorten it, or accept that the voice trims silences")
-            pause = round(min(MAX_PAUSE, max(0.0, gap)), 1)
-            if pause > 0:
-                s["pauseAfterSec"] = pause
+            warns.append(f"line {i + 1} has capital-letter words a voice may spell out letter by letter: {caps}; keep them only if intended")
     if len(segs) > MAX_SEGMENTS:
         errors.append(f"{len(segs)} segments (limit {MAX_SEGMENTS}): merge short neighbouring lines")
-    if kept and kept[0]["start"] > 0.01:
-        warns.append(f"the first line starts at {kept[0]['start']:g}s but a voice track starts at 0s (no leading pause); "
-                     "move the hook line to the first cut")
     chars = sum(len(s["text"]) for s in segs)
-    total_est = sum(est) + sum(s.get("pauseAfterSec", 0) for s in segs[:-1])
+    total_est = count / (rate * tempo)
     end = max((ln["end"] for ln in kept), default=0)
-    print(f"VO: {len(segs)} segment(s) · {chars} characters · ~{total_est:.1f}s of voice (incl. pauses) · last line ends at {end:g}s")
+    video_end = max((float(m.group(2)) for m in (TIME.search(sec) for sec, _ in rows) if m), default=end)
+    if total_est > video_end * MAX_OVERRUN:
+        errors.append(f"the voice needs ~{total_est:.1f}s for a {video_end:g}s video (voice speed {tempo:g}x): it would be cut off; "
+                      "shorten the VO column")
+    elif total_est > video_end + 0.05:
+        warns.append(f"the voice (~{total_est:.1f}s) is a little longer than the {video_end:g}s video; the mixer speeds it up slightly")
+    speed = f" at voice speed {tempo:g}x" if tempo > 1 else ""
+    print(f"VO: {len(segs)} segment(s) · {chars} characters · {count} syllables · ~{total_est:.1f}s of voice read in one go{speed}")
     for w in warns:
         print("WARN ", w)
     for e in errors:

@@ -215,7 +215,26 @@ function harness(): Harness {
         ];
       },
     },
-    credit: { adjust: state.adjust },
+    users: {
+      async list() {
+        return [
+          { _id: 'user-1', email: 'mai@example.com', name: 'Mai', creditAccountId: 'user:user-1' },
+          // No wallet yet: must be left out, not break the list.
+          { _id: 'user-2', email: 'long@example.com', name: 'Long', creditAccountId: 'user:user-2' },
+        ];
+      },
+      async getById(id: string) {
+        return id === 'user-1'
+          ? { _id: 'user-1', email: 'mai@example.com', name: 'Mai', creditAccountId: 'user:user-1' }
+          : null;
+      },
+    },
+    credit: {
+      adjust: state.adjust,
+      async getAccount(accountId: string) {
+        return accountId === 'user:user-1' ? { _id: accountId, balance: 80 } : null;
+      },
+    },
   };
 
   // The route plugin builds the service with the global fetch (9router proxy).
@@ -897,6 +916,38 @@ describe('models, generations, credit', () => {
       payload: { accountId: 'default', amount: 0, note: 'x' },
     });
     expect(zero.statusCode).toBe(400);
+  });
+
+  it('lists users and adds only positive whole-number credit to the selected wallet', async () => {
+    const { app, adjust } = makeApp();
+    const users = await app.inject({ method: 'GET', url: '/api/admin/credit/users' });
+    expect(users.statusCode).toBe(200);
+    expect(users.json()).toEqual({
+      users: [{ id: 'user-1', email: 'mai@example.com', name: 'Mai', accountId: 'user:user-1', balance: 80 }],
+    });
+
+    const added = await app.inject({
+      method: 'POST',
+      url: '/api/admin/credit/add',
+      payload: { userId: 'user-1', amount: 25, note: 'Tặng thêm' },
+    });
+    expect(added.statusCode).toBe(200);
+    expect(added.json()).toEqual({ userId: 'user-1', accountId: 'user:user-1', balance: 120 });
+    expect(adjust).toHaveBeenCalledWith(25, { accountId: 'user:user-1', note: 'Tặng thêm' });
+
+    const invalid = await app.inject({
+      method: 'POST',
+      url: '/api/admin/credit/add',
+      payload: { userId: 'user-1', amount: 1.5, note: '' },
+    });
+    expect(invalid.statusCode).toBe(400);
+
+    const missing = await app.inject({
+      method: 'POST',
+      url: '/api/admin/credit/add',
+      payload: { userId: 'missing', amount: 10, note: '' },
+    });
+    expect(missing.statusCode).toBe(404);
   });
 });
 

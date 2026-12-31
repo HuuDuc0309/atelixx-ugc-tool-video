@@ -43,7 +43,7 @@
     "Abbotte",
     "Abbot's"
    ],
-   "enforcement": "Render exactly as printed on reference image, character by character. Do not phonetically respell."
+   "enforcement": "Render exactly as printed on reference image, character by character. Do not respell by sound."
   },
   "front_panel_locked_elements": [
    "orange top band: white Abbott logo top-left; navy ribbon with a US flag and the line 'SẢN PHẨM CỦA ABBOTT HOA KỲ' top-right",
