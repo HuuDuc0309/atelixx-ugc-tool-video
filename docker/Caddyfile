@@ -1,0 +1,14 @@
+{$WEB_DOMAIN} {
+	reverse_proxy web:3000
+}
+
+{$ADMIN_DOMAIN} {
+	reverse_proxy admin:3001
+}
+
+{$API_DOMAIN} {
+	# /internal is for agent-service only, inside the compose network.
+	@internal path /internal /internal/*
+	respond @internal 404
+	reverse_proxy api:4000
+}

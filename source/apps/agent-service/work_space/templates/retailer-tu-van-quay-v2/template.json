@@ -145,12 +145,6 @@
       "role": "case with one 4-pack in front, relative scale only"
     },
     {
-      "key": "case_angle",
-      "file": "ref-case_angle.png",
-      "label": "thùng góc nghiêng",
-      "role": "case three-quarter geometry only, ignore printed text"
-    },
-    {
       "key": "case_open",
       "file": "ref-case_open.png",
       "label": "thùng sữa mở",

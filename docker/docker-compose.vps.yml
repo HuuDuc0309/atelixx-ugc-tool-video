@@ -1,0 +1,51 @@
+# VPS overlay: HTTPS through Caddy, only 80/443 public. Needs WEB_DOMAIN,
+# ADMIN_DOMAIN and API_DOMAIN in env/infra.env. Run with both files:
+#   docker compose -f docker/docker-compose.yml -f docker/docker-compose.vps.yml --env-file env/infra.env up -d --build
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ['80:80', '443:443']
+    environment:
+      WEB_DOMAIN: ${WEB_DOMAIN:?set in env/infra.env}
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN:?set in env/infra.env}
+      API_DOMAIN: ${API_DOMAIN:?set in env/infra.env}
+    volumes:
+      - './Caddyfile:/etc/caddy/Caddyfile:ro'
+      - 'caddy_data:/data'
+      - 'caddy_config:/config'
+
+  mongo:
+    ports: !reset []
+  redis:
+    ports: !reset []
+  minio:
+    ports: !reset []
+  llm-router:
+    ports: !override ['127.0.0.1:20128:20128'] # dashboard only through an SSH tunnel
+
+  api:
+    ports: !reset []
+    environment:
+      WEB_ORIGIN: https://${WEB_DOMAIN}
+      ADMIN_ORIGIN: https://${ADMIN_DOMAIN}
+      FRONTEND_URL: https://${WEB_DOMAIN}
+      ADMIN_FRONTEND_URL: https://${ADMIN_DOMAIN}
+      GOOGLE_CALLBACK_URL: https://${API_DOMAIN}/api/auth/google/callback
+      COOKIE_SECURE: 'true'
+
+  web:
+    ports: !reset []
+    build:
+      args:
+        NEXT_PUBLIC_API_URL: https://${API_DOMAIN}
+
+  admin:
+    ports: !reset []
+    build:
+      args:
+        NEXT_PUBLIC_API_URL: https://${API_DOMAIN}
+
+volumes:
+  caddy_data: {}
+  caddy_config: {}
