@@ -181,9 +181,9 @@
     "modelId": "eleven_v4"
   },
   "shotConfig": {
-    "minShots": 8,
-    "maxShots": 10,
-    "minClaimShots": 2,
+    "minShots": 7,
+    "maxShots": 9,
+    "minClaimShots": 1,
     "maxClaimShots": 3
   },
   "instructionsFile": "instructions.md",
