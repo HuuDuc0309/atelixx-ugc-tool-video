@@ -1,0 +1,13 @@
+# For a server whose own nginx already holds 80/443: no Caddy; web, admin and api
+# listen on localhost only and nginx proxies to them (docker/nginx-abbott.conf).
+# Always used as the third file, after docker-compose.yml and docker-compose.vps.yml.
+services:
+  caddy:
+    profiles: [caddy]
+
+  web:
+    ports: !override ['127.0.0.1:3100:3000']
+  admin:
+    ports: !override ['127.0.0.1:3101:3001']
+  api:
+    ports: !override ['127.0.0.1:4100:4000']

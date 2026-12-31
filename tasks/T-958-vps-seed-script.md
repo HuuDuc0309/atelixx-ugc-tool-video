@@ -22,3 +22,4 @@ Clone repo trên VPS POC, chạy một script, giữ nguyên cấu hình hiện 
 - 2026-12-31: `bash -n` pass. Đã thử trên compose tạm (`-p abbott-seedtest`): khôi phục 9router và `compose cp` từ container đã dừng, sqlite giống hệt; đã xoá project tạm.
 - Chưa chạy trọn `export-secrets.sh` (đang có video chạy) và `seed.sh` trên VPS Linux.
 - 2026-12-31: thêm `docker/docker-compose.vps.yml` + `docker/Caddyfile` (HTTPS, chỉ mở 80/443, chặn `/internal`, địa chỉ API theo tên miền). Đã kiểm `compose config` và `caddy validate`; chưa chạy trên VPS. Contract 11 cần ghi overlay này (chờ Đức duyệt).
+- 2026-12-31: VPS đã có nginx giữ 80/443: thêm `docker/docker-compose.nginx.yml` (bỏ Caddy, web/admin/api chỉ nghe localhost 3100/3101/4100) và `docker/nginx-abbott.conf`. Đã kiểm `compose config` và `nginx -t`; chưa chạy trên VPS.
